@@ -1,0 +1,572 @@
+import { useState, useEffect, type FormEvent, type ReactNode } from "react"
+import { createRoot } from "react-dom/client"
+import { QRCodeSVG } from "qrcode.react"
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  Copy as CopyIcon,
+  Download,
+  FileKey2,
+  KeyRound,
+  LockKeyhole,
+  PenLine,
+  Plus,
+  QrCode,
+  ShieldCheck,
+  Vote,
+  Layers,
+  WifiOff,
+  ChevronLeft,
+} from "lucide-react"
+import useTimeout from "../src/utils/hooks/useTimeout"
+import { createAccount, restoreAccount, type Account } from "./account.ts"
+import { prepare, chainId, votes, type Draft } from "./transaction.ts"
+
+const defaults: Draft = {
+  action: "Send",
+  target: "",
+  amount: "",
+  vote: "",
+  memo: "",
+  fee: "28000",
+  gas: "300000",
+  accountNumber: "",
+  sequence: "",
+}
+
+function download(name: string, contents: string) {
+  const a = document.createElement("a")
+  a.href = URL.createObjectURL(new Blob([contents], { type: "application/json" }))
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+}
+
+function Copy({ text, label }: { text: string; label: string }) {
+  const [status, setStatus] = useState("")
+  useTimeout(() => setStatus(""), status ? 2500 : null)
+  return (
+    <button
+      className="sub"
+      type="button"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text)
+          setStatus("Copied")
+        } catch {
+          setStatus("Select and copy manually")
+        }
+      }}
+    >
+      {status === "Copied" ? <Check /> : <CopyIcon />}
+      {status || label}
+    </button>
+  )
+}
+
+function AccountPanel({
+  account,
+  onChange,
+}: {
+  account?: Account
+  onChange: (account?: Account) => void
+}) {
+  const [panel, setPanel] = useState<"home" | "backup" | "restore" | "qr">("home")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const [saved, setSaved] = useState(false)
+  useEffect(() => {
+    if (!account || saved) return
+    function warn(e: BeforeUnloadEvent) {
+      e.preventDefault()
+      e.returnValue = true
+    }
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [account, saved])
+  function home() {
+    setPanel("home")
+    setError("")
+  }
+  async function run(action: () => Promise<void>) {
+    setBusy(true)
+    setError("")
+    try {
+      await action()
+      home()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const data = new FormData(e.currentTarget)
+    const password = String(data.get("password"))
+    void run(async () => {
+      if (account) {
+        if (password !== data.get("confirm")) throw Error("Passwords do not match.")
+        const file = await account.backup(password)
+        download("pledge-" + account.address.slice(-8) + ".json", file)
+      } else {
+        const file = data.get("file") as File
+        if (file.size > 2048) throw Error("Choose a Pledge Wallet backup.")
+        onChange(await restoreAccount(await file.text(), password))
+      }
+      setSaved(true)
+    })
+  }
+  function lock() {
+    if (
+      !saved &&
+      !confirm("Without an encrypted backup, you will lose this account. Lock anyway?")
+    )
+      return
+    account?.lock()
+    onChange()
+    setSaved(false)
+    home()
+  }
+  return (
+    <aside>
+      <section className="wallet">
+        <svg aria-hidden="true" className="art" viewBox="0 0 400 210" fill="none">
+          {Array.from({ length: 30 }, (_, i) => (
+            <path
+              key={i}
+              d={`M-40 ${142 + i * 3} Q105 ${242 + i * 4} 216 ${106 + i * 4} T460 ${32 + i * 5}`}
+              stroke="currentColor"
+              strokeWidth=".9"
+            />
+          ))}
+        </svg>
+        <div className="walletTop">
+          <span>
+            <KeyRound />
+            Account
+          </span>
+          <code>ML-DSA-65</code>
+        </div>
+        {account ? (
+          <>
+            <h2>Wallet address</h2>
+            <code className="address">{account.address}</code>
+            <div className="row">
+              <Copy text={account.address} label="Copy address" />
+              <button
+                className="sub"
+                onClick={() => setPanel(panel === "qr" ? "home" : "qr")}
+              >
+                <QrCode />
+                Receive
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <h2>Set up your wallet</h2>
+            <p>Create a test account or restore one from an encrypted backup.</p>
+          </>
+        )}
+      </section>
+      <section className="actions">
+        {panel === "home" &&
+          (!account ? (
+            <>
+              <button
+                disabled={busy}
+                onClick={() => run(async () => onChange(await createAccount()))}
+              >
+                <Plus />
+                Create test account
+              </button>
+              <button
+                className="secondary"
+                disabled={busy}
+                onClick={() => setPanel("restore")}
+              >
+                <FileKey2 />
+                Restore from file
+              </button>
+            </>
+          ) : (
+            <>
+              <button className="secondary" onClick={() => setPanel("backup")}>
+                <Download />
+                Save encrypted backup
+              </button>
+              <button className="sub" onClick={lock}>
+                <LockKeyhole />
+                Lock wallet
+              </button>
+              <small>
+                {saved
+                  ? "Keep your backup file and password."
+                  : "Save a backup before closing this tab or refreshing. Otherwise the account will be lost."}
+              </small>
+            </>
+          ))}
+        {panel === "qr" && account && (
+          <>
+            <QRCodeSVG value={account.address} size={176} />
+            <button className="sub" onClick={home}>
+              Close QR code
+            </button>
+          </>
+        )}
+        {(panel === "backup" || panel === "restore") && (
+          <form onSubmit={submit}>
+            <h3>{account ? "Save encrypted backup" : "Restore account"}</h3>
+            {!account && (
+              <label>
+                Wallet backup
+                <input required name="file" type="file" accept=".json" />
+              </label>
+            )}
+            <label>
+              Password
+              <input
+                type="password"
+                name="password"
+                minLength={12}
+                required
+                autoComplete={account ? "new-password" : "current-password"}
+                placeholder="At least 12 characters"
+              />
+            </label>
+            {account && (
+              <label>
+                Confirm password
+                <input
+                  type="password"
+                  name="confirm"
+                  required
+                  autoComplete="new-password"
+                />
+              </label>
+            )}
+            <button disabled={busy}>
+              {busy ? "Working…" : account ? "Download backup" : "Unlock account"}
+            </button>
+            <button type="button" className="sub" disabled={busy} onClick={home}>
+              Cancel
+            </button>
+          </form>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </section>
+      <div className="note">
+        <ShieldCheck />
+        <div>
+          <strong>Rehearsal accounts only</strong>
+          <p>
+            Keep validator consensus keys out of this wallet. Signing happens in this tab.
+            No transaction is sent.
+          </p>
+        </div>
+      </div>
+    </aside>
+  )
+}
+
+function Field({
+  label,
+  unit,
+  children,
+}: {
+  label: string
+  unit?: string
+  children: ReactNode
+}) {
+  return (
+    <label>
+      {label}
+      <span className="field">
+        {children}
+        {unit && <span>{unit}</span>}
+      </span>
+    </label>
+  )
+}
+
+function Transaction({ account }: { account?: Account }) {
+  const [draft, setDraft] = useState(defaults)
+  const [pending, setPending] = useState<ReturnType<typeof prepare>>()
+  const [result, setResult] = useState<ReturnType<ReturnType<typeof prepare>["sign"]>>()
+  const [error, setError] = useState("")
+  const isVote = draft.action === "Vote"
+  const destination = isVote
+    ? "Proposal ID"
+    : draft.action === "Send"
+      ? "Recipient address"
+      : "Validator address"
+  function input(name: keyof Draft, placeholder: string, numeric = true) {
+    return (
+      <input
+        name={name}
+        required={name !== "memo"}
+        autoComplete="off"
+        spellCheck={false}
+        inputMode={numeric ? "numeric" : "text"}
+        placeholder={placeholder}
+        value={draft[name]}
+        onChange={(e) => {
+          setDraft({ ...draft, [name]: e.target.value })
+          setError("")
+        }}
+      />
+    )
+  }
+  function review(e: FormEvent) {
+    e.preventDefault()
+    if (!account) return
+    try {
+      setPending(prepare(account, draft))
+      setError("")
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  function sign() {
+    try {
+      setResult(pending!.sign())
+      setError("")
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  if (pending && account) {
+    const d = pending.draft
+    const rows = [
+      ["Chain ID", chainId],
+      ["Signer", account.address],
+      [destination, d.target],
+      isVote ? ["Vote", d.vote] : ["Amount", d.amount + " uluna"],
+      ["Fee", d.fee + " uluna"],
+      ["Gas limit", d.gas],
+      ["Account number", d.accountNumber],
+      ["Sequence", d.sequence],
+      ["Memo", d.memo || "—"],
+    ]
+    return (
+      <section className="tx">
+        <h2>
+          {result ? (
+            <>
+              <Check />
+              Transaction signed
+            </>
+          ) : (
+            "Review transaction"
+          )}
+        </h2>
+        {result ? (
+          <>
+            <p>
+              ML-DSA-65 signature verified locally. Nothing has been broadcast. Only
+              submit these bytes to your intended Pledge-3 node.
+            </p>
+            <label>
+              Signed transaction · Base64 TxRaw
+              <textarea
+                rows={6}
+                readOnly
+                value={result.tx_bytes}
+                onFocus={(e) => e.target.select()}
+              />
+            </label>
+            <div className="row">
+              <Copy text={result.tx_bytes} label="Copy bytes" />
+              <button
+                onClick={() =>
+                  download("pledge-tx.json", JSON.stringify(result, null, 2))
+                }
+              >
+                <Download />
+                Download REST JSON
+              </button>
+            </div>
+            <button
+              className="secondary"
+              onClick={() => {
+                setDraft({ ...defaults, accountNumber: d.accountNumber })
+                setPending(undefined)
+                setResult(undefined)
+              }}
+            >
+              New transaction
+            </button>
+          </>
+        ) : (
+          <>
+            <dl>
+              {[["Action", d.action], ...rows].map(([label, text]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{text}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="warning">
+              Other rehearsal networks share this chain ID. A signature may work on more
+              than one network.
+            </p>
+            {error && <p role="alert">{error}</p>}
+            <div className="row">
+              <button
+                className="secondary"
+                onClick={() => {
+                  setPending(undefined)
+                  setError("")
+                }}
+              >
+                <ChevronLeft />
+                Edit
+              </button>
+              <button onClick={sign}>
+                <PenLine />
+                Sign with ML-DSA-65
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+    )
+  }
+  return (
+    <section className="tx">
+      <h2>New transaction</h2>
+      <div className="tabs">
+        {(["Send", "Delegate", "Vote"] as const).map((action, i) => (
+          <button
+            key={action}
+            type="button"
+            aria-pressed={draft.action === action}
+            onClick={() => {
+              if (draft.action !== action)
+                setDraft({ ...draft, action, target: "", amount: "", vote: "" })
+              setError("")
+            }}
+          >
+            {[<ArrowUpRight />, <Layers />, <Vote />][i]}
+            {action}
+          </button>
+        ))}
+      </div>
+      <form onSubmit={review}>
+        <Field label={destination}>
+          {input(
+            "target",
+            isVote
+              ? "Proposal number"
+              : draft.action === "Send"
+                ? "terra1…"
+                : "terravaloper1…",
+            isVote,
+          )}
+        </Field>
+        {isVote ? (
+          <Field label="Your vote">
+            <select
+              required
+              value={draft.vote}
+              onChange={(e) => setDraft({ ...draft, vote: e.target.value })}
+            >
+              <option value="">Choose an option</option>
+              {Object.keys(votes).map((v) => (
+                <option key={v}>{v}</option>
+              ))}
+            </select>
+          </Field>
+        ) : (
+          <Field label="Amount" unit="uluna">
+            {input("amount", "0")}
+          </Field>
+        )}
+        <Field label="Memo (optional)">{input("memo", "Public message", false)}</Field>
+        <div className="pair">
+          <Field label="Account number">{input("accountNumber", "Required")}</Field>
+          <Field label="Sequence">{input("sequence", "Required")}</Field>
+        </div>
+        <div className="pair">
+          <Field label="Fee" unit="uluna">
+            {input("fee", "Fee")}
+          </Field>
+          <Field label="Gas limit">{input("gas", "Gas limit")}</Field>
+        </div>
+        <small>
+          Use current account and fee details from your Pledge-3 node. Fee and gas values
+          are editable examples.
+        </small>
+        {error && <p role="alert">{error}</p>}
+        <button disabled={!account}>
+          Review transaction
+          <ArrowRight />
+        </button>
+      </form>
+    </section>
+  )
+}
+
+function Wallet() {
+  const [account, setAccount] = useState<Account>()
+  const [session, setSession] = useState(0)
+  function change(next?: Account) {
+    if (!next) setSession((n) => n + 1)
+    setAccount(next)
+  }
+  useEffect(() => {
+    if (!account) return
+    function clear() {
+      account?.lock()
+      change()
+    }
+    window.addEventListener("pagehide", clear)
+    return () => window.removeEventListener("pagehide", clear)
+  }, [account])
+  return (
+    <>
+      <header>
+        <div>
+          <h1>
+            <svg viewBox="0 0 36 36" aria-hidden="true">
+              <rect width="36" height="36" rx="11" fill="#104f46" />
+              <path
+                d="M10 28V10L19 6L28 10V20L19 24L14 22V15L19 13L23 15V17L19 19"
+                stroke="#bcf6bd"
+                fill="none"
+                strokeWidth="3"
+                strokeLinejoin="round"
+              />
+            </svg>
+            Pledge Wallet
+          </h1>
+          <span>
+            <WifiOff />
+            Offline signing
+          </span>
+        </div>
+      </header>
+      <main>
+        <div className="network">
+          <b>Pledge-3</b>
+          <code>{chainId}</code>
+        </div>
+        <div className="layout" key={session}>
+          <AccountPanel account={account} onChange={change} />
+          <Transaction account={account} />
+        </div>
+        <footer>Built from Station · Cosmos direct signing</footer>
+      </main>
+    </>
+  )
+}
+createRoot(document.getElementById("root")!).render(
+  window.top === window.self && crypto.subtle ? (
+    <Wallet />
+  ) : (
+    <p>Open this file directly in a browser with Web Crypto support.</p>
+  ),
+)

@@ -1,5 +1,6 @@
 import { AccAddress } from "@terra-money/feather.js"
 import { bech32 } from "bech32"
+import { addressFromBytes } from "./addressBytes"
 
 export function getChainIDFromAddress(
   address: any,
@@ -31,5 +32,5 @@ export function randomAddress(prefix = "terra") {
     .map(() => Math.random().toString(16).slice(-1))
     .join("")
 
-  return bech32.encode(prefix, bech32.toWords(Buffer.from(RANDOM_WORDS, "hex")))
+  return addressFromBytes(Buffer.from(RANDOM_WORDS, "hex"), prefix)
 }

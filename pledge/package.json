@@ -1,0 +1,34 @@
+{
+  "name": "pledge-wallet",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "license": "MIT",
+  "dependencies": {
+    "@noble/post-quantum": "0.8.0",
+    "bech32": "2.0.0",
+    "cosmjs-types": "0.11.0",
+    "lucide-react": "1.90.0",
+    "qrcode.react": "4.2.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "playwright": "1.66.0",
+    "prettier": "3.10.2",
+    "typescript": "7.0.2"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build": "tsc && node build.mjs",
+    "test": "node test/build.mjs && node --test dist/wallet.test.mjs",
+    "browser": "npm run build && node test/browser.mjs",
+    "start": "npm run build && node serve.mjs"
+  }
+}

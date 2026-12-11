@@ -1,3 +1,4 @@
+import { size, memo } from "./memo"
 import { always } from "ramda"
 import BigNumber from "bignumber.js"
 import { AccAddress } from "@terra-money/feather.js"
@@ -97,21 +98,6 @@ const address = (label = "Recipient", optional = false) => {
     if (!address) return optional || `${label} is required`
     return (address && AccAddress.validate(address)) || "Invalid address"
   }
-}
-
-const size = (length: number, label = "Memo") => {
-  return (value?: string) => {
-    if (!value) return
-    return new Blob([value]).size <= length || `${label} is too long`
-  }
-}
-
-const memo = () => (value?: string) => {
-  if (!value) return
-  return (
-    ["<", ">"].every((char) => !value.includes(char)) ||
-    "Memo cannot include `<` or `>`"
-  )
 }
 
 const isNotMnemonic = () => (value?: string) => {
