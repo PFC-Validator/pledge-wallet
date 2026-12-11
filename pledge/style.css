@@ -486,3 +486,103 @@ footer {
 [hidden] {
   display: none !important;
 }
+.path {
+  display: block;
+  color: #ceeee3;
+  margin-top: 6px;
+}
+.setup {
+  width: min(100%, 500px);
+  margin: 0 auto;
+  gap: 14px;
+}
+.setup p {
+  font-size: 14px;
+}
+.setup small {
+  font-weight: 400;
+}
+.setup fieldset {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.setup legend {
+  font-weight: 600;
+  padding: 0 0 6px;
+}
+.setup details summary {
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--green);
+}
+.setup details label {
+  margin: 8px 0;
+}
+.wordGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.wordGrid li,
+.wordGrid button {
+  border-radius: 8px;
+  padding: 6px;
+  background: #edf4ef;
+  color: #143b31;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 550;
+}
+.wordGrid li small {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+.wordGrid button[aria-pressed="true"] {
+  background: var(--green);
+  color: white;
+}
+button.candidate {
+  display: grid;
+  justify-content: stretch;
+  text-align: left;
+  gap: 5px;
+  padding: 12px 14px;
+}
+button.candidate code {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 400;
+  color: #193f34;
+}
+button.candidate:hover {
+  border-color: var(--green);
+}
+@media (max-width: 480px) {
+  body:has(.setup) header > div {
+    height: 48px;
+  }
+  body:has(.setup) .network {
+    margin: 10px 3px;
+  }
+  .setup.tx {
+    padding: 14px;
+    gap: 11px;
+  }
+  .wordGrid li,
+  .wordGrid button {
+    font-size: 13px;
+  }
+}
+@media (max-width: 395px) {
+  .wordGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

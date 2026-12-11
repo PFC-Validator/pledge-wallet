@@ -28,6 +28,9 @@ const notices = await Promise.all(
       "@noble/post-quantum",
       "@noble/hashes",
       "@noble/curves",
+      "@scure/bip32",
+      "@scure/bip39",
+      "@scure/base",
     ].map((name) => "node_modules/" + name),
   ].map(async (dir) => dir + "\n" + (await readFile(dir + "/LICENSE", "utf8"))),
 )

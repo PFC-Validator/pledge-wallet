@@ -20,7 +20,7 @@ type Prompt = {
 function keyOf(account: Account) {
   return {
     name: "Pledge Wallet",
-    algo: "ml_dsa_65",
+    algo: account.algo,
     pubKey: base64(account.publicKey),
     address: base64(
       Uint8Array.from(bech32.fromWords(bech32.decode(account.address).words)),

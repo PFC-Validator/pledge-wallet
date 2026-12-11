@@ -1,3 +1,4 @@
+import { algorithms } from "./algorithms.ts"
 import { bech32 } from "bech32"
 import { BinaryWriter } from "cosmjs-types/binary"
 import { MsgSend } from "cosmjs-types/cosmos/bank/v1beta1/tx"
@@ -10,7 +11,7 @@ import { memo, size } from "../src/txs/memo.ts"
 import { base64, type Account } from "./account.ts"
 
 export const chainId = "pledgeway-rehearsal-1"
-export const keyType = "/cosmos.crypto.mldsa65.PubKey"
+
 export const votes = {
   Yes: VoteOption.VOTE_OPTION_YES,
   No: VoteOption.VOTE_OPTION_NO,
@@ -92,7 +93,7 @@ function message(sender: string, d: Draft) {
 
 // Build the bytes once. Only a reviewed, typed message can reach the signing button.
 export function buildSignDoc(
-  account: Pick<Account, "address" | "publicKey">,
+  account: Pick<Account, "address" | "publicKey" | "algo">,
   input: Draft,
 ) {
   const draft = Object.freeze({ ...input })
@@ -106,9 +107,9 @@ export function buildSignDoc(
   const bodyBytes = TxBody.encode(
     TxBody.fromPartial({ messages: [msg], memo: draft.memo }),
   ).finish()
-  // cosmos.crypto.mldsa65.PubKey is a single bytes field (field 1).
+  // Both Pledge public key messages carry the raw key in field 1.
   const publicKey = {
-    typeUrl: keyType,
+    typeUrl: algorithms[account.algo].typeUrl,
     value: BinaryWriter.create().uint32(10).bytes(account.publicKey).finish(),
   }
   const signer = {

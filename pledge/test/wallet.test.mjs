@@ -1,3 +1,7 @@
+import { entropyToMnemonic, validateMnemonic } from "@scure/bip39"
+import { wordlist } from "@scure/bip39/wordlists/english.js"
+import { secp256k1 } from "@noble/curves/secp256k1.js"
+import expected from "./recovery/addresses.json"
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
@@ -7,7 +11,7 @@ import { AuthInfo, SignDoc, TxBody, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1
 import { MsgSend } from "cosmjs-types/cosmos/bank/v1beta1/tx"
 import { MsgDelegate } from "cosmjs-types/cosmos/staking/v1beta1/tx"
 import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
-import { createAccount, restoreAccount } from "../account.ts"
+import { generatePhrase, recoverAccounts, restoreAccount } from "../account.ts"
 import { reviewDirect } from "../direct.ts"
 import { buildSignDoc, prepare } from "../transaction.ts"
 
@@ -207,4 +211,85 @@ test("direct signer refuses extra transaction data and mismatched requests", asy
     { bodyBytes: b64([...doc.bodyBytes, 0x58, 1]) },
   ])
     assert.throws(() => reviewDirect(account, { ...request, ...change }))
+})
+
+async function createAccount() {
+  return (
+    await recoverAccounts(generatePhrase(24), 0, "", { algo: "ml_dsa_65", coin: 330 })
+  )[0]
+}
+
+test("English 12 and 24 word recovery matches Pledge Go addresses for all four choices", async () => {
+  for (const size of [16, 32]) {
+    const phrase = entropyToMnemonic(new Uint8Array(size), wordlist)
+    const recovered = await recoverAccounts(
+      " " + phrase.toUpperCase().split(" ").join("  \n") + " ",
+      size === 16 ? 0 : 7,
+      size === 16 ? "" : "fixture",
+    )
+    assert.equal(recovered.length, 4)
+    for (const a of recovered) {
+      assert.equal(a.address, expected[size + "/" + a.algo + "/" + a.path])
+      a.lock()
+    }
+  }
+  for (const count of [12, 24]) {
+    const phrase = generatePhrase(count)
+    assert.equal(phrase.split(" ").length, count)
+    assert.ok(validateMnemonic(phrase, wordlist))
+  }
+})
+
+test("recovery rejects unsupported lengths, invalid checksums, words, paths and indices", async () => {
+  for (const size of [20, 24, 28])
+    await assert.rejects(
+      recoverAccounts(entropyToMnemonic(new Uint8Array(size), wordlist)),
+      /12 or 24/,
+    )
+  await assert.rejects(recoverAccounts("invalidword ".repeat(24)), /Invalid seed/)
+  await assert.rejects(recoverAccounts((wordlist[0] + " ").repeat(12)), /Invalid seed/)
+  const phrase = generatePhrase(12)
+  for (const index of [-1, 0.5, 1000001])
+    await assert.rejects(recoverAccounts(phrase, index), /index/)
+  await assert.rejects(
+    recoverAccounts(phrase, 0, "", { algo: "secp256k1", coin: 60 }),
+    /path/,
+  )
+})
+
+test("legacy backups preserve type and path, and direct signing uses the SDK key format", async () => {
+  const phrase = generatePhrase(12)
+  const [account] = await recoverAccounts(phrase, 3, "", { algo: "secp256k1", coin: 118 })
+  const password = randomUUID()
+  const backup = await account.backup(password)
+  assert.ok(!backup.includes(phrase))
+  await assert.rejects(restoreAccount(backup.replace("secp256k1", "ml_dsa_65"), password))
+  await assert.rejects(restoreAccount(backup.replace("118'", "330'"), password))
+  const restored = await restoreAccount(backup, password)
+  assert.equal(restored.address, account.address)
+  assert.equal(restored.path, "m/44'/118'/0'/0/3")
+  assert.equal(restored.algo, "secp256k1")
+  const doc = buildSignDoc(restored, draft)
+  assert.equal(
+    AuthInfo.decode(doc.authInfoBytes).signerInfos[0].publicKey.typeUrl,
+    "/cosmos.crypto.secp256k1.PubKey",
+  )
+  const review = reviewDirect(restored, {
+    signer: account.address,
+    chainId: doc.chainId,
+    accountNumber: "0",
+    bodyBytes: Buffer.from(doc.bodyBytes).toString("base64"),
+    authInfoBytes: Buffer.from(doc.authInfoBytes).toString("base64"),
+  })
+  const response = review.approve()
+  assert.equal(response.pub_key.type, "tendermint/PubKeySecp256k1")
+  assert.ok(
+    secp256k1.verify(
+      Buffer.from(response.signature, "base64"),
+      SignDoc.encode(doc).finish(),
+      account.publicKey,
+    ),
+  )
+  restored.lock()
+  assert.throws(() => review.approve(), /Unlock/)
 })

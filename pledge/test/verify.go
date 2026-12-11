@@ -14,6 +14,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/codec/address"
 	types "github.com/cosmos/cosmos-sdk/codec/types"
 	"github.com/cosmos/cosmos-sdk/crypto/keys/mldsa65"
+	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	"github.com/cosmos/cosmos-sdk/std"
 	"github.com/cosmos/cosmos-sdk/types/tx/signing"
 	auth "github.com/cosmos/cosmos-sdk/x/auth/signing"
@@ -63,7 +64,12 @@ func main() {
 		panic("expected one message and signer")
 	}
 	sig := sigs[0]
-	key := sig.PubKey.(*mldsa65.PubKey)
+	key := sig.PubKey
+	switch key.(type) {
+	case *mldsa65.PubKey, *secp256k1.PubKey:
+	default:
+		panic("unsupported account algorithm")
+	}
 	if !bytes.Equal(key.Address(), signers[0]) {
 		panic("wrong account address")
 	}
@@ -82,5 +88,5 @@ func main() {
 	if verify() == nil {
 		panic("accepted wrong chain ID")
 	}
-	fmt.Printf("SDK verified %T for %s (sequence %d)\n", decoded.GetMsgs()[0], signer, sig.Sequence)
+	fmt.Printf("SDK verified %T using %s for %s (sequence %d)\n", decoded.GetMsgs()[0], key.Type(), signer, sig.Sequence)
 }

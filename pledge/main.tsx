@@ -20,7 +20,8 @@ import {
   ChevronLeft,
 } from "lucide-react"
 import useTimeout from "../src/utils/hooks/useTimeout"
-import { createAccount, restoreAccount, type Account } from "./account.ts"
+import { PhraseSetup, type SetupMode } from "./PhraseSetup"
+import { restoreAccount, type Account } from "./account.ts"
 import { useConnections, Approval, inExtension } from "./connections"
 import { prepare, chainId, votes, type Draft } from "./transaction.ts"
 
@@ -67,25 +68,17 @@ function Copy({ text, label }: { text: string; label: string }) {
 }
 
 function AccountPanel({
+  setup,
   account,
   onChange,
 }: {
   account?: Account
+  setup: (mode: SetupMode) => void
   onChange: (account?: Account) => void
 }) {
   const [panel, setPanel] = useState<"home" | "backup" | "restore" | "qr">("home")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-  const [saved, setSaved] = useState(false)
-  useEffect(() => {
-    if (!account || saved) return
-    function warn(e: BeforeUnloadEvent) {
-      e.preventDefault()
-      e.returnValue = true
-    }
-    window.addEventListener("beforeunload", warn)
-    return () => window.removeEventListener("beforeunload", warn)
-  }, [account, saved])
   function home() {
     setPanel("home")
     setError("")
@@ -116,18 +109,11 @@ function AccountPanel({
         if (file.size > 2048) throw Error("Choose a Pledge Wallet backup.")
         onChange(await restoreAccount(await file.text(), password))
       }
-      setSaved(true)
     })
   }
   function lock() {
-    if (
-      !saved &&
-      !confirm("Without an encrypted backup, you will lose this account. Lock anyway?")
-    )
-      return
     account?.lock()
     onChange()
-    setSaved(false)
     home()
   }
   return (
@@ -148,12 +134,13 @@ function AccountPanel({
             <KeyRound />
             Account
           </span>
-          <code>ML-DSA-65</code>
+          <code>{account?.label ?? "Pledge-3"}</code>
         </div>
         {account ? (
           <>
             <h2>Wallet address</h2>
             <code className="address">{account.address}</code>
+            {account.path && <small className="path">{account.path}</small>}
             <div className="row">
               <Copy text={account.address} label="Copy address" />
               <button
@@ -168,7 +155,9 @@ function AccountPanel({
         ) : (
           <>
             <h2>Set up your wallet</h2>
-            <p>Create a test account or restore one from an encrypted backup.</p>
+            <p>
+              Create a test account or recover one with a seed phrase or encrypted backup.
+            </p>
           </>
         )}
       </section>
@@ -176,12 +165,13 @@ function AccountPanel({
         {panel === "home" &&
           (!account ? (
             <>
-              <button
-                disabled={busy}
-                onClick={() => run(async () => onChange(await createAccount()))}
-              >
+              <button disabled={busy} onClick={() => setup("create")}>
                 <Plus />
                 Create test account
+              </button>
+              <button className="secondary" onClick={() => setup("recover")}>
+                <KeyRound />
+                Recover from seed phrase
               </button>
               <button
                 className="secondary"
@@ -203,9 +193,9 @@ function AccountPanel({
                 Lock wallet
               </button>
               <small>
-                {saved
-                  ? "Keep your backup file and password."
-                  : "Save a backup before closing this window or refreshing. Otherwise the account will be lost."}
+                {account.path
+                  ? "Keep your seed phrase, key type and path or an encrypted backup to restore this account."
+                  : "Keep your backup file and password. This earlier account has no recovery phrase."}
               </small>
             </>
           ))}
@@ -369,7 +359,7 @@ function Transaction({ account }: { account?: Account }) {
         {result ? (
           <>
             <p>
-              ML-DSA-65 signature verified locally. Nothing has been broadcast. Only
+              {account.label} signature verified locally. Nothing has been broadcast. Only
               submit these bytes to your intended Pledge-3 node.
             </p>
             <label>
@@ -431,7 +421,7 @@ function Transaction({ account }: { account?: Account }) {
               </button>
               <button onClick={sign}>
                 <PenLine />
-                Sign with ML-DSA-65
+                Sign with {account.label}
               </button>
             </div>
           </>
@@ -516,10 +506,13 @@ function Transaction({ account }: { account?: Account }) {
 
 function Wallet() {
   const [account, setAccount] = useState<Account>()
+  const [setup, setSetup] = useState<SetupMode>()
   const [session, setSession] = useState(0)
   const { prompt, sites, disconnect } = useConnections(account)
   const [compose, setCompose] = useState(false)
   function change(next?: Account) {
+    setSetup(undefined)
+    window.scrollTo(0, 0)
     if (!next) {
       setSession((n) => n + 1)
       setCompose(false)
@@ -554,7 +547,7 @@ function Wallet() {
           </h1>
           <span>
             <WifiOff />
-            {inExtension ? "ML-DSA-65" : "Offline signing"}
+            {account?.label ?? "Local signing"}
           </span>
         </div>
       </header>
@@ -563,10 +556,13 @@ function Wallet() {
           <b>Pledge-3</b>
           <code>{chainId}</code>
         </div>
-        {prompt && <Approval prompt={prompt} account={account} />}
-        <div className="layout" key={session}>
+        {setup && (
+          <PhraseSetup mode={setup} cancel={() => setSetup(undefined)} open={change} />
+        )}
+        {!setup && prompt && <Approval prompt={prompt} account={account} />}
+        <div className="layout" key={session} hidden={!!setup}>
           <div hidden={(!!prompt && !!account) || compose}>
-            <AccountPanel account={account} onChange={change} />
+            <AccountPanel setup={setSetup} account={account} onChange={change} />
             {inExtension && account && (
               <>
                 <button className="wide" onClick={() => setCompose(true)}>

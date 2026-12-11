@@ -1,3 +1,5 @@
+import { createTestWallet, recoverTestWallet } from "./setup.mjs"
+import expected from "./recovery/addresses.json" with { type: "json" }
 import { chromium } from "playwright"
 import { strict as assert } from "node:assert"
 import { readFile } from "node:fs/promises"
@@ -49,7 +51,8 @@ try {
   }
   const address = () => page.locator(".address").innerText()
   assert.ok(await page.getByText("Review transaction").isDisabled())
-  await click("Create test account")
+  const legacy = process.argv.includes("--legacy")
+  await createTestWallet(page, legacy, true)
   const original = await address()
   assert.match(original, /^terra1/)
   if (extension) {
@@ -109,7 +112,7 @@ try {
     await click("Edit")
     await click("Review transaction")
     await page.getByText(original, { exact: true }).last().waitFor()
-    await click("Sign with ML-DSA-65")
+    await click(legacy ? "Sign with secp256k1" : "Sign with ML-DSA-65")
     const file = await save("Download REST JSON")
     const { tx_bytes, mode } = JSON.parse(file)
     assert.equal(mode, "BROADCAST_MODE_SYNC")
@@ -133,6 +136,9 @@ try {
   if (extension) await click("Wallet")
   await click("Lock wallet")
   assert.equal(await page.locator(".address").count(), 0)
+  await recoverTestWallet(page)
+  assert.equal(await address(), expected["16/secp256k1/m/44'/118'/0'/0/0"])
+  await click("Lock wallet")
   assert.deepEqual(
     await page.evaluate(() => [localStorage.length, sessionStorage.length]),
     [0, 0],

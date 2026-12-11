@@ -1,3 +1,4 @@
+import { algorithms } from "./algorithms.ts"
 import { MsgSend } from "cosmjs-types/cosmos/bank/v1beta1/tx"
 import { MsgDelegate } from "cosmjs-types/cosmos/staking/v1beta1/tx"
 import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
@@ -76,13 +77,13 @@ export function reviewDirect(account: Account, request: DirectRequest) {
     base64(doc.authInfoBytes) !== request.authInfoBytes
   )
     throw Error(
-      "Unsupported transaction fields, signer or public key. Use Pledge ML-DSA-65 direct mode.",
+      "Unsupported transaction fields, signer or public key. Use direct mode with the connected key type.",
     )
   const bytes = SignDoc.encode(doc).finish()
   return {
     draft: Object.freeze(draft),
     approve: () => ({
-      pub_key: { type: "cometbft/PubKeyMlDsa65", value: base64(account.publicKey) },
+      pub_key: { type: algorithms[account.algo].amino, value: base64(account.publicKey) },
       signature: base64(account.sign(bytes)),
     }),
   }

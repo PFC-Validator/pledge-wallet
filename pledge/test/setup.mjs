@@ -1,0 +1,81 @@
+import assert from "node:assert/strict"
+
+// Only used in disposable Playwright profiles. Keep the generated test words inside
+// the test page, out of test logs, screenshots, locator selectors and downloaded files.
+export async function createTestWallet(page, legacy = false, checkRecovery = false) {
+  const click = (name) => page.getByRole("button", { name, exact: true }).click()
+  await click("Create test account")
+  if (legacy) {
+    await page.getByLabel("Key type").selectOption("secp256k1")
+    await page.getByLabel("Address path").selectOption("118")
+    await click("12 words")
+  }
+  if (process.env.SETUP_PREVIEW)
+    await page.screenshot({ path: process.env.SETUP_PREVIEW, fullPage: true })
+  await click("Generate and show seed phrase")
+  const count = legacy ? 12 : 24
+  await page.locator("ol.wordGrid").waitFor()
+  assert.equal(await page.locator("ol.wordGrid li").count(), count)
+  assert.ok(
+    await page.evaluate(() =>
+      Array.from(document.querySelectorAll("ol.wordGrid li")).every(
+        (el) => el.scrollWidth <= el.clientWidth,
+      ),
+    ),
+  )
+  // This handle lives in the test context only and is explicitly disposed after the quiz.
+  const answers = await page.evaluateHandle(() =>
+    Array.from(document.querySelectorAll("ol.wordGrid span"), (el) => el.textContent),
+  )
+  try {
+    await click("Hide words")
+    assert.equal(await page.locator("ol.wordGrid").count(), 0)
+    await click("Show words")
+    await click("I’ve written down the words")
+    assert.equal(await page.locator("ol.wordGrid").count(), 0)
+    await page.evaluate((words) => {
+      for (const field of document.querySelectorAll("fieldset")) {
+        const answer = words[Number(field.dataset.position) - 1]
+        Array.from(field.querySelectorAll("button"))
+          .find((button) => button.textContent === answer)
+          .click()
+      }
+    }, answers)
+    await click("Open wallet")
+    await page.locator(".wallet .address").waitFor({ state: "attached" })
+    if (checkRecovery) {
+      const address = await page.locator(".wallet .address").innerText()
+      await click("Lock wallet")
+      await click("Recover from seed phrase")
+      await page.getByLabel("Seed phrase", { exact: true }).evaluate((input, words) => {
+        input.value = words.join(" ")
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+      }, answers)
+      await click("Find addresses")
+      await page.locator(".candidate").filter({ hasText: address }).click()
+      assert.equal(await page.locator(".wallet .address").innerText(), address)
+    }
+  } finally {
+    await answers.dispose()
+  }
+}
+
+export async function recoverTestWallet(page) {
+  const click = (name) => page.getByRole("button", { name, exact: true }).click()
+  await click("Recover from seed phrase")
+  const phrase = page.getByLabel("Seed phrase", { exact: true })
+  assert.equal(await phrase.getAttribute("type"), "password")
+  await phrase.fill("too few words")
+  await click("Find addresses")
+  await page.getByText("Enter 12 or 24 words.").waitFor()
+  const { entropyToMnemonic } = await import("@scure/bip39")
+  const { wordlist } = await import("@scure/bip39/wordlists/english.js")
+  await phrase.fill(entropyToMnemonic(new Uint8Array(16), wordlist))
+  await click("Find addresses")
+  await page.getByText("Choose your address").waitFor()
+  assert.equal(await page.locator(".candidate").count(), 4)
+  assert.equal(await phrase.count(), 0)
+  const legacy = page.locator(".candidate").filter({ hasText: "secp256k1 · Legacy 118" })
+  await legacy.click()
+  await page.locator(".wallet .address").waitFor({ state: "attached" })
+}

@@ -1,3 +1,5 @@
+import { createTestWallet, recoverTestWallet } from "./setup.mjs"
+import { secp256k1 } from "@noble/curves/secp256k1.js"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
@@ -52,7 +54,9 @@ try {
   await approve("Reject")
   await site.getByText("Request rejected.").waitFor()
   await request("Connect wallet")
-  await approve("Create test account")
+  const legacy = process.argv.includes("--legacy")
+  if (legacy) await recoverTestWallet(wallet)
+  else await createTestWallet(wallet)
   await approve("Connect")
   await site.getByText("Connected. Choose a vote to review.").waitFor()
   const key = await site.evaluate(async (id) => {
@@ -62,8 +66,8 @@ try {
       throw Error("Account mismatch")
     return { bytes: Array.from(pubKey), bech32Address, algo }
   }, chain)
-  assert.equal(key.algo, "ml_dsa_65")
-  assert.equal(key.bytes.length, 1952)
+  assert.equal(key.algo, legacy ? "secp256k1" : "ml_dsa_65")
+  assert.equal(key.bytes.length, legacy ? 33 : 1952)
   const other = await context.newPage()
   await other.goto(origin)
   await assert.rejects(
@@ -91,14 +95,20 @@ try {
   assert.equal(vote.voter, key.bech32Address)
   assert.equal(
     AuthInfo.decode(tx.authInfoBytes).signerInfos[0].publicKey.typeUrl,
-    "/cosmos.crypto.mldsa65.PubKey",
+    legacy ? "/cosmos.crypto.secp256k1.PubKey" : "/cosmos.crypto.mldsa65.PubKey",
   )
   const bytes = SignDoc.encode({
     ...tx,
     chainId: chain,
     accountNumber: 9007199254740993n,
   }).finish()
-  assert.ok(ml_dsa65.verify(tx.signatures[0], bytes, Uint8Array.from(key.bytes)))
+  assert.ok(
+    (legacy ? secp256k1 : ml_dsa65).verify(
+      tx.signatures[0],
+      bytes,
+      Uint8Array.from(key.bytes),
+    ),
+  )
   if (process.env.PLEDGE_VERIFY) {
     const result = spawnSync(process.env.PLEDGE_VERIFY, [chain, "9007199254740993"], {
       input: JSON.stringify({ tx_bytes }),

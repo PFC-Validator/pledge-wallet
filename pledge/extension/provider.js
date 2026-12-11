@@ -93,7 +93,7 @@
     list.forEach(check)
   }
   const provider = Object.freeze({
-    version: "0.2.0",
+    version: "0.3.0",
     mode: "extension",
     isPledgeWallet: true,
     async enable(ids) {

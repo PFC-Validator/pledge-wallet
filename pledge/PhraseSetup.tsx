@@ -1,0 +1,340 @@
+import { useEffect, useRef, useState, type FormEvent } from "react"
+import { Eye, EyeOff } from "lucide-react"
+import shuffle from "../src/utils/shuffle"
+import { generatePhrase, recoverAccounts, type Account, type Selection } from "./account"
+import { algorithms, derivationPath, type Algorithm, type CoinType } from "./algorithms"
+
+export type SetupMode = "create" | "recover"
+
+interface Props {
+  mode: SetupMode
+  open: (account: Account) => void
+  cancel: () => void
+}
+
+// Station's two-position confirmation. Shuffle is only used to order quiz choices.
+function makeQuiz(words: string[]) {
+  const positions = shuffle(words.map((_, i) => i)).slice(0, 6)
+  return {
+    questions: positions.slice(0, 2),
+    options: shuffle([...new Set(positions.map((i) => words[i]))]),
+  }
+}
+
+function WordCheck({
+  words,
+  confirm,
+  back,
+  busy,
+}: {
+  words: string[]
+  confirm: () => void
+  back: () => void
+  busy: boolean
+}) {
+  const [{ questions, options }] = useState(() => makeQuiz(words))
+  const [answers, setAnswers] = useState(["", ""])
+  const [incorrect, setIncorrect] = useState(false)
+  return (
+    <>
+      <h2>Check your seed phrase</h2>
+      <p>Select the words at these positions from your written copy.</p>
+      {questions.map((position, i) => (
+        <fieldset key={position} data-position={position + 1}>
+          <legend>Word {position + 1}</legend>
+          <div className="wordGrid" translate="no">
+            {options.map((word) => (
+              <button
+                key={word}
+                aria-pressed={answers[i] === word}
+                disabled={busy}
+                onClick={() => {
+                  setIncorrect(false)
+                  setAnswers((current) =>
+                    current.map((value, j) => (i === j ? word : value)),
+                  )
+                }}
+              >
+                {word}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      ))}
+      {incorrect && <p role="alert">Check both positions and try again.</p>}
+      <button
+        disabled={busy || answers.some((a) => !a)}
+        onClick={() => {
+          if (questions.every((position, i) => words[position] === answers[i])) confirm()
+          else setIncorrect(true)
+        }}
+      >
+        Open wallet
+      </button>
+      <button className="secondary" disabled={busy} onClick={back}>
+        Review words again
+      </button>
+    </>
+  )
+}
+
+export function PhraseSetup({ mode, open, cancel }: Props) {
+  const [stage, setStage] = useState<SetupMode | "words" | "quiz" | "select">(mode)
+  const [length, setLength] = useState<12 | 24>(24)
+  const [algo, setAlgo] = useState<Algorithm>("ml_dsa_65")
+  const [coin, setCoin] = useState<CoinType>(330)
+  const [index, setIndex] = useState("0")
+  const [show, setShow] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const phrase = useRef("")
+  const candidates = useRef<Account[]>([])
+  const active = useRef(true)
+  const input = useRef<HTMLInputElement>(null)
+  const passphrase = useRef<HTMLInputElement>(null)
+  const path = derivationPath(coin, 0)
+  function clear() {
+    phrase.current = ""
+    if (input.current) input.current.value = ""
+    if (passphrase.current) passphrase.current.value = ""
+    candidates.current.forEach((candidate) => candidate.lock())
+    candidates.current = []
+  }
+  useEffect(() => {
+    const hide = () => {
+      setShow(false)
+      setStage((current) => (current === "quiz" ? "words" : current))
+    }
+    function leave() {
+      active.current = false
+      clear()
+      cancel()
+    }
+    window.addEventListener("blur", hide)
+    window.addEventListener("pagehide", leave)
+    return () => {
+      active.current = false
+      clear()
+      window.removeEventListener("blur", hide)
+      window.removeEventListener("pagehide", leave)
+    }
+  }, [])
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [stage])
+
+  function choose(account: Account) {
+    candidates.current = candidates.current.filter((c) => c !== account)
+    clear()
+    open(account)
+  }
+  async function derive(text: string, selection?: Selection) {
+    setError("")
+    setBusy(true)
+    try {
+      if (!/^(0|[1-9][0-9]{0,6})$/.test(index) || Number(index) > 1000000)
+        throw Error("Use a wallet index from 0 to 1000000.")
+      const accounts = await recoverAccounts(
+        text,
+        Number(index),
+        passphrase.current?.value,
+        selection,
+      )
+      if (!active.current) {
+        accounts.forEach((a) => a.lock())
+        return
+      }
+      clear()
+      candidates.current = accounts
+      if (selection) choose(accounts[0])
+      else setStage("select")
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    setShow(false)
+    void derive(input.current?.value ?? "")
+  }
+  return (
+    <section className="tx setup">
+      {stage === "create" && (
+        <>
+          <h2>Create a test wallet</h2>
+          <label>
+            Key type
+            <select value={algo} onChange={(e) => setAlgo(e.target.value as Algorithm)}>
+              <option value="ml_dsa_65">ML-DSA-65</option>
+              <option value="secp256k1">secp256k1 · Legacy</option>
+            </select>
+          </label>
+          <label>
+            Address path
+            <select
+              value={coin}
+              onChange={(e) => setCoin(Number(e.target.value) as CoinType)}
+            >
+              <option value={330}>Terra · 330</option>
+              <option value={118}>Legacy Cosmos · 118</option>
+            </select>
+            <small>{path}</small>
+          </label>
+          <div className="tabs">
+            {([12, 24] as const).map((n) => (
+              <button key={n} aria-pressed={length === n} onClick={() => setLength(n)}>
+                {n} words
+              </button>
+            ))}
+          </div>
+          <p className="warning">
+            Anyone with these words can use this wallet. Make sure your screen is private.
+          </p>
+          <button
+            onClick={() => {
+              phrase.current = generatePhrase(length)
+              setShow(true)
+              setStage("words")
+            }}
+          >
+            Generate and show seed phrase
+          </button>
+        </>
+      )}
+      {stage === "words" && (
+        <>
+          <h2>Write down your seed phrase</h2>
+          <p>
+            Keep these {length} words in order with the key type and path. You won’t see
+            them again after setup.
+          </p>
+          <small>
+            {algorithms[algo].label} · {path}
+          </small>
+          {show && (
+            <ol className="wordGrid" translate="no">
+              {phrase.current.split(" ").map((word, i) => (
+                <li key={i}>
+                  <small>{i + 1}</small>
+                  <span>{word}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+          <button className="secondary" onClick={() => setShow(!show)}>
+            {show ? <EyeOff /> : <Eye />}
+            {show ? "Hide words" : "Show words"}
+          </button>
+          <button
+            disabled={!show}
+            onClick={() => {
+              setShow(false)
+              setStage("quiz")
+            }}
+          >
+            I’ve written down the words
+          </button>
+        </>
+      )}
+      {stage === "quiz" && (
+        <WordCheck
+          words={phrase.current.split(" ")}
+          busy={busy}
+          back={() => {
+            setShow(true)
+            setStage("words")
+          }}
+          confirm={() => void derive(phrase.current, { algo, coin })}
+        />
+      )}
+      {stage === "recover" && (
+        <>
+          <h2>Recover a wallet</h2>
+          <p className="warning">
+            Use a disposable rehearsal phrase only. Never enter a funded wallet’s phrase
+            or validator keys.
+          </p>
+          <form autoComplete="off" onSubmit={submit} translate="no">
+            <label>
+              Seed phrase
+              <input
+                ref={input}
+                required
+                type={show ? "text" : "password"}
+                autoComplete="new-password"
+                spellCheck={false}
+                autoCapitalize="none"
+                autoCorrect="off"
+                placeholder="12 or 24 English words"
+                maxLength={512}
+              />
+            </label>
+            <button type="button" className="sub" onClick={() => setShow(!show)}>
+              {show ? <EyeOff /> : <Eye />}
+              {show ? "Hide words" : "Show words"}
+            </button>
+            <label>
+              Wallet index
+              <input
+                inputMode="numeric"
+                required
+                autoComplete="off"
+                value={index}
+                onChange={(e) => setIndex(e.target.value)}
+              />
+            </label>
+            <details>
+              <summary>BIP39 passphrase (optional)</summary>
+              <label>
+                Passphrase
+                <input type="password" autoComplete="off" ref={passphrase} />
+              </label>
+              <small>
+                Leave blank unless you used one when creating this wallet. A different
+                passphrase gives different addresses.
+              </small>
+            </details>
+            <button disabled={busy}>{busy ? "Checking…" : "Find addresses"}</button>
+          </form>
+        </>
+      )}
+      {stage === "select" && (
+        <>
+          <h2>Choose your address</h2>
+          <p>
+            Match the full address to your records. Each choice opens a different account.
+          </p>
+          {candidates.current.map((account) => (
+            <button
+              key={account.address}
+              className="secondary candidate"
+              onClick={() => choose(account)}
+            >
+              <strong>
+                {account.label} ·{" "}
+                {account.path?.includes("/330'") ? "Terra 330" : "Legacy 118"}
+              </strong>
+              <code>{account.address}</code>
+              <small>{account.path}</small>
+            </button>
+          ))}
+          <button
+            className="sub"
+            onClick={() => {
+              clear()
+              setStage("recover")
+            }}
+          >
+            Try another phrase or index
+          </button>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <button className="sub" disabled={busy} onClick={cancel}>
+        Cancel
+      </button>
+    </section>
+  )
+}

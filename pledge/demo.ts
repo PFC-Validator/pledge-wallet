@@ -1,8 +1,9 @@
+import { algorithms, type Algorithm } from "./algorithms.ts"
 // This runs on the site. No seed or private key is passed to the dApp.
 import { TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx"
 import { buildSignDoc, chainId } from "./transaction.ts"
 
-type SiteAccount = { address: string; pubkey: Uint8Array<ArrayBuffer>; algo: string }
+type SiteAccount = { address: string; pubkey: Uint8Array<ArrayBuffer>; algo: Algorithm }
 interface Provider {
   enable(id: string): Promise<void>
   disable(id: string): Promise<void>
@@ -29,6 +30,9 @@ const form = document.querySelector("form")!
 let account: SiteAccount | undefined
 function update(next?: SiteAccount) {
   account = next
+  document.querySelector("#algorithm")!.textContent = next
+    ? algorithms[next.algo].label
+    : "Direct"
   document.querySelector("#title")!.textContent = next
     ? "Connected account"
     : "Connect an account"
@@ -65,7 +69,8 @@ if (!wallet) {
       await wallet.enable(chainId)
       const signer = await wallet.getOfflineSignerAuto(chainId)
       const [key] = await signer.getAccounts()
-      if (key.algo !== "ml_dsa_65") throw Error("Choose an ML-DSA-65 account.")
+      if (!Object.hasOwn(algorithms, key.algo))
+        throw Error("Unsupported Pledge account type.")
       update(key)
       return "Connected. Choose a vote to review."
     })
@@ -86,7 +91,7 @@ if (!wallet) {
       if (!account) throw Error("Connect the wallet first.")
       const { address, pubkey } = account
       const doc = buildSignDoc(
-        { address, publicKey: pubkey },
+        { address, publicKey: pubkey, algo: account.algo },
         {
           action: "Vote",
           target: String(data.get("proposal")),
