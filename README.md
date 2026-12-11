@@ -61,6 +61,8 @@ Run `npm run demo` from `pledge/` and open [the local demo](http://127.0.0.1:417
 2. On [validator.tools](https://validator.tools/dashboard), select **Set wallet** and then **Keplr**. Check the popup for `https://validator.tools` and **Terra mainnet** (`phoenix-1`). If an ML-DSA account is open, reject the request and lock the wallet before reconnecting with a disposable legacy secp256k1 account.
 3. Choose **Connect** to share the address and public key for that network. The dashboard can show **Pledge Wallet** even when the account has no associated validator. Each signature needs another explicit approval. **Terra is a live network.** A website can submit a signed transaction. Keep real funds and validator keys out of this prototype.
 
+On [Governance](https://validator.tools/governance), the site requests accounts for all of the operator's networks in a single call. For mixed requests from `https://validator.tools` that include Terra, the extension uses separate approvals for the supported networks and reports empty account lists for unsupported ones. This lets the site show **Vote** on active Terra proposals. An existing vote may be labeled **Voted Yes**, **Voted No**, **Abstained** or **Vetoed**. Unsupported networks cannot retrieve a key or request signatures.
+
 On **Edit profile**, **Save & sign** sends a single `/cosmos.staking.v1beta1.MsgEditValidator`. Check that the popup shows **Edit validator**, the intended network and operator address, all five public profile fields, the commission rate and the fee. **Unchanged** means the field will be preserved. **Clear field** means an empty value will be written. The wallet quotes supplied text and displays an explicit zero commission as **0%**. It rejects an operator address unrelated to the signer and edits to minimum self-delegation. Node limits on commission changes still apply.
 
 The dashboard currently builds secp256k1 transactions on Terra. A site must explicitly request the Pledge rehearsal chain and construct ML-DSA signer information to use an ML-DSA account. The manual transaction form remains on Pledge-3.
@@ -112,7 +114,7 @@ npm run browser
 npm run extension
 ```
 
-The [offline dashboard test](pledge/test/validator-tools.mjs) intercepts the dashboard URL in an isolated Chrome profile. It checks Keplr discovery, independent chain permissions, a Terra governance vote, a paired reward claim and profile edits with and without a commission change. It never broadcasts.
+The [offline dashboard test](pledge/test/validator-tools.mjs) intercepts the dashboard URL in an isolated Chrome profile. It checks Keplr discovery, mixed-network governance account lookup, independent chain permissions, a Terra governance vote, a paired reward claim and profile edits with and without a commission change. It never broadcasts.
 
 For a cross-check with the actual Go SDK, set `PLEDGE_V3` to a separate checkout of [Pledge v3](https://github.com/PFC-Validator/pledge/tree/v3) with its Go toolchain available. The verifier runs locally and requires no node or credentials. Use `CHROME_CHANNEL=chrome` with the browser test to use an installed Chrome instead of Playwright Chromium.
 

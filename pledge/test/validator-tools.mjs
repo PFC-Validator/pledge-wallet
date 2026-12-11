@@ -69,11 +69,32 @@ try {
     page.evaluate((id) => window.keplr.getKey(id), pledge),
     /enable/,
   )
+  // The governance page shows Vote only for an active proposal with a
+  // current account. Reproduce its multi-chain lookup after initial login.
+  const votingAccounts = await page.evaluate(async () => {
+    const ids = ["phoenix-1", "Oraichain", "pio-mainnet-1"]
+    const accounts = {}
+    await window.keplr.enable(ids)
+    for (const id of ids) {
+      const [account] = await window.keplr.getOfflineSigner(id).getAccounts()
+      if (account) accounts[id] = account.address
+    }
+    return accounts
+  })
+  assert.deepEqual(votingAccounts, { [terra]: address })
+  await assert.rejects(
+    page.evaluate(() => window.keplr.getKey("Oraichain")),
+    /only/,
+  )
   const val = bech32.encode("terravaloper", bech32.decode(address).words)
   const vote = [
     {
       typeUrl: MsgVote.typeUrl,
-      value: MsgVote.encode({ proposalId: 42n, voter: address, option: 1 }).finish(),
+      value: MsgVote.encode({
+        proposalId: 42n,
+        voter: votingAccounts[terra],
+        option: 1,
+      }).finish(),
     },
   ]
   const claim = [

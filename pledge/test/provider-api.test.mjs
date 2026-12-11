@@ -10,11 +10,11 @@ const source = await readFile(
 )
 const chain = "pledgeway-rehearsal-1"
 const terra = "phoenix-1"
-const origin = "https://validator.tools"
+const dashboard = "https://validator.tools"
 
 // No network, private keys or real extension here. Exercise the page-facing API with
 // the same structured-clone boundary as a window.postMessage to the isolated world.
-function page(existing = {}) {
+function page(existing = {}, origin = dashboard) {
   const requests = []
   const window = Object.assign(new EventTarget(), existing)
   function respond(data) {
@@ -228,4 +228,46 @@ test("parallel requests from a dashboard share the pending connection prompt", a
   )
   await window.keplr.enable(terra)
   assert.equal(requests.length, 2)
+})
+
+// validator.tools requests all of an operator's chains at once, then reads
+// accounts for every requested chain. Any thrown error drops its entire map.
+test("governance retains Terra when a dashboard requests unsupported networks", async () => {
+  const { window, requests } = page()
+  const wallet = window.keplr
+  const ids = [terra, "Oraichain", "pio-mainnet-1"]
+  const accounts = new Map()
+  await wallet.enable(ids)
+  for (const id of ids) {
+    const [account] = await wallet.getOfflineSigner(id).getAccounts()
+    if (account) accounts.set(id, account.address)
+  }
+  assert.deepEqual([...accounts], [[terra, "terra1test"]])
+  for (const id of ids.slice(1)) {
+    await assert.rejects(wallet.getKey(id), /only/)
+    await assert.rejects(wallet.enable(id), /only/)
+    await assert.rejects(
+      wallet.getOfflineSigner(id).signDirect("terra1test", { chainId: id }),
+      /only/,
+    )
+  }
+  await assert.rejects(wallet.enable(ids.slice(1)), /only/)
+  await wallet.disable(ids)
+  assert.deepEqual(
+    requests.map((r) => [r.method, r.chainId]),
+    [
+      ["enable", terra],
+      ["key", terra],
+      ["disable", terra],
+    ],
+  )
+  assert.throws(() => wallet.getOfflineSigner("Oraichain"), /only/)
+})
+test("other origins and invalid requests still reject a mixed list before opening a prompt", async () => {
+  const { window, requests } = page({}, "http://localhost")
+  await assert.rejects(window.keplr.enable([terra, "Oraichain"]), /only/)
+  assert.equal(requests.length, 0)
+  const site = page()
+  await assert.rejects(site.window.keplr.enable([terra, null]), /only/)
+  assert.equal(site.requests.length, 0)
 })

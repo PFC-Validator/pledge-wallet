@@ -39,6 +39,7 @@
     return connecting.get(id)
   }
   const origin = location.origin
+  const unavailable = new Set()
   const decode = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
   function encode(bytes) {
     if (!(bytes instanceof Uint8Array) || bytes.length > 12288)
@@ -75,6 +76,7 @@
       return
     const { id, result, error, changed } = event.data
     if (changed) {
+      unavailable.clear()
       window.dispatchEvent(new Event("pledge_keystorechange"))
       if (window.keplr === provider)
         window.dispatchEvent(new Event("keplr_keystorechange"))
@@ -93,6 +95,7 @@
       job.reject(Error("Wallet disconnected."))
     }
     pending.clear()
+    unavailable.clear()
   })
   async function getKey(id) {
     check(id)
@@ -140,6 +143,18 @@
   }
   // Some connectors add their own methods and metadata to each signer.
   function getOfflineSigner(id) {
+    if (unavailable.has(id)) {
+      // The dashboard iterates every chain in its original list, including
+      // networks without a matching wallet. Never send these to the extension.
+      return {
+        async getAccounts() {
+          return []
+        },
+        async signDirect() {
+          check(id)
+        },
+      }
+    }
     check(id)
     return {
       async getAccounts() {
@@ -153,14 +168,30 @@
   function checkIds(ids) {
     const unique = new Set(Array.isArray(ids) ? ids : [ids])
     if (!unique.size) throw Error("Specify a chain.")
+    // validator.tools discards every account if one chain in a batch fails.
+    // Limit partial discovery to its Terra dashboard. All real grants are
+    // still made separately and only for supported networks.
+    const skipped = []
+    if (origin === "https://validator.tools" && unique.has(terra)) {
+      for (const id of unique) {
+        if (
+          !chains.includes(id) &&
+          typeof id === "string" &&
+          /^[a-zA-Z0-9._-]{1,64}$/.test(id)
+        ) {
+          skipped.push(id)
+          unique.delete(id)
+        }
+      }
+    }
     unique.forEach(check)
-    return unique
+    return { supported: unique, skipped }
   }
   // Keplr clients may replace defaultOptions or write its nested sign preferences.
   // Pledge always retains the supplied fee and memo and never skips user approval.
   let defaultOptions = { sign: {} }
   const provider = Object.freeze({
-    version: "0.5.2",
+    version: "0.5.3",
     get defaultOptions() {
       return defaultOptions
     },
@@ -173,10 +204,17 @@
     mode: "extension",
     isPledgeWallet: true,
     async enable(ids) {
-      for (const id of checkIds(ids)) await enableChain(id)
+      const { supported, skipped } = checkIds(ids)
+      for (const id of supported) await enableChain(id)
+      if (skipped.length) {
+        unavailable.clear()
+        for (const id of skipped) unavailable.add(id)
+      }
     },
     async disable(ids = chains) {
-      for (const id of checkIds(ids)) await rpc("disable", id)
+      const { supported } = checkIds(ids)
+      if (supported.has(terra)) unavailable.clear()
+      for (const id of supported) await rpc("disable", id)
     },
     getKey,
     signDirect,
