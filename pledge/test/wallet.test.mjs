@@ -11,7 +11,16 @@ import { AuthInfo, SignDoc, TxBody, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1
 import { MsgSend } from "cosmjs-types/cosmos/bank/v1beta1/tx"
 import { MsgDelegate } from "cosmjs-types/cosmos/staking/v1beta1/tx"
 import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
-import { generatePhrase, recoverAccounts, restoreAccount } from "../account.ts"
+import {
+  addAccount,
+  rootFromPhrase,
+  saveCollection,
+  restoreCollection,
+  lockAll,
+  generatePhrase,
+  recoverAccounts,
+  restoreAccount,
+} from "../account.ts"
 import { reviewDirect } from "../direct.ts"
 import { buildSignDoc, prepare } from "../transaction.ts"
 
@@ -368,4 +377,81 @@ test("Terra direct reviews bind chain, legacy votes and both halves of a validat
       ),
     )
   }
+})
+
+test("one seed supports multiple types at the same index and different indexes; repeated imports merge", async () => {
+  const words = generatePhrase(24)
+  const root = await rootFromPhrase(words, "fixture")
+  const ml = { algo: "ml_dsa_65", coin: 330 }
+  const legacy = { algo: "secp256k1", coin: 330 }
+  let book = addAccount(undefined, root.derive(0, ml), root, "Operator")
+  book = addAccount(book, root.derive(0, legacy), root)
+  const again = await rootFromPhrase(words, "fixture")
+  book = addAccount(book, again.derive(11, legacy), again)
+  assert.throws(() => again.derive(0, ml), /Unlock/)
+  assert.equal(book.groups.length, 1)
+  assert.equal(new Set(book.groups[0].accounts.map((a) => a.address)).size, 3)
+  assert.throws(() => addAccount(book, root.derive(11, legacy), root), /already exists/)
+  const other = await rootFromPhrase(words, "another passphrase")
+  book = addAccount(book, other.derive(0, legacy), other)
+  assert.equal(book.groups.length, 2)
+  assert.equal(book.groups[0].name, "Operator")
+  assert.notEqual(book.active.address, book.groups[0].accounts[1].address)
+  const password = randomUUID()
+  const single = await book.active.backup(password)
+  const file = await saveCollection(book, password)
+  for (const text of [password, words, "Operator", book.active.address])
+    assert.ok(!file.includes(text))
+  lockAll(book)
+  for (const group of book.groups) {
+    assert.throws(() => group.root.derive(1, ml), /Unlock/)
+    for (const account of group.accounts)
+      assert.throws(() => account.sign(new Uint8Array(5)), /Unlock/)
+  }
+  await assert.rejects(saveCollection(book, password))
+  await assert.rejects(restoreCollection(file, randomUUID()))
+  const modified = JSON.parse(file)
+  modified.encrypted =
+    (modified.encrypted[0] === "a" ? "b" : "a") + modified.encrypted.slice(1)
+  await assert.rejects(restoreCollection(JSON.stringify(modified), password))
+  const restored = await restoreCollection(file, password)
+  assert.equal(restored.active.address, book.active.address)
+  assert.equal(restored.groups[0].name, "Operator")
+  assert.deepEqual(
+    restored.groups.map((g) => g.accounts.map((a) => a.address)),
+    book.groups.map((g) => g.accounts.map((a) => a.address)),
+  )
+  const [expected] = await recoverAccounts(words, 13, "fixture", ml)
+  const next = restored.groups[0].root.derive(13, ml)
+  assert.equal(next.address, expected.address)
+  expected.lock()
+  next.lock()
+  lockAll(restored)
+  const fromFile = await restoreCollection(single, password)
+  assert.equal(fromFile.groups[0].root, undefined)
+  const repeated = await rootFromPhrase(words, "another passphrase")
+  const upgraded = addAccount(fromFile, repeated.derive(0, legacy), repeated)
+  assert.equal(upgraded.groups[0].root, repeated)
+  assert.equal(upgraded.active.address, fromFile.active.address)
+  assert.throws(() => fromFile.active.sign(new Uint8Array(3)), /Unlock/)
+  lockAll(upgraded)
+})
+
+test("a collection can contain a seed and standalone legacy account files", async () => {
+  const password = randomUUID()
+  const root = await rootFromPhrase(generatePhrase(12))
+  const legacy = await createAccount()
+  let book = addAccount(undefined, root.derive(0, { algo: "secp256k1", coin: 118 }), root)
+  book = addAccount(book, await restoreAccount(await legacy.backup(password), password))
+  const file = await saveCollection(book, password)
+  const reopened = await restoreCollection(file, password)
+  assert.equal(reopened.groups.length, 2)
+  assert.ok(reopened.groups[0].root)
+  assert.equal(reopened.groups[1].root, undefined)
+  assert.equal(reopened.active.address, legacy.address)
+  const bytes = new Uint8Array(4)
+  assert.ok(ml_dsa65.verify(reopened.active.sign(bytes), bytes, legacy.publicKey))
+  lockAll(reopened)
+  lockAll(book)
+  legacy.lock()
 })

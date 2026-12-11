@@ -1,4 +1,4 @@
-import { useState, useEffect, type FormEvent, type ReactNode } from "react"
+import { useState, useEffect, useRef, type FormEvent, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import { QRCodeSVG } from "qrcode.react"
 import {
@@ -21,7 +21,15 @@ import {
 } from "lucide-react"
 import useTimeout from "../src/utils/hooks/useTimeout"
 import { PhraseSetup, type SetupMode } from "./PhraseSetup"
-import { restoreAccount, type Account } from "./account.ts"
+import {
+  addAccount,
+  restoreCollection,
+  lockAll,
+  maxBackupSize,
+  type Collection,
+  type Account,
+} from "./account.ts"
+import { Wallets, savedWallets, savedWalletsKey } from "./Wallets"
 import { useConnections, Approval, inExtension } from "./connections"
 import { prepare, chainId, terraChain, votes, type Draft } from "./transaction.ts"
 
@@ -71,12 +79,26 @@ function AccountPanel({
   setup,
   account,
   onChange,
+  manage,
+  title,
 }: {
   account?: Account
   setup: (mode: SetupMode) => void
-  onChange: (account?: Account) => void
+  onChange: (book?: Collection) => void
+  manage: () => void
+  title?: string
 }) {
-  const [panel, setPanel] = useState<"home" | "backup" | "restore" | "qr">("home")
+  const [panel, setPanel] = useState<"home" | "backup" | "restore" | "saved" | "qr">(
+    "home",
+  )
+  const [saved, setSaved] = useState(() => !!savedWallets())
+  const active = useRef(true)
+  useEffect(
+    () => () => {
+      active.current = false
+    },
+    [],
+  )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   function home() {
@@ -106,13 +128,17 @@ function AccountPanel({
         download("pledge-" + account.address.slice(-8) + ".json", file)
       } else {
         const file = data.get("file") as File
-        if (file.size > 2048) throw Error("Choose a Pledge Wallet backup.")
-        onChange(await restoreAccount(await file.text(), password))
+        if (file?.size > maxBackupSize) throw Error("Choose a Pledge Wallet backup.")
+        const collection = await restoreCollection(
+          panel === "saved" ? (savedWallets() ?? "") : await file.text(),
+          password,
+        )
+        if (active.current) onChange(collection)
+        else lockAll(collection)
       }
     })
   }
   function lock() {
-    account?.lock()
     onChange()
     home()
   }
@@ -138,7 +164,7 @@ function AccountPanel({
         </div>
         {account ? (
           <>
-            <h2>Wallet address</h2>
+            <h2>{title}</h2>
             <code className="address">{account.address}</code>
             {account.path && <small className="path">{account.path}</small>}
             <div className="row">
@@ -165,6 +191,12 @@ function AccountPanel({
         {panel === "home" &&
           (!account ? (
             <>
+              {saved && (
+                <button onClick={() => setPanel("saved")}>
+                  <KeyRound />
+                  Unlock saved wallets
+                </button>
+              )}
               <button disabled={busy} onClick={() => setup("create")}>
                 <Plus />
                 Create test account
@@ -184,6 +216,10 @@ function AccountPanel({
             </>
           ) : (
             <>
+              <button onClick={manage}>
+                <Layers />
+                Wallets
+              </button>
               <button className="secondary" onClick={() => setPanel("backup")}>
                 <Download />
                 Save encrypted backup
@@ -194,7 +230,7 @@ function AccountPanel({
               </button>
               <small>
                 {account.path
-                  ? "Keep your seed phrase, key type and path or an encrypted backup to restore this account."
+                  ? "Lock closes all wallets. Use Wallets → Save all wallets to keep your collection."
                   : "Keep your backup file and password. This earlier account has no recovery phrase."}
               </small>
             </>
@@ -207,10 +243,22 @@ function AccountPanel({
             </button>
           </>
         )}
-        {(panel === "backup" || panel === "restore") && (
+        {(panel === "backup" || panel === "restore" || panel === "saved") && (
           <form onSubmit={submit}>
-            <h3>{account ? "Save encrypted backup" : "Restore account"}</h3>
-            {!account && (
+            <h3>
+              {account
+                ? "Save encrypted backup"
+                : panel === "saved"
+                  ? "Unlock saved wallets"
+                  : "Restore a backup"}
+            </h3>
+            {account && (
+              <small>
+                This file restores only this account. To keep every account and derive
+                more, use Wallets → Save all wallets.
+              </small>
+            )}
+            {panel === "restore" && (
               <label>
                 Wallet backup
                 <input required name="file" type="file" accept=".json" />
@@ -241,6 +289,26 @@ function AccountPanel({
             <button disabled={busy}>
               {busy ? "Working…" : account ? "Download backup" : "Unlock account"}
             </button>
+            {panel === "saved" && (
+              <button
+                type="button"
+                className="sub"
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    confirm(
+                      "Remove the encrypted copy from this extension? Keep your recovery phrases or backup file.",
+                    )
+                  ) {
+                    localStorage.removeItem(savedWalletsKey)
+                    setSaved(false)
+                    home()
+                  }
+                }}
+              >
+                Forget saved wallets
+              </button>
+            )}
             <button type="button" className="sub" disabled={busy} onClick={home}>
               Cancel
             </button>
@@ -505,30 +573,36 @@ function Transaction({ account }: { account?: Account }) {
 }
 
 function Wallet() {
-  const [account, setAccount] = useState<Account>()
+  const [book, setBook] = useState<Collection>()
+  const [manage, setManage] = useState(false)
+  const account = book?.active
+  const group = book?.groups.find((g) => g.accounts.includes(book.active))
   const [setup, setSetup] = useState<SetupMode>()
   const [session, setSession] = useState(0)
   const { prompt, sites, disconnect } = useConnections(account)
   const terraRequest = prompt?.chainId === terraChain
   const [compose, setCompose] = useState(false)
-  function change(next?: Account) {
+  function change(next?: Collection) {
+    if (!next && book) lockAll(book)
     setSetup(undefined)
+    setManage(false)
     window.scrollTo(0, 0)
-    if (!next) {
-      setSession((n) => n + 1)
-      setCompose(false)
-    }
-    setAccount(next)
+    setSession((n) => n + 1)
+    setCompose(false)
+    setBook(next)
   }
   useEffect(() => {
-    if (!account) return
     function clear() {
-      account?.lock()
       change()
     }
     window.addEventListener("pagehide", clear)
     return () => window.removeEventListener("pagehide", clear)
-  }, [account])
+  }, [book])
+  function showWallets() {
+    prompt?.decide(false)
+    setManage(true)
+    window.scrollTo(0, 0)
+  }
   return (
     <>
       <header>
@@ -562,13 +636,37 @@ function Wallet() {
             terra={terraRequest}
             mode={setup}
             cancel={() => setSetup(undefined)}
-            open={change}
+            open={(a, root, name) => change(addAccount(book, a, root, name))}
           />
         )}
-        {!setup && prompt && <Approval prompt={prompt} account={account} />}
-        <div className="layout" key={session} hidden={!!setup}>
+        {manage && book && !setup && (
+          <Wallets
+            book={book}
+            setup={setSetup}
+            change={change}
+            close={() => setManage(false)}
+            download={download}
+          />
+        )}
+        {!setup && !manage && prompt && (
+          <>
+            <Approval prompt={prompt} account={account} />
+            {account && (
+              <button className="sub wide" onClick={showWallets}>
+                Reject and switch account
+              </button>
+            )}
+          </>
+        )}
+        <div className="layout" key={session} hidden={!!setup || manage}>
           <div hidden={(!!prompt && !!account) || compose}>
-            <AccountPanel setup={setSetup} account={account} onChange={change} />
+            <AccountPanel
+              manage={showWallets}
+              title={group?.name}
+              setup={setSetup}
+              account={account}
+              onChange={change}
+            />
             {inExtension && account && (
               <>
                 <button className="wide" onClick={() => setCompose(true)}>

@@ -20,7 +20,7 @@ npm run build
 2. Select `pledge/dist/extension` from the build above. The source directory `pledge/extension` does not include the bundled signer.
 3. Chrome opens the wallet on first install. Pin **Pledge Wallet** from Chrome's Extensions menu. The toolbar button and site requests open or focus a compact wallet window. If you already loaded an older build, save your encrypted backup, reload the extension at `chrome://extensions` and refresh the site.
 
-The extension keeps its account in the wallet window. Closing, locking or refreshing clears the active account. The standalone page has a separate session.
+The popup holds the unlocked wallets in memory. Closing, locking or refreshing it locks every wallet. The standalone page has a separate session.
 
 ### Create or recover an account
 
@@ -29,6 +29,21 @@ The extension keeps its account in the wallet window. Closing, locking or refres
 - **Save encrypted backup** creates an optional password-protected file for the selected account only. Use **Restore from file** to unlock it. The file does not contain the phrase or restore sibling accounts. Earlier Pledge Wallet files remain usable. Those keys were created without a mnemonic, so keep the original files and passwords.
 
 Enter words only in the wallet. A requesting website receives the public account details after connection approval and can request individual signatures. It has no seed phrase API.
+
+### Manage multiple wallets and accounts
+
+Open **Wallets** from the active account. Each named wallet groups accounts from one phrase and optional BIP39 passphrase.
+
+- **Add wallet** creates or recovers another wallet, or imports a single-account backup. Reusing the same phrase and BIP39 passphrase adds an account to the existing group. A different BIP39 passphrase creates a separate wallet.
+- **Add account** under a wallet uses its unlocked seed. Choose ML-DSA-65 or secp256k1, Terra 330 or Cosmos 118, and an index from 0 to 1,000,000. For example, one phrase can hold ML-DSA-65 at index 0, secp256k1 at index 0, and ML-DSA-65 at index 7. Check the preview address before choosing **Add and switch**. Selecting a combination you already have switches to that account.
+- Select a row to switch. The check mark identifies the current signer. Switching clears the previous transaction and disconnects sites. Reconnect to share the new public account. During a request, **Reject and switch account** rejects the request first. A connected site never receives the list of your other wallets.
+- Single-account files do not contain a wallet seed. If you have the original phrase, recover the matching address to enable additional accounts. An old key created without a phrase cannot derive sibling accounts.
+
+### Keep the collection
+
+Choose **Wallets → Save all wallets** to download an encrypted snapshot of every wallet, account, name and the active selection. The snapshot can derive new accounts for all included seed wallets. Protect it like the original phrases. It contains derived seed material and imported keys, and it cannot show the original words. Keep the words and any BIP39 passphrases separately.
+
+The Chrome extension can also **Keep an encrypted copy in this extension** when you save. Use **Unlock saved wallets** after reopening or **Restore from file** in either version. **Forget saved wallets** removes the extension copy. No collection is stored automatically. Save again after changing the collection to update the snapshot.
 
 ### Try a website request
 

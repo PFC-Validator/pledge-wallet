@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Eye, EyeOff } from "lucide-react"
 import shuffle from "../src/utils/shuffle"
-import { generatePhrase, recoverAccounts, type Account, type Selection } from "./account"
+import {
+  generatePhrase,
+  rootFromPhrase,
+  candidatesFor,
+  type WalletRoot,
+  type Account,
+  type Selection,
+  walletName,
+} from "./account"
 import { algorithms, derivationPath, type Algorithm, type CoinType } from "./algorithms"
 
 export type SetupMode = "create" | "recover"
@@ -9,7 +17,7 @@ export type SetupMode = "create" | "recover"
 interface Props {
   terra: boolean
   mode: SetupMode
-  open: (account: Account) => void
+  open: (account: Account, root: WalletRoot, name: string) => void
   cancel: () => void
 }
 
@@ -88,13 +96,32 @@ export function PhraseSetup({ terra, mode, open, cancel }: Props) {
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
+  const [name, setName] = useState("")
+  const source = useRef<WalletRoot | undefined>(undefined)
   const phrase = useRef("")
   const candidates = useRef<Account[]>([])
   const active = useRef(true)
   const input = useRef<HTMLInputElement>(null)
   const passphrase = useRef<HTMLInputElement>(null)
-  const path = derivationPath(coin, 0)
+  const validIndex = /^(0|[1-9][0-9]{0,6})$/.test(index) && Number(index) <= 1000000
+  const path = validIndex
+    ? derivationPath(coin, Number(index))
+    : "Use a wallet index from 0 to 1000000."
+  const nameField = (
+    <label>
+      Wallet name (optional)
+      <input
+        value={name}
+        maxLength={36}
+        autoComplete="off"
+        placeholder="e.g. Validator"
+        onChange={(e) => setName(e.target.value)}
+      />
+    </label>
+  )
   function clear() {
+    source.current?.lock()
+    source.current = undefined
     phrase.current = ""
     if (input.current) input.current.value = ""
     if (passphrase.current) passphrase.current.value = ""
@@ -126,8 +153,15 @@ export function PhraseSetup({ terra, mode, open, cancel }: Props) {
 
   function choose(account: Account) {
     candidates.current = candidates.current.filter((c) => c !== account)
+    const root = source.current!
+    source.current = undefined
     clear()
-    open(account)
+    try {
+      open(account, root, name)
+    } catch (e) {
+      setError((e as Error).message)
+      setStage(mode)
+    }
   }
   async function derive(text: string, selection?: Selection) {
     setError("")
@@ -135,17 +169,21 @@ export function PhraseSetup({ terra, mode, open, cancel }: Props) {
     try {
       if (!/^(0|[1-9][0-9]{0,6})$/.test(index) || Number(index) > 1000000)
         throw Error("Use a wallet index from 0 to 1000000.")
-      const accounts = await recoverAccounts(
-        text,
-        Number(index),
-        passphrase.current?.value,
-        selection,
-      )
+      if (name.trim()) walletName(name)
+      const root = await rootFromPhrase(text, passphrase.current?.value)
       if (!active.current) {
-        accounts.forEach((a) => a.lock())
+        root.lock()
         return
       }
+      let accounts: Account[]
+      try {
+        accounts = candidatesFor(root, Number(index), selection)
+      } catch (e) {
+        root.lock()
+        throw e
+      }
       clear()
+      source.current = root
       candidates.current = accounts
       if (selection) choose(accounts[0])
       else setStage("select")
@@ -165,6 +203,7 @@ export function PhraseSetup({ terra, mode, open, cancel }: Props) {
       {stage === "create" && (
         <>
           <h2>Create a test wallet</h2>
+          {nameField}
           <label>
             Key type
             <select value={algo} onChange={(e) => setAlgo(e.target.value as Algorithm)}>
@@ -185,6 +224,15 @@ export function PhraseSetup({ terra, mode, open, cancel }: Props) {
             </select>
             <small>{path}</small>
           </label>
+          <label>
+            Wallet index
+            <input
+              inputMode="numeric"
+              required
+              value={index}
+              onChange={(e) => setIndex(e.target.value)}
+            />
+          </label>
           <div className="tabs">
             {([12, 24] as const).map((n) => (
               <button key={n} aria-pressed={length === n} onClick={() => setLength(n)}>
@@ -196,7 +244,15 @@ export function PhraseSetup({ terra, mode, open, cancel }: Props) {
             Anyone with these words can use this wallet. Make sure your screen is private.
           </p>
           <button
+            disabled={!validIndex}
             onClick={() => {
+              try {
+                if (name.trim()) walletName(name)
+              } catch (e) {
+                setError((e as Error).message)
+                return
+              }
+              setError("")
               phrase.current = generatePhrase(length)
               setShow(true)
               setStage("words")
@@ -260,6 +316,7 @@ export function PhraseSetup({ terra, mode, open, cancel }: Props) {
             or validator keys.
           </p>
           <form autoComplete="off" onSubmit={submit} translate="no">
+            {nameField}
             <label>
               Seed phrase
               <input

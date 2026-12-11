@@ -47,6 +47,19 @@ function getPublicKey(seed: Uint8Array, algo: Algorithm) {
   return publicKey
 }
 
+// Only encrypted collection exports need the underlying bytes. Keep them off the
+// objects used by the UI and provider. Locking removes and wipes each entry.
+const secrets = new WeakMap<object, Uint8Array<ArrayBuffer>>()
+function secret(owner: object) {
+  const bytes = secrets.get(owner)
+  if (!bytes) throw Error("Unlock the wallet again.")
+  return bytes
+}
+function wipe(owner: object) {
+  secrets.get(owner)?.fill(0)
+  secrets.delete(owner)
+}
+
 function openAccount(seed: Uint8Array<ArrayBuffer>, algo: Algorithm, path?: string) {
   if (!Object.hasOwn(algorithms, algo)) throw Error("Unsupported account type.")
   const publicKey = getPublicKey(seed, algo)
@@ -60,7 +73,7 @@ function openAccount(seed: Uint8Array<ArrayBuffer>, algo: Algorithm, path?: stri
   function requireOpen() {
     if (locked) throw new Error("Unlock the wallet again.")
   }
-  return {
+  const account = {
     address,
     publicKey,
     algo,
@@ -68,7 +81,7 @@ function openAccount(seed: Uint8Array<ArrayBuffer>, algo: Algorithm, path?: stri
     label: algorithms[algo].label,
     lock() {
       locked = true
-      seed.fill(0)
+      wipe(account)
     },
     sign(bytes: Uint8Array) {
       requireOpen()
@@ -116,6 +129,8 @@ function openAccount(seed: Uint8Array<ArrayBuffer>, algo: Algorithm, path?: stri
       })
     },
   }
+  secrets.set(account, seed)
+  return account
 }
 export type Account = Awaited<ReturnType<typeof openAccount>>
 export function generatePhrase(length: 12 | 24) {
@@ -136,41 +151,71 @@ const choices: Selection[] = [
   { algo: "ml_dsa_65", coin: 118 },
 ]
 
-export async function recoverAccounts(
-  input: string,
-  index = 0,
-  passphrase = "",
-  selection?: Selection,
-): Promise<Account[]> {
+function openRoot(bytes: Uint8Array<ArrayBuffer>) {
+  if (bytes.length !== 64) throw Error("Invalid wallet.")
+  const root = {
+    id: base64(sha256(bytes)),
+    derive(index: number, { algo, coin }: Selection) {
+      const path = derivationPath(coin, index)
+      const master = HDKey.fromMasterSeed(secret(root))
+      try {
+        const child = master.derive(path)
+        try {
+          const key = child.privateKey
+          if (!key) throw Error("Unable to derive an account.")
+          try {
+            return openAccount(key.slice(), algo, path)
+          } finally {
+            key.fill(0)
+          }
+        } finally {
+          child.wipePrivateData()
+        }
+      } finally {
+        master.wipePrivateData()
+      }
+    },
+    lock() {
+      wipe(root)
+    },
+  }
+  secrets.set(root, bytes)
+  return root
+}
+export type WalletRoot = ReturnType<typeof openRoot>
+
+export async function rootFromPhrase(input: string, passphrase = "") {
   const words = input.normalize("NFKD").trim().toLowerCase().split(/\s+/)
   if (![12, 24].includes(words.length)) throw Error("Enter 12 or 24 words.")
   const phrase = words.join(" ")
   if (!validateMnemonic(phrase, wordlist))
     throw Error("Invalid seed phrase. Check the English words and their order.")
-  const seed = await mnemonicToSeedWebcrypto(phrase, passphrase)
+  return openRoot(await mnemonicToSeedWebcrypto(phrase, passphrase))
+}
+
+export function candidatesFor(root: WalletRoot, index: number, selection?: Selection) {
   const opened: Account[] = []
-  let root: HDKey | undefined
   try {
-    root = HDKey.fromMasterSeed(seed)
-    for (const { algo, coin } of selection ? [selection] : choices) {
-      const path = derivationPath(coin, index)
-      const child = root.derive(path)
-      try {
-        const key = child.privateKey
-        if (!key) throw Error("Unable to derive an account.")
-        opened.push(openAccount(key.slice(), algo, path))
-        key.fill(0)
-      } finally {
-        child.wipePrivateData()
-      }
-    }
+    for (const option of selection ? [selection] : choices)
+      opened.push(root.derive(index, option))
     return opened
   } catch (error) {
-    opened.forEach((account) => account.lock())
+    opened.forEach((a) => a.lock())
     throw error
+  }
+}
+
+export async function recoverAccounts(
+  input: string,
+  index = 0,
+  passphrase = "",
+  selection?: Selection,
+) {
+  const root = await rootFromPhrase(input, passphrase)
+  try {
+    return candidatesFor(root, index, selection)
   } finally {
-    root?.wipePrivateData()
-    seed.fill(0)
+    root.lock()
   }
 }
 
@@ -202,5 +247,196 @@ export async function restoreAccount(file: string, password: string) {
     )
   } catch {
     throw new Error("Check your password and Pledge Wallet backup file.")
+  }
+}
+
+export interface WalletGroup {
+  name: string
+  root?: WalletRoot
+  accounts: Account[]
+}
+export interface Collection {
+  groups: WalletGroup[]
+  active: Account
+}
+
+export function lockAll(book: Collection) {
+  for (const group of book.groups) {
+    group.root?.lock()
+    group.accounts.forEach((a) => a.lock())
+  }
+}
+
+export function walletName(input: string) {
+  const name = input.trim()
+  if (!name || name.length > 36 || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(name))
+    throw Error("Use a wallet name of 1 to 36 visible characters.")
+  return name
+}
+
+// Takes ownership of the new account and, on import, the new root. A repeated
+// phrase can extend the same group without retaining a second copy of its key.
+export function addAccount(
+  book: Collection | undefined,
+  account: Account,
+  root?: WalletRoot,
+  name = "",
+): Collection {
+  const groups = book?.groups ?? []
+  if (groups.some((g) => g.accounts.includes(account))) return { groups, active: account }
+  const existing = root && groups.find((g) => g.root?.id === root.id)
+  if (existing && existing.root !== root) root?.lock()
+  const duplicate = groups.find((g) =>
+    g.accounts.some((a) => a.address === account.address),
+  )
+  if (duplicate) {
+    // Recovering a phrase for a previously imported single-account file enables derivation.
+    if (root && !existing && !duplicate.root) {
+      duplicate.accounts[0].lock()
+      return {
+        groups: groups.map((g) =>
+          g === duplicate ? { name: g.name, root, accounts: [account] } : g,
+        ),
+        active: account,
+      }
+    }
+    account.lock()
+    if (!existing) root?.lock()
+    throw Error(
+      "This account already exists in " + duplicate.name + ". Select it from Wallets.",
+    )
+  }
+  if (existing)
+    return {
+      groups: groups.map((g) =>
+        g === existing ? { ...g, accounts: [...g.accounts, account] } : g,
+      ),
+      active: account,
+    }
+  const base = name.trim() ? walletName(name) : "Wallet"
+  let title = name.trim() ? base : "Wallet 1"
+  for (let i = 2; groups.some((g) => g.name === title); i++) {
+    title = base.length <= 28 ? base + " " + i : "Wallet " + i
+  }
+  return {
+    groups: [...groups, { name: title, root, accounts: [account] }],
+    active: account,
+  }
+}
+
+const collectionFormat = "pledge-wallet/collection/v1"
+export const maxBackupSize = 1024 * 1024
+// A collection holds one BIP39-derived root per wallet, or a single old file key.
+// Unlike individual backups this grants access to every index of each saved root.
+export async function saveCollection(book: Collection, password: string) {
+  const salt = random(16),
+    iv = random(12)
+  const key = await backupKey(password, salt)
+  const bytes = utf8.encode(
+    JSON.stringify({
+      active: book.active.address,
+      groups: book.groups.map((g) => ({
+        name: g.name,
+        source: base64(secret(g.root ?? g.accounts[0])),
+        accounts: g.accounts.map(({ address, algo, path }) => ({ address, algo, path })),
+      })),
+    }),
+  )
+  try {
+    const encrypted = new Uint8Array(
+      await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData: utf8.encode(collectionFormat) },
+        key,
+        bytes,
+      ),
+    )
+    let encoded = ""
+    for (let i = 0; i < encrypted.length; i += 24576)
+      encoded += base64(encrypted.subarray(i, i + 24576))
+    const file = JSON.stringify({
+      format: collectionFormat,
+      salt: base64(salt),
+      iv: base64(iv),
+      encrypted: encoded,
+    })
+    if (file.length > maxBackupSize)
+      throw Error("Collection too large. Save individual backups instead.")
+    return file
+  } finally {
+    bytes.fill(0)
+  }
+}
+
+export async function restoreCollection(
+  file: string,
+  password: string,
+): Promise<Collection> {
+  const groups: WalletGroup[] = []
+  try {
+    if (file.length > maxBackupSize) throw Error()
+    const record = JSON.parse(file)
+    if (record.format !== collectionFormat)
+      return addAccount(undefined, await restoreAccount(file, password))
+    const salt = decode(record.salt),
+      iv = decode(record.iv)
+    if (salt.length !== 16 || iv.length !== 12) throw Error()
+    const key = await backupKey(password, salt)
+    const bytes = new Uint8Array(
+      await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv, additionalData: utf8.encode(collectionFormat) },
+        key,
+        decode(record.encrypted),
+      ),
+    )
+    let data
+    try {
+      data = JSON.parse(new TextDecoder().decode(bytes))
+    } finally {
+      bytes.fill(0)
+    }
+    const seen = new Set<string>()
+    let active: Account | undefined
+    for (const entry of data.groups) {
+      const group: WalletGroup = { name: walletName(entry.name), accounts: [] }
+      groups.push(group)
+      const raw = decode(entry.source)
+      if (raw.length === 64) group.root = openRoot(raw)
+      try {
+        if (
+          !entry.accounts.length ||
+          (!group.root && (raw.length !== 32 || entry.accounts.length !== 1))
+        )
+          throw Error()
+        for (const item of entry.accounts) {
+          const { path, algo, address } = item
+          const match = /^m\/44'\/(330|118)'\/0'\/0\/(0|[1-9][0-9]{0,6})$/.exec(
+            typeof path === "string" ? path : "",
+          )
+          if (!match && (group.root || path !== undefined || algo !== "ml_dsa_65"))
+            throw Error()
+          if (seen.has(address)) throw Error()
+          const selection: Selection = { algo, coin: Number(match?.[1]) as CoinType }
+          const index = Number(match?.[2])
+          if (match && derivationPath(selection.coin, index) !== path) throw Error()
+          const a = group.root
+            ? group.root.derive(index, selection)
+            : openAccount(raw.slice(), algo, path)
+          group.accounts.push(a)
+          if (a.address !== address) throw Error()
+          seen.add(address)
+          if (address === data.active) active = a
+        }
+      } finally {
+        if (!group.root) raw.fill(0)
+      }
+    }
+    if (!active) throw Error()
+    return { groups, active }
+  } catch {
+    for (const g of groups) {
+      g.root?.lock()
+      g.accounts.forEach((a) => a.lock())
+    }
+    throw Error("Check your password and Pledge Wallet backup file.")
   }
 }

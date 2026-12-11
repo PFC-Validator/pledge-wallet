@@ -1,0 +1,401 @@
+import { useEffect, useState, useRef, type FormEvent } from "react"
+import {
+  Check,
+  ChevronLeft,
+  KeyRound,
+  Plus,
+  Pencil,
+  Download,
+  FileKey2,
+  ChevronRight,
+} from "lucide-react"
+import {
+  addAccount,
+  saveCollection,
+  restoreAccount,
+  walletName,
+  type Collection,
+  type WalletGroup,
+  type Account,
+} from "./account"
+import { derivationPath, type Algorithm, type CoinType } from "./algorithms"
+import type { SetupMode } from "./PhraseSetup"
+
+export const savedWalletsKey = "pledge-wallet.encrypted-collection.v1"
+export function savedWallets() {
+  if (location.protocol !== "chrome-extension:") return null
+  try {
+    return localStorage.getItem(savedWalletsKey)
+  } catch {
+    return null
+  }
+}
+interface Props {
+  book: Collection
+  change: (book: Collection) => void
+  setup: (mode: SetupMode) => void
+  close: () => void
+  download: (name: string, contents: string) => void
+}
+
+function AddAccount({
+  book,
+  group,
+  change,
+  back,
+}: Pick<Props, "book" | "change"> & { group: WalletGroup; back: () => void }) {
+  const initial = group.accounts.includes(book.active) ? book.active : group.accounts[0]
+  const [algo, setAlgo] = useState<Algorithm>(initial.algo)
+  const [coin, setCoin] = useState<CoinType>(initial.path?.includes("/118'") ? 118 : 330)
+  const [index, setIndex] = useState(String(Number(initial.path?.split("/").pop()) + 1))
+  const [error, setError] = useState("")
+  const valid = /^(0|[1-9][0-9]{0,6})$/.test(index) && Number(index) <= 1000000
+  const path = valid ? derivationPath(coin, Number(index)) : ""
+  const existing = group.accounts.find((a) => a.path === path && a.algo === algo)
+  const [preview, setPreview] = useState<Account>()
+  useEffect(() => {
+    if (!valid || existing) {
+      setPreview(undefined)
+      return
+    }
+    try {
+      const next = group.root!.derive(Number(index), { coin, algo })
+      setPreview(next)
+      setError("")
+      return () => next.lock()
+    } catch (e) {
+      setPreview(undefined)
+      setError((e as Error).message)
+    }
+  }, [group, index, algo, coin, existing, valid])
+  const candidate =
+    existing ?? (preview?.path === path && preview.algo === algo ? preview : undefined)
+  return (
+    <>
+      <h2>Add account</h2>
+      <p>
+        Use the same seed as <strong>{group.name}</strong>. Changing the key type, path or
+        index gives a different address.
+      </p>
+      <label>
+        Key type
+        <select value={algo} onChange={(e) => setAlgo(e.target.value as Algorithm)}>
+          <option value="ml_dsa_65">ML-DSA-65</option>
+          <option value="secp256k1">secp256k1 · Legacy</option>
+        </select>
+      </label>
+      <div className="pathInputs">
+        <label>
+          Address path
+          <select
+            value={coin}
+            onChange={(e) => setCoin(Number(e.target.value) as CoinType)}
+          >
+            <option value={330}>Terra · 330</option>
+            <option value={118}>Legacy · 118</option>
+          </select>
+        </label>
+        <label>
+          Wallet index
+          <input
+            inputMode="numeric"
+            value={index}
+            onChange={(e) => setIndex(e.target.value)}
+          />
+        </label>
+      </div>
+      {!valid ? (
+        <p role="alert">Use a wallet index from 0 to 1000000.</p>
+      ) : (
+        <div className="accountPreview">
+          <small>{path}</small>
+          <code>{candidate?.address}</code>
+        </div>
+      )}
+      {existing && <small>This account is already in {group.name}.</small>}
+      {error && <p role="alert">{error}</p>}
+      <button
+        disabled={!candidate}
+        onClick={() => {
+          try {
+            if (existing) change({ ...book, active: existing })
+            else
+              change(
+                addAccount(
+                  book,
+                  group.root!.derive(Number(index), { coin, algo }),
+                  group.root,
+                ),
+              )
+          } catch (e) {
+            setError((e as Error).message)
+          }
+        }}
+      >
+        {existing ? "Switch to account" : "Add and switch"}
+      </button>
+      <button className="sub" onClick={back}>
+        Cancel
+      </button>
+    </>
+  )
+}
+
+export function Wallets({ book, change, setup, close, download }: Props) {
+  const [mode, setMode] = useState<
+    "list" | "rename" | "derive" | "backup" | "file" | "add"
+  >("list")
+  const [group, setGroup] = useState(book.groups[0])
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState("")
+  const active = useRef(true)
+  useEffect(
+    () => () => {
+      active.current = false
+    },
+    [],
+  )
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [mode])
+  function back() {
+    setMode("list")
+    setError("")
+  }
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const data = new FormData(e.currentTarget)
+    setError("")
+    setBusy(true)
+    try {
+      if (mode === "rename") {
+        const name = walletName(String(data.get("name")))
+        if (book.groups.some((g) => g !== group && g.name === name))
+          throw Error("Choose a different wallet name.")
+        change({
+          ...book,
+          groups: book.groups.map((g) => (g === group ? { ...g, name } : g)),
+        })
+        return
+      }
+      const password = String(data.get("password"))
+      if (mode === "file") {
+        const file = data.get("file") as File
+        if (file.size > 2048)
+          throw Error("Choose a single-account backup. Lock first to open a collection.")
+        const account = await restoreAccount(await file.text(), password)
+        if (!active.current) {
+          account.lock()
+          return
+        }
+        change(addAccount(book, account))
+        return
+      }
+      if (password !== data.get("confirm")) throw Error("Passwords do not match.")
+      const remember = data.has("remember")
+      if (
+        remember &&
+        savedWallets() &&
+        !confirm(
+          "Replace the encrypted collection in this extension? Keep a copy of your previous backup.",
+        )
+      )
+        return
+      const file = await saveCollection(book, password)
+      if (!active.current) return
+      if (remember) localStorage.setItem(savedWalletsKey, file)
+      download("pledge-wallets.json", file)
+      setSaved(
+        remember
+          ? "Saved an encrypted copy in this extension and downloaded the collection."
+          : "Downloaded your encrypted collection.",
+      )
+      back()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="tx setup manager">
+      {mode === "list" ? (
+        <>
+          <div className="row">
+            <h2>Wallets</h2>
+            <button className="sub" onClick={close}>
+              <ChevronLeft />
+              Back
+            </button>
+          </div>
+          <p>Switching accounts disconnects sites. Reconnect to share the new address.</p>
+          {saved && <p role="status">{saved}</p>}
+          {book.groups.map((g) => (
+            <section className="group" key={g.accounts[0].address}>
+              <div className="row">
+                <h3>{g.name}</h3>
+                <button
+                  className="sub"
+                  aria-label={"Rename " + g.name}
+                  onClick={() => {
+                    setGroup(g)
+                    setMode("rename")
+                  }}
+                >
+                  <Pencil />
+                </button>
+              </div>
+              {g.accounts.map((a) => (
+                <button
+                  className="accountRow"
+                  key={a.address}
+                  aria-pressed={a === book.active}
+                  onClick={() => change({ ...book, active: a })}
+                >
+                  <span>
+                    <strong>{a.label}</strong>
+                    {a.path
+                      ? " · Index " +
+                        a.path.split("/").pop() +
+                        " · " +
+                        (a.path.includes("/330'") ? "Terra 330" : "Cosmos 118")
+                      : " · File"}
+                  </span>
+                  <code>{a.address}</code>
+                  {a === book.active ? <Check aria-label="Active" /> : <ChevronRight />}
+                </button>
+              ))}
+              {g.root ? (
+                <button
+                  className="sub"
+                  onClick={() => {
+                    setGroup(g)
+                    setMode("derive")
+                  }}
+                >
+                  <Plus />
+                  Add account
+                </button>
+              ) : (
+                <small>
+                  Single-account file. Recover its original phrase to add more accounts.
+                </small>
+              )}
+            </section>
+          ))}
+          <button onClick={() => setMode("add")}>
+            <Plus />
+            Add wallet
+          </button>
+          <button className="secondary" onClick={() => setMode("backup")}>
+            <Download />
+            Save all wallets
+          </button>
+          <small>
+            Changes last until lock or close. Save a new collection after adding or
+            renaming wallets or accounts.
+          </small>
+        </>
+      ) : mode === "derive" ? (
+        <AddAccount book={book} group={group} back={back} change={change} />
+      ) : mode === "add" ? (
+        <>
+          <h2>Add a wallet</h2>
+          <p>
+            Start with a different seed phrase or import an individual account backup.
+          </p>
+          <button onClick={() => setup("create")}>
+            <Plus />
+            Create test account
+          </button>
+          <button className="secondary" onClick={() => setup("recover")}>
+            <KeyRound />
+            Recover from seed phrase
+          </button>
+          <button className="secondary" onClick={() => setMode("file")}>
+            <FileKey2 />
+            Restore from file
+          </button>
+          <button className="sub" onClick={back}>
+            Cancel
+          </button>
+        </>
+      ) : (
+        <form onSubmit={submit} autoComplete="off">
+          <h2>
+            {mode === "rename"
+              ? "Rename wallet"
+              : mode === "backup"
+                ? "Save all wallets"
+                : "Import an account"}
+          </h2>
+          {mode === "rename" ? (
+            <label>
+              Wallet name
+              <input name="name" maxLength={36} required defaultValue={group.name} />
+            </label>
+          ) : (
+            <>
+              {mode === "backup" ? (
+                <p className="warning">
+                  This encrypted file can unlock every account and derive new ones from
+                  each saved seed. Store it and its password separately.
+                </p>
+              ) : (
+                <label>
+                  Single-account backup
+                  <input type="file" required accept=".json" name="file" />
+                </label>
+              )}
+              <label>
+                Password
+                <input
+                  type="password"
+                  autoComplete={mode === "backup" ? "new-password" : "current-password"}
+                  minLength={12}
+                  placeholder="At least 12 characters"
+                  name="password"
+                  required
+                />
+              </label>
+              {mode === "backup" && (
+                <>
+                  <label>
+                    Confirm password
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={12}
+                      name="confirm"
+                      required
+                    />
+                  </label>
+                  {location.protocol === "chrome-extension:" && (
+                    <label className="remember">
+                      <input type="checkbox" name="remember" />
+                      Keep an encrypted copy in this extension
+                    </label>
+                  )}
+                </>
+              )}
+            </>
+          )}
+          {error && <p role="alert">{error}</p>}
+          <button disabled={busy}>
+            {busy
+              ? "Working…"
+              : mode === "rename"
+                ? "Save name"
+                : mode === "file"
+                  ? "Import account"
+                  : "Download collection"}
+          </button>
+          <button className="sub" type="button" disabled={busy} onClick={back}>
+            Cancel
+          </button>
+        </form>
+      )}
+    </section>
+  )
+}

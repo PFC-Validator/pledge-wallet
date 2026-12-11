@@ -1,3 +1,4 @@
+import { testCollection } from "./collection.mjs"
 import { createTestWallet, recoverTestWallet } from "./setup.mjs"
 import expected from "./recovery/addresses.json" with { type: "json" }
 import { chromium } from "playwright"
@@ -138,7 +139,8 @@ try {
   assert.equal(await page.locator(".address").count(), 0)
   await recoverTestWallet(page)
   assert.equal(await address(), expected["16/secp256k1/m/44'/118'/0'/0/0"])
-  await click("Lock wallet")
+  if (!legacy) await testCollection(page, extension)
+  else await click("Lock wallet")
   assert.deepEqual(
     await page.evaluate(() => [localStorage.length, sessionStorage.length]),
     [0, 0],

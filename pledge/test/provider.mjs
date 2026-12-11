@@ -137,6 +137,36 @@ try {
   await request("Connect wallet")
   await approve("Connect")
   await site.getByText("Connected. Choose a vote to review.").waitFor()
+  await request("Request signature")
+  await wallet.getByText("Pledge Wallet demo").waitFor()
+  await approve("Reject and switch account")
+  await approve("Add account")
+  await wallet.getByLabel("Key type").selectOption(legacy ? "ml_dsa_65" : "secp256k1")
+  await approve("Add and switch")
+  await site.getByText("Wallet changed. Reconnect to continue.").waitFor()
+  await assert.rejects(
+    site.evaluate((id) => window.keplr.getKey(id), chain),
+    /enable/,
+  )
+  await request("Connect wallet")
+  await approve("Connect")
+  await site.getByText("Connected. Choose a vote to review.").waitFor()
+  const switched = await site.evaluate(async (id) => {
+    const a = await window.keplr.getKey(id)
+    return { algo: a.algo, address: a.bech32Address }
+  }, chain)
+  assert.notEqual(switched.address, key.bech32Address)
+  assert.notEqual(switched.algo, key.algo)
+  await request("Request signature")
+  await approve("Approve & sign")
+  await site.getByText("Signature received. Nothing was broadcast.").waitFor()
+  const switchedTx = TxRaw.decode(
+    Buffer.from(await site.locator("textarea").inputValue(), "base64"),
+  )
+  assert.equal(
+    MsgVote.decode(TxBody.decode(switchedTx.bodyBytes).messages[0].value).voter,
+    switched.address,
+  )
   wallet.once("dialog", (dialog) => dialog.accept())
   await approve("Lock wallet")
   await site.getByText("Wallet changed. Reconnect to continue.").waitFor()
