@@ -411,3 +411,78 @@ footer {
     flex-wrap: wrap;
   }
 }
+.wide {
+  width: 100%;
+}
+.connections {
+  margin-top: 16px;
+  padding: 14px 18px;
+  background: white;
+  border-radius: 15px;
+  border: 1px solid var(--line);
+}
+.connections code,
+.origin {
+  display: block;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+  color: var(--green);
+}
+.approval {
+  margin-bottom: 14px;
+  gap: 12px;
+}
+.approval small {
+  font-size: 11px;
+  letter-spacing: 1.2px;
+  font-weight: 650;
+}
+.approval h2 {
+  margin: 4px 0 8px;
+}
+.origin {
+  border-radius: 10px;
+  background: #e8f6ef;
+  padding: 10px 12px;
+  font-size: 16px;
+}
+.approval dl > div {
+  padding: 6px 0;
+}
+.approval .row button {
+  flex: 1;
+}
+.approval .row {
+  flex-wrap: nowrap;
+}
+.approval .warning {
+  font-size: 13px;
+}
+@media (max-width: 480px) {
+  body:has(.approval) header > div {
+    height: 48px;
+  }
+  body:has(.approval) .network {
+    margin: 10px 3px;
+  }
+  body:has(.approval) .network b {
+    font-size: 16px;
+  }
+  .tx.approval {
+    gap: 8px;
+    padding: 14px 16px;
+  }
+  .approval dl > div {
+    padding: 4px 0;
+  }
+  .approval .origin {
+    margin-bottom: 0;
+    padding: 7px 10px;
+  }
+  .approval .warning {
+    padding: 9px;
+  }
+}
+[hidden] {
+  display: none !important;
+}

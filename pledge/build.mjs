@@ -56,3 +56,12 @@ await Promise.all([
   writeFile("dist/extension/wallet.css", css),
   writeFile("dist/extension/NOTICE.txt", notices.join("\n")),
 ])
+
+await build({
+  entryPoints: ["demo.ts"],
+  bundle: true,
+  minify: true,
+  outfile: "dist/demo.js",
+  target: "es2022",
+  alias: { bech32: resolve("node_modules/bech32") },
+})

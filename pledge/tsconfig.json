@@ -12,7 +12,7 @@
       "react": ["./node_modules/@types/react/index.d.ts"],
       "bech32": ["./node_modules/bech32/dist/index.d.ts"]
     },
-    "types": ["node"]
+    "types": ["node", "chrome"]
   },
   "include": ["*.ts", "*.tsx"]
 }

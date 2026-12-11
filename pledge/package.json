@@ -2,7 +2,7 @@
   "name": "pledge-wallet",
   "private": true,
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "dependencies": {
     "@noble/post-quantum": "0.8.0",
@@ -14,6 +14,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@types/chrome": "0.3.10",
     "@types/node": "26.6.12",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
@@ -30,6 +31,7 @@
     "test": "node test/build.mjs && node --test dist/wallet.test.mjs",
     "browser": "npm run build && node test/browser.mjs",
     "start": "npm run build && node serve.mjs",
-    "extension": "npm run build && node test/browser.mjs --extension"
+    "extension": "npm run build && node test/browser.mjs --extension && node test/provider.mjs",
+    "demo": "npm run build && node demo-server.mjs"
   }
 }

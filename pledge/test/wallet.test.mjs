@@ -8,7 +8,8 @@ import { MsgSend } from "cosmjs-types/cosmos/bank/v1beta1/tx"
 import { MsgDelegate } from "cosmjs-types/cosmos/staking/v1beta1/tx"
 import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
 import { createAccount, restoreAccount } from "../account.ts"
-import { prepare } from "../transaction.ts"
+import { reviewDirect } from "../direct.ts"
+import { buildSignDoc, prepare } from "../transaction.ts"
 
 const target = bech32.encode("terra", bech32.toWords(new Uint8Array(20).fill(7)))
 const draft = {
@@ -126,4 +127,84 @@ test("backup restore requires the password and an intact wallet file", async () 
   const restored = await restoreAccount(file, password)
   assert.equal(restored.address, account.address)
   assert.deepEqual(restored.publicKey, account.publicKey)
+})
+
+test("direct reviews reproduce the exact submitted sign document for each action", async () => {
+  const account = await createAccount()
+  for (const input of [
+    draft,
+    {
+      ...draft,
+      action: "Delegate",
+      target: bech32.encode("terravaloper", bech32.decode(target).words),
+    },
+    { ...draft, action: "Vote", target: "42", vote: "Abstain" },
+  ]) {
+    const doc = buildSignDoc(account, input)
+    const review = reviewDirect(account, {
+      signer: account.address,
+      chainId: doc.chainId,
+      accountNumber: input.accountNumber,
+      bodyBytes: Buffer.from(doc.bodyBytes).toString("base64"),
+      authInfoBytes: Buffer.from(doc.authInfoBytes).toString("base64"),
+    })
+    assert.equal(review.draft.action, input.action)
+    assert.equal(review.draft.target, input.target)
+    assert.equal(review.draft.fee, input.fee)
+    const result = review.approve()
+    assert.equal(result.pub_key.type, "cometbft/PubKeyMlDsa65")
+    assert.ok(
+      ml_dsa65.verify(
+        Buffer.from(result.signature, "base64"),
+        SignDoc.encode(doc).finish(),
+        account.publicKey,
+      ),
+    )
+  }
+})
+test("direct signer refuses extra transaction data and mismatched requests", async () => {
+  const account = await createAccount()
+  const doc = buildSignDoc(account, draft)
+  const b64 = (bytes) => Buffer.from(bytes).toString("base64")
+  const request = {
+    signer: account.address,
+    chainId: doc.chainId,
+    accountNumber: draft.accountNumber,
+    bodyBytes: b64(doc.bodyBytes),
+    authInfoBytes: b64(doc.authInfoBytes),
+  }
+  const body = TxBody.decode(doc.bodyBytes)
+  const auth = AuthInfo.decode(doc.authInfoBytes)
+  const wrongKey = buildSignDoc(await createAccount(), draft)
+  for (const change of [
+    { signer: target },
+    { chainId: "other" },
+    { accountNumber: "-1" },
+    {
+      bodyBytes: b64(
+        TxBody.encode({
+          ...body,
+          messages: body.messages.concat(body.messages),
+        }).finish(),
+      ),
+    },
+    { bodyBytes: b64(TxBody.encode({ ...body, timeoutHeight: 100n }).finish()) },
+    { bodyBytes: b64(wrongKey.bodyBytes) },
+    { authInfoBytes: b64(wrongKey.authInfoBytes) },
+    {
+      authInfoBytes: b64(
+        AuthInfo.encode({ ...auth, fee: { ...auth.fee, granter: target } }).finish(),
+      ),
+    },
+    {
+      authInfoBytes: b64(
+        AuthInfo.encode({
+          ...auth,
+          signerInfos: [...auth.signerInfos, ...auth.signerInfos],
+        }).finish(),
+      ),
+    },
+    { bodyBytes: b64([...doc.bodyBytes, 0x58, 1]) },
+  ])
+    assert.throws(() => reviewDirect(account, { ...request, ...change }))
 })

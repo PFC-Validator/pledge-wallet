@@ -91,7 +91,10 @@ function message(sender: string, d: Draft) {
 }
 
 // Build the bytes once. Only a reviewed, typed message can reach the signing button.
-export function prepare(account: Account, input: Draft) {
+export function buildSignDoc(
+  account: Pick<Account, "address" | "publicKey">,
+  input: Draft,
+) {
   const draft = Object.freeze({ ...input })
   const msg = message(account.address, draft)
   for (const validate of [size(256), memo()]) {
@@ -126,12 +129,14 @@ export function prepare(account: Account, input: Draft) {
     AuthInfo.fromPartial({ signerInfos: [signer], fee }),
   ).finish()
   const accountNumber = integer("Account number", draft.accountNumber)
-  const bytes = SignDoc.encode({
-    bodyBytes,
-    authInfoBytes,
-    chainId,
-    accountNumber,
-  }).finish()
+  return { bodyBytes, authInfoBytes, chainId, accountNumber }
+}
+
+export function prepare(account: Account, input: Draft) {
+  const draft = Object.freeze({ ...input })
+  const doc = buildSignDoc(account, draft)
+  const { bodyBytes, authInfoBytes } = doc
+  const bytes = SignDoc.encode(doc).finish()
   return {
     draft,
     sign() {

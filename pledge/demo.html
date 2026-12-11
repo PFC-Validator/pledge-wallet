@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Pledge-3 · Wallet connection</title>
+    <link rel="stylesheet" href="/wallet.css" />
+    <script src="/demo.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Pledge-3</h1>
+        <span>Rehearsal · Local demo</span>
+      </div>
+    </header>
+    <main>
+      <div class="network">
+        <b>Wallet connection</b><code>pledgeway-rehearsal-1</code>
+      </div>
+      <div class="layout">
+        <aside>
+          <section class="wallet">
+            <div class="walletTop"><span>Pledge Wallet</span><code>ML-DSA-65</code></div>
+            <h2 id="title">Connect an account</h2>
+            <code class="address" id="address"
+              >Review the request in the extension window.</code
+            >
+          </section>
+          <section class="actions">
+            <button id="connect">Connect wallet</button
+            ><button class="secondary" id="disconnect" disabled>Disconnect</button>
+          </section>
+          <div class="note">
+            <div>
+              <strong>Disposable accounts only</strong>
+              <p>
+                This page requests a signature using the Keplr API. It never broadcasts.
+                The example values are local test data.
+              </p>
+            </div>
+          </div>
+        </aside>
+        <section class="tx">
+          <h2>Test a governance vote</h2>
+          <form>
+            <div class="pair">
+              <label
+                >Proposal ID<input
+                  name="proposal"
+                  value="42"
+                  required
+                  inputmode="numeric"
+              /></label>
+              <label
+                >Vote<select name="vote">
+                  <option>Yes</option>
+                  <option>No</option>
+                  <option>Abstain</option>
+                  <option>No with veto</option>
+                </select></label
+              >
+            </div>
+            <div class="pair">
+              <label
+                >Account number<input
+                  name="accountNumber"
+                  value="0"
+                  required
+                  inputmode="numeric"
+              /></label>
+              <label
+                >Sequence<input name="sequence" value="0" required inputmode="numeric"
+              /></label>
+            </div>
+            <small
+              >Fee 28,000 uluna · Gas limit 300,000 · Memo “Pledge Wallet demo”</small
+            >
+            <button id="sign" disabled>Request signature</button>
+          </form>
+          <p id="status" role="status">Connect to start.</p>
+          <label id="output" hidden
+            >Signed transaction · Base64 TxRaw<textarea rows="5" readonly></textarea>
+          </label>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

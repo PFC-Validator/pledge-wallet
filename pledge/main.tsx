@@ -21,6 +21,7 @@ import {
 } from "lucide-react"
 import useTimeout from "../src/utils/hooks/useTimeout"
 import { createAccount, restoreAccount, type Account } from "./account.ts"
+import { useConnections, Approval, inExtension } from "./connections"
 import { prepare, chainId, votes, type Draft } from "./transaction.ts"
 
 const defaults: Draft = {
@@ -204,7 +205,7 @@ function AccountPanel({
               <small>
                 {saved
                   ? "Keep your backup file and password."
-                  : "Save a backup before closing this tab or refreshing. Otherwise the account will be lost."}
+                  : "Save a backup before closing this window or refreshing. Otherwise the account will be lost."}
               </small>
             </>
           ))}
@@ -262,8 +263,11 @@ function AccountPanel({
         <div>
           <strong>Rehearsal accounts only</strong>
           <p>
-            Keep validator consensus keys out of this wallet. Signing happens in this tab.
-            No transaction is sent.
+            Keep validator consensus keys out of this wallet. Signing happens in this
+            window.{" "}
+            {inExtension
+              ? "Connected sites can submit approved transactions."
+              : "No transaction is sent."}
           </p>
         </div>
       </div>
@@ -513,8 +517,13 @@ function Transaction({ account }: { account?: Account }) {
 function Wallet() {
   const [account, setAccount] = useState<Account>()
   const [session, setSession] = useState(0)
+  const { prompt, sites, disconnect } = useConnections(account)
+  const [compose, setCompose] = useState(false)
   function change(next?: Account) {
-    if (!next) setSession((n) => n + 1)
+    if (!next) {
+      setSession((n) => n + 1)
+      setCompose(false)
+    }
     setAccount(next)
   }
   useEffect(() => {
@@ -545,7 +554,7 @@ function Wallet() {
           </h1>
           <span>
             <WifiOff />
-            Offline signing
+            {inExtension ? "ML-DSA-65" : "Offline signing"}
           </span>
         </div>
       </header>
@@ -554,9 +563,38 @@ function Wallet() {
           <b>Pledge-3</b>
           <code>{chainId}</code>
         </div>
+        {prompt && <Approval prompt={prompt} account={account} />}
         <div className="layout" key={session}>
-          <AccountPanel account={account} onChange={change} />
-          <Transaction account={account} />
+          <div hidden={(!!prompt && !!account) || compose}>
+            <AccountPanel account={account} onChange={change} />
+            {inExtension && account && (
+              <>
+                <button className="wide" onClick={() => setCompose(true)}>
+                  New transaction <ArrowRight />
+                </button>
+                {!!sites.length && (
+                  <section className="connections">
+                    <strong>Connected sites</strong>
+                    {sites.map((site) => (
+                      <code key={site}>{site}</code>
+                    ))}
+                    <button className="sub" onClick={disconnect}>
+                      Disconnect all
+                    </button>
+                  </section>
+                )}
+              </>
+            )}
+          </div>
+          <div hidden={!!prompt || (inExtension && !compose)}>
+            {inExtension && (
+              <button className="sub" onClick={() => setCompose(false)}>
+                <ChevronLeft />
+                Wallet
+              </button>
+            )}
+            <Transaction account={account} />
+          </div>
         </div>
         <footer>Built from Station · Cosmos direct signing</footer>
       </main>

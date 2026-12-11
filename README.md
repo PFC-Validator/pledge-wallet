@@ -18,9 +18,31 @@ npm run build
 
 1. Open `chrome://extensions` in Chrome. Enable **Developer mode** and choose **Load unpacked**.
 2. Select `pledge/dist/extension` from the build above. The source directory `pledge/extension` does not include the bundled signer.
-3. Chrome opens the wallet on first install. Pin **Pledge Wallet** from Chrome's Extensions menu. Clicking the toolbar icon returns to the existing wallet tab or opens a new one if you closed it.
+3. Chrome opens the wallet on first install. Pin **Pledge Wallet** from Chrome's Extensions menu. The toolbar button and site requests open or focus a compact wallet window. If you already loaded an older build, save your encrypted backup, reload the extension at `chrome://extensions` and refresh the site.
 
-The extension loads the packaged signer without a local server. It requests no host permissions and cannot receive signing requests from other sites. The page and extension have separate sessions. Use **Save encrypted backup** and **Restore from file** to move the same account between them. Save a backup before closing the tab or reloading the extension.
+The extension keeps its account in the wallet window. Save an encrypted backup before closing, locking or refreshing it. The standalone page has a separate session. Use **Restore from file** to move an account between them.
+
+### Try a website request
+
+Run `npm run demo` from `pledge/` and open [the local demo](http://127.0.0.1:4174/) in Chrome with the extension loaded. Choose **Connect wallet**, create or restore a test account in the popup, then approve sharing its address and public key. Choose **Request signature** on the page. The wallet shows the requesting origin, transaction, fee and signer. Reject the request or choose **Approve & sign**. The demo displays the signed transaction and never submits it.
+
+### Keplr-style API
+
+The extension installs its provider on top-level HTTPS pages under `pledge.pfc.zone` and HTTP or HTTPS pages on `localhost` or `127.0.0.1`. Additional origins require updating both match lists in [the manifest](pledge/extension/manifest.json) and rebuilding. Select `window.pledgeWallet` explicitly when another wallet is installed. The extension also provides `window.keplr`, `window.getOfflineSigner` and `window.getOfflineSignerAuto` if Keplr is absent at injection time.
+
+```js
+const wallet = window.pledgeWallet ?? window.keplr
+const chainId = "pledgeway-rehearsal-1"
+await wallet.enable(chainId)
+const signer = await wallet.getOfflineSignerAuto(chainId)
+const [account] = await signer.getAccounts()
+// Build the protobuf SignDoc for this account. See pledge/demo.ts.
+const { signed, signature } = await signer.signDirect(account.address, signDoc)
+```
+
+The [demo source](pledge/demo.ts) builds a vote using [buildSignDoc](pledge/transaction.ts). A page can also call `getKey(chainId)`, `getOfflineSigner(chainId)`, `signDirect(chainId, address, signDoc)` and `disable(chainId)`. Connection approval lasts for this page until navigation, disconnect, lock or wallet closure. Each signature requires approval and expires after two minutes. A site that receives a signature can broadcast it.
+
+The account algorithm is `ml_dsa_65`. Use `/cosmos.crypto.mldsa65.PubKey` in the single direct signer info. The provider returns the original signing fields and a Base64 signature. Clients hard-coded to compressed secp256k1 keys need explicit ML-DSA support. Only canonical single-message native transfers, delegations and v1 governance votes with the fields below are accepted. No Amino, arbitrary data signing, network switching or automatic broadcast. Chain suggestions only check the built-in chain ID and cannot change endpoints.
 
 ### Standalone page
 

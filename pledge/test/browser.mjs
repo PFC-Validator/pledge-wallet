@@ -82,6 +82,7 @@ try {
   await click("Unlock account")
   assert.equal(await address(), original)
   assert.equal(await page.locator("aside").count(), 1)
+  if (extension) await click("New transaction")
   for (const action of ["Send", "Delegate", "Vote"]) {
     await click(action)
     if (action === "Send") {
@@ -129,6 +130,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   if (process.env.PREVIEW)
     await page.screenshot({ path: process.env.PREVIEW, fullPage: true })
+  if (extension) await click("Wallet")
   await click("Lock wallet")
   assert.equal(await page.locator(".address").count(), 0)
   assert.deepEqual(
