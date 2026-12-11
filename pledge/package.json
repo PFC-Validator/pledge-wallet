@@ -29,6 +29,7 @@
     "build": "tsc && node build.mjs",
     "test": "node test/build.mjs && node --test dist/wallet.test.mjs",
     "browser": "npm run build && node test/browser.mjs",
-    "start": "npm run build && node serve.mjs"
+    "start": "npm run build && node serve.mjs",
+    "extension": "npm run build && node test/browser.mjs --extension"
   }
 }

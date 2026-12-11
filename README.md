@@ -1,6 +1,6 @@
 # Pledge Wallet
 
-Sign a transfer, delegation or governance vote in your browser with an ML-DSA-65 **account** on the Pledge-3 rehearsal network. The page works offline. It creates a signed Cosmos transaction you can inspect and export. It never broadcasts.
+Sign a transfer, delegation or governance vote in your browser with an ML-DSA-65 **account** on the Pledge-3 rehearsal network. The Chrome extension and standalone page both work offline. Both let you inspect and export signed Cosmos transactions without broadcasting them.
 
 **Use disposable rehearsal accounts only.** This prototype has not been audited. Never load a validator consensus key into a web page. The wallet accepts only its own encrypted backups. Validator enrollment and block signing stay on the node.
 
@@ -13,6 +13,16 @@ cd pledge
 npm ci --ignore-scripts
 npm run build
 ```
+
+### Chrome extension
+
+1. Open `chrome://extensions` in Chrome. Enable **Developer mode** and choose **Load unpacked**.
+2. Select `pledge/dist/extension` from the build above. The source directory `pledge/extension` does not include the bundled signer.
+3. Chrome opens the wallet on first install. Pin **Pledge Wallet** from Chrome's Extensions menu. Clicking the toolbar icon returns to the existing wallet tab or opens a new one if you closed it.
+
+The extension loads the packaged signer without a local server. It requests no host permissions and cannot receive signing requests from other sites. The page and extension have separate sessions. Use **Save encrypted backup** and **Restore from file** to move the same account between them. Save a backup before closing the tab or reloading the extension.
+
+### Standalone page
 
 Open `pledge/dist/pledge-wallet.html` directly in a modern browser. You can copy that one file to an offline machine. If the browser restricts local files, run `npm start` in the same directory and visit [localhost](http://127.0.0.1:4173/).
 
@@ -38,6 +48,7 @@ Run the tests from `pledge/` after installing dependencies.
 npm test
 npx playwright install chromium
 npm run browser
+npm run extension
 ```
 
 For a cross-check with the actual Go SDK, set `PLEDGE_V3` to a separate checkout of [Pledge v3](https://github.com/PFC-Validator/pledge/tree/v3) with its Go toolchain available. The verifier runs locally and requires no node or credentials. Use `CHROME_CHANNEL=chrome` with the browser test to use an installed Chrome instead of Playwright Chromium.
@@ -47,6 +58,7 @@ wallet_dir="$PWD"
 (cd "$PLEDGE_V3" && scripts/prepare-deps && \
   go build -mod=readonly -o "$wallet_dir/dist/verify" "$wallet_dir/test/verify.go")
 PLEDGE_VERIFY="$wallet_dir/dist/verify" npm run browser
+PLEDGE_VERIFY="$wallet_dir/dist/verify" npm run extension
 ```
 
 The test creates a disposable wallet, saves and restores it, and downloads all three transaction types. The SDK decodes each export, matches the signer to the public key, verifies its signature and rejects a changed chain ID. These checks do not cover balances, current sequence, fees, proposal state, validator status or live network acceptance.

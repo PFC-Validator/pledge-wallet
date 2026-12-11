@@ -3,13 +3,26 @@ import { strict as assert } from "node:assert"
 import { readFile } from "node:fs/promises"
 import { randomUUID } from "node:crypto"
 import { spawnSync } from "node:child_process"
+import { fileURLToPath } from "node:url"
 import { bech32 } from "bech32"
 
-const browser = await chromium.launch({
-  channel: process.env.CHROME_CHANNEL || undefined,
-})
+const extension = process.argv.includes("--extension")
+const directory = fileURLToPath(new URL("../dist/extension", import.meta.url))
+const browser = extension
+  ? await chromium.launchPersistentContext("", {
+      channel: "chromium",
+      executablePath: process.env.CHROMIUM_PATH,
+      args: ["--disable-extensions-except=" + directory, "--load-extension=" + directory],
+    })
+  : await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined })
 try {
-  const page = await browser.newPage({ viewport: { width: 1152, height: 940 } })
+  const page = extension
+    ? (browser.pages().find((p) => p.url().startsWith("chrome-extension:")) ??
+      (await browser.waitForEvent("page", {
+        predicate: (p) => p.url().startsWith("chrome-extension:"),
+        timeout: 10000,
+      })))
+    : await browser.newPage({ viewport: { width: 1152, height: 940 } })
   const errors = [],
     external = []
   page.setDefaultTimeout(5000)
@@ -18,9 +31,15 @@ try {
     if (message.type() === "error") errors.push(message.text().slice(0, 200))
   })
   page.on("request", (req) => {
-    if (!req.url().startsWith("file:")) external.push(req.url())
+    if (!req.url().startsWith(extension ? "chrome-extension://" : "file:"))
+      external.push(req.url())
   })
-  await page.goto(new URL("../dist/pledge-wallet.html", import.meta.url).href)
+  if (extension) {
+    assert.match(page.url(), /^chrome-extension:\/\/[a-p]{32}\/wallet\.html$/)
+    await page.reload()
+  } else {
+    await page.goto(new URL("../dist/pledge-wallet.html", import.meta.url).href)
+  }
   const click = (name) => page.getByRole("button", { name, exact: true }).click()
   const fill = (name, value) => page.locator('input[name="' + name + '"]').fill(value)
   const save = async (name) => {
@@ -33,6 +52,19 @@ try {
   await click("Create test account")
   const original = await address()
   assert.match(original, /^terra1/)
+  if (extension) {
+    const worker = browser.serviceWorkers()[0]
+    assert.ok(worker)
+    await (await browser.newPage()).bringToFront()
+    await worker.evaluate(async () => {
+      if (!chrome.action.onClicked.hasListener(openWallet))
+        throw Error("Missing toolbar action")
+      await openWallet()
+    })
+    assert.equal(browser.pages().filter((p) => p.url() === page.url()).length, 1)
+    assert.equal(await address(), original)
+    await page.waitForFunction(() => document.hasFocus())
+  }
   await click("Receive")
   await click("Close QR code")
   await click("Save encrypted backup")

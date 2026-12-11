@@ -1,6 +1,6 @@
 import { build } from "esbuild"
 import { createHash } from "node:crypto"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 
 const result = await build({
@@ -48,3 +48,11 @@ await writeFile(
 ${notices.join("\n").replaceAll("--", "- -")}
 --><div id="root"></div><script>${js}</script></body></html>`,
 )
+
+// Manifest V3 loads the same signer as a packaged script. No localhost dependency.
+await cp("extension", "dist/extension", { recursive: true })
+await Promise.all([
+  writeFile("dist/extension/wallet.js", result.outputFiles[0].contents),
+  writeFile("dist/extension/wallet.css", css),
+  writeFile("dist/extension/NOTICE.txt", notices.join("\n")),
+])
