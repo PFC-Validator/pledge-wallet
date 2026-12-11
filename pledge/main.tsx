@@ -23,7 +23,7 @@ import useTimeout from "../src/utils/hooks/useTimeout"
 import { PhraseSetup, type SetupMode } from "./PhraseSetup"
 import { restoreAccount, type Account } from "./account.ts"
 import { useConnections, Approval, inExtension } from "./connections"
-import { prepare, chainId, votes, type Draft } from "./transaction.ts"
+import { prepare, chainId, terraChain, votes, type Draft } from "./transaction.ts"
 
 const defaults: Draft = {
   action: "Send",
@@ -134,7 +134,7 @@ function AccountPanel({
             <KeyRound />
             Account
           </span>
-          <code>{account?.label ?? "Pledge-3"}</code>
+          <code>{account?.label ?? "Local"}</code>
         </div>
         {account ? (
           <>
@@ -509,6 +509,7 @@ function Wallet() {
   const [setup, setSetup] = useState<SetupMode>()
   const [session, setSession] = useState(0)
   const { prompt, sites, disconnect } = useConnections(account)
+  const terraRequest = prompt?.chainId === terraChain
   const [compose, setCompose] = useState(false)
   function change(next?: Account) {
     setSetup(undefined)
@@ -553,11 +554,16 @@ function Wallet() {
       </header>
       <main>
         <div className="network">
-          <b>Pledge-3</b>
-          <code>{chainId}</code>
+          <b>{terraRequest ? "Terra mainnet" : "Pledge-3"}</b>
+          <code>{prompt?.chainId ?? chainId}</code>
         </div>
         {setup && (
-          <PhraseSetup mode={setup} cancel={() => setSetup(undefined)} open={change} />
+          <PhraseSetup
+            terra={terraRequest}
+            mode={setup}
+            cancel={() => setSetup(undefined)}
+            open={change}
+          />
         )}
         {!setup && prompt && <Approval prompt={prompt} account={account} />}
         <div className="layout" key={session} hidden={!!setup}>

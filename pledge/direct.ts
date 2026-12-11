@@ -1,10 +1,12 @@
+import { MsgVote as LegacyVote } from "cosmjs-types/cosmos/gov/v1beta1/tx"
+import { MsgWithdrawValidatorCommission } from "cosmjs-types/cosmos/distribution/v1beta1/tx"
 import { algorithms } from "./algorithms.ts"
 import { MsgSend } from "cosmjs-types/cosmos/bank/v1beta1/tx"
 import { MsgDelegate } from "cosmjs-types/cosmos/staking/v1beta1/tx"
 import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
 import { AuthInfo, TxBody, SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx"
 import { base64, type Account } from "./account.ts"
-import { buildSignDoc, chainId, votes, type Draft } from "./transaction.ts"
+import { buildSignDoc, chainId, terraChain, votes, type Draft } from "./transaction.ts"
 
 export interface DirectRequest {
   signer: string
@@ -23,14 +25,23 @@ function parse(encoded: string) {
 // Derive a review only for the same messages the wallet can build itself.
 // Byte equality also binds all nested fields, the signer key, fee and sign mode.
 export function reviewDirect(account: Account, request: DirectRequest) {
-  if (request.chainId !== chainId || request.signer !== account.address)
+  if (
+    ![chainId, terraChain].includes(request.chainId) ||
+    request.signer !== account.address
+  )
     throw Error("Wrong chain or signer.")
   if (typeof request.accountNumber !== "string") throw Error("Invalid account number.")
   const body = TxBody.decode(parse(request.bodyBytes))
   const auth = AuthInfo.decode(parse(request.authInfoBytes))
   const msg = body.messages[0]
-  if (!msg || body.messages.length !== 1 || auth.signerInfos.length !== 1 || !auth.fee)
-    throw Error("Expected a single message, signer and fee.")
+  const claim = msg?.typeUrl === MsgWithdrawValidatorCommission.typeUrl
+  if (
+    !msg ||
+    body.messages.length !== (claim ? 2 : 1) ||
+    auth.signerInfos.length !== 1 ||
+    !auth.fee
+  )
+    throw Error("Expected a single message or paired reward claim, signer and fee.")
   const draft: Draft = {
     action: "Send",
     target: "",
@@ -56,8 +67,17 @@ export function reviewDirect(account: Account, request: DirectRequest) {
       draft.amount = stake.amount?.amount ?? ""
       break
     }
+    case MsgWithdrawValidatorCommission.typeUrl: {
+      draft.action = "Claim commission and rewards"
+      draft.target = MsgWithdrawValidatorCommission.decode(msg.value).validatorAddress
+      break
+    }
+    case LegacyVote.typeUrl:
     case MsgVote.typeUrl: {
-      const vote = MsgVote.decode(msg.value)
+      const vote =
+        msg.typeUrl === LegacyVote.typeUrl
+          ? LegacyVote.decode(msg.value)
+          : MsgVote.decode(msg.value)
       draft.action = "Vote"
       draft.target = vote.proposalId.toString()
       draft.vote =
@@ -68,10 +88,15 @@ export function reviewDirect(account: Account, request: DirectRequest) {
     }
     default:
       throw Error(
-        "Unsupported message. Choose a transfer, delegation or governance vote.",
+        "Unsupported message. Choose a transfer, delegation, paired reward claim or governance vote.",
       )
   }
-  const doc = buildSignDoc(account, draft)
+  const doc = buildSignDoc(
+    account,
+    draft,
+    request.chainId,
+    msg.typeUrl === LegacyVote.typeUrl,
+  )
   if (
     base64(doc.bodyBytes) !== request.bodyBytes ||
     base64(doc.authInfoBytes) !== request.authInfoBytes

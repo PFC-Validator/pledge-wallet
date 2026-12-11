@@ -7,6 +7,7 @@ import { algorithms, derivationPath, type Algorithm, type CoinType } from "./alg
 export type SetupMode = "create" | "recover"
 
 interface Props {
+  terra: boolean
   mode: SetupMode
   open: (account: Account) => void
   cancel: () => void
@@ -78,10 +79,10 @@ function WordCheck({
   )
 }
 
-export function PhraseSetup({ mode, open, cancel }: Props) {
+export function PhraseSetup({ terra, mode, open, cancel }: Props) {
   const [stage, setStage] = useState<SetupMode | "words" | "quiz" | "select">(mode)
   const [length, setLength] = useState<12 | 24>(24)
-  const [algo, setAlgo] = useState<Algorithm>("ml_dsa_65")
+  const [algo, setAlgo] = useState<Algorithm>(terra ? "secp256k1" : "ml_dsa_65")
   const [coin, setCoin] = useState<CoinType>(330)
   const [index, setIndex] = useState("0")
   const [show, setShow] = useState(false)
@@ -167,7 +168,9 @@ export function PhraseSetup({ mode, open, cancel }: Props) {
           <label>
             Key type
             <select value={algo} onChange={(e) => setAlgo(e.target.value as Algorithm)}>
-              <option value="ml_dsa_65">ML-DSA-65</option>
+              <option disabled={terra} value="ml_dsa_65">
+                ML-DSA-65
+              </option>
               <option value="secp256k1">secp256k1 · Legacy</option>
             </select>
           </label>
@@ -310,6 +313,7 @@ export function PhraseSetup({ mode, open, cancel }: Props) {
             <button
               key={account.address}
               className="secondary candidate"
+              disabled={terra && account.algo !== "secp256k1"}
               onClick={() => choose(account)}
             >
               <strong>

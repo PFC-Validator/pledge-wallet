@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Pledge Wallet",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "minimum_chrome_version": "116",
-  "description": "Review and sign Pledge-3 rehearsal transactions with ML-DSA-65 or legacy secp256k1 accounts.",
+  "description": "Review Pledge-3 and Terra requests in a Keplr-compatible popup. Use ML-DSA-65 on Pledge-3 or legacy secp256k1 accounts.",
   "icons": {
     "16": "icon16.png",
     "32": "icon32.png",
@@ -23,6 +23,8 @@
     {
       "matches": [
         "https://*.pledge.pfc.zone/*",
+        "https://validator.tools/*",
+        "https://*.validator.tools/*",
         "http://localhost/*",
         "http://127.0.0.1/*",
         "https://localhost/*",
@@ -35,6 +37,8 @@
     {
       "matches": [
         "https://*.pledge.pfc.zone/*",
+        "https://validator.tools/*",
+        "https://*.validator.tools/*",
         "http://localhost/*",
         "http://127.0.0.1/*",
         "https://localhost/*",

@@ -1,0 +1,231 @@
+import assert from "node:assert/strict"
+import { readFile } from "node:fs/promises"
+import { test } from "node:test"
+import { runInNewContext } from "node:vm"
+import manifest from "../extension/manifest.json" with { type: "json" }
+
+const source = await readFile(
+  new URL("../extension/provider.js", import.meta.url),
+  "utf8",
+)
+const chain = "pledgeway-rehearsal-1"
+const terra = "phoenix-1"
+const origin = "https://validator.tools"
+
+// No network, private keys or real extension here. Exercise the page-facing API with
+// the same structured-clone boundary as a window.postMessage to the isolated world.
+function page(existing = {}) {
+  const requests = []
+  const window = Object.assign(new EventTarget(), existing)
+  function respond(data) {
+    const event = Object.assign(new Event("message"), {
+      source: window,
+      origin,
+      data: { channel: "pledge-response", ...data },
+    })
+    window.dispatchEvent(event)
+  }
+  window.postMessage = (request, target) => {
+    assert.equal(target, origin)
+    assert.ok([chain, terra].includes(request.chainId))
+    assert.equal(request.channel, "pledge-request")
+    requests.push(structuredClone(request))
+    let result
+    if (request.method === "key")
+      result = {
+        bech32Address: "terra1test",
+        pubKey: "AwQ=",
+        address: "AQI=",
+        algo: "secp256k1",
+      }
+    if (request.method === "sign") result = { signature: "BQY=" }
+    queueMicrotask(() => respond({ id: request.id, result }))
+  }
+  runInNewContext(source, {
+    window,
+    location: { origin },
+    crypto,
+    Event,
+    Uint8Array,
+    setTimeout,
+    clearTimeout,
+    btoa,
+    atob,
+  })
+  return { window, requests, respond }
+}
+
+test("both worlds inject on validator.tools and subdomains at document start", () => {
+  for (const world of ["MAIN", "ISOLATED"]) {
+    const script = manifest.content_scripts.find((script) => script.world === world)
+    assert.equal(script.run_at, "document_start")
+    assert.ok(script.matches.includes("https://validator.tools/*"))
+    assert.ok(script.matches.includes("https://*.validator.tools/*"))
+    assert.equal(
+      script.matches.some(
+        (match) => match.startsWith("http:") && match.includes("validator.tools"),
+      ),
+      false,
+    )
+  }
+})
+
+test("Keplr discovery, chain information and single-chain connector lifecycle", async () => {
+  const { window, requests, respond } = page()
+  const wallet = window.keplr
+  assert.equal(wallet, window.pledgeWallet)
+  assert.equal(wallet.version, manifest.version)
+  assert.equal(wallet.mode, "extension")
+  await wallet.ping()
+  wallet.defaultOptions = { sign: { preferNoSetFee: true } }
+  wallet.defaultOptions.sign.preferNoSetMemo = true
+  assert.equal(wallet.defaultOptions.sign.preferNoSetMemo, true)
+  await wallet.experimentalSuggestChain({
+    chainId: chain,
+    rpc: "https://ignored.invalid",
+  })
+  const [info] = await wallet.getChainInfosWithoutEndpoints()
+  assert.equal(info.chainId, chain)
+  assert.equal(info.rpc, undefined)
+  assert.equal(info.bech32Config.bech32PrefixAccAddr, "terra")
+  assert.equal(info.stakeCurrency.coinMinimalDenom, "uluna")
+  info.bip44.coinType = 1
+  assert.equal((await wallet.getChainInfoWithoutEndpoints(chain)).bip44.coinType, 330)
+  await wallet.enable([chain])
+  const signer = Object.assign(await window.getOfflineSignerAuto(chain), {
+    chainId: chain,
+  })
+  assert.equal(signer.chainId, chain)
+  const [account] = await signer.getAccounts()
+  const key = await wallet.getKey(chain)
+  assert.equal(account.address, key.bech32Address)
+  assert.deepEqual(account.pubkey, Uint8Array.of(3, 4))
+  assert.deepEqual(key.address, Uint8Array.of(1, 2))
+  assert.equal(typeof window.getOfflineSigner(chain).signDirect, "function")
+  let changes = 0
+  window.addEventListener("keplr_keystorechange", () => changes++)
+  respond({ changed: true })
+  assert.equal(changes, 1)
+  await wallet.disable(chain)
+  assert.deepEqual(
+    requests.map((r) => r.method),
+    ["ping", "enable", "key", "key", "disable"],
+  )
+})
+
+test("per-chain approvals, keys and signatures remain scoped to explicit networks", async () => {
+  const { window, requests } = page()
+  const wallet = window.keplr
+  const terraInfo = await wallet.getChainInfoWithoutEndpoints(terra)
+  assert.equal(terraInfo.chainName, "Terra")
+  assert.equal(terraInfo.isTestnet, false)
+  await wallet.experimentalSuggestChain({ chainId: terra })
+  await wallet.enable([terra, chain, terra])
+  await wallet.getOfflineSigner(chain).getAccounts()
+  const signer = await window.getOfflineSignerAuto(terra)
+  await signer.getAccounts()
+  const doc = {
+    chainId: terra,
+    accountNumber: 1n,
+    bodyBytes: Uint8Array.of(1),
+    authInfoBytes: Uint8Array.of(2),
+  }
+  await assert.rejects(
+    signer.signDirect("terra1test", { ...doc, chainId: chain }),
+    /chains differ/,
+  )
+  const { signed } = await signer.signDirect("terra1test", doc)
+  assert.equal(signed.chainId, terra)
+  await wallet.disable()
+  assert.deepEqual(
+    requests.map(({ method, chainId }) => [method, chainId]),
+    [
+      ["enable", terra],
+      ["enable", chain],
+      ["key", chain],
+      ["key", terra],
+      ["sign", terra],
+      ["disable", chain],
+      ["disable", terra],
+    ],
+  )
+})
+
+test("direct signer preserves exact typed account numbers and original bytes", async () => {
+  const { window, requests } = page()
+  const signer = window.getOfflineSigner(chain)
+  for (const number of [
+    "9007199254740993",
+    9007199254740993n,
+    { toString: () => "9007199254740993" },
+  ]) {
+    const body = Uint8Array.of(3, 4)
+    const result = signer.signDirect("terra1test", {
+      chainId: chain,
+      bodyBytes: body,
+      authInfoBytes: Uint8Array.of(1, 2),
+      accountNumber: number,
+    })
+    body.fill(0)
+    const { signed, signature } = await result
+    assert.deepEqual(signed.bodyBytes, Uint8Array.of(3, 4))
+    assert.equal(signed.accountNumber, number)
+    assert.equal(requests.at(-1).accountNumber, "9007199254740993")
+    assert.equal(signature.signature, "BQY=")
+  }
+})
+
+test("unsupported chains and invalid account numbers never reach the bridge", async () => {
+  const { window, requests } = page()
+  const wallet = window.keplr
+  await assert.rejects(wallet.enable([chain, "other"]), /only/)
+  await assert.rejects(wallet.enable([]), /Specify/)
+  await assert.rejects(wallet.experimentalSuggestChain({ chainId: "other" }), /only/)
+  await assert.rejects(wallet.getOfflineSignerAuto("other"), /only/)
+  assert.throws(() => window.getOfflineSigner("other"), /only/)
+  await assert.rejects(
+    wallet.signDirect(chain, "terra1test", { chainId: "other" }),
+    /only/,
+  )
+  for (const accountNumber of [-1n, 0.5, Number.MAX_SAFE_INTEGER + 1, 2n ** 64n])
+    await assert.rejects(
+      wallet.signDirect(chain, "terra1test", { chainId: chain, accountNumber }),
+      /exact/,
+    )
+  assert.equal(requests.length, 0)
+})
+
+test("existing wallets retain their globals and later wallet selection keeps aliases paired", async () => {
+  const other = {
+    getOfflineSigner: () => "another",
+    getOfflineSignerAuto: async () => "another",
+  }
+  const { window } = page({ keplr: other, ...other })
+  assert.equal(window.keplr, other)
+  assert.equal(window.getOfflineSigner, other.getOfflineSigner)
+  assert.equal(window.getOfflineSignerAuto, other.getOfflineSignerAuto)
+  assert.notEqual(window.pledgeWallet, other)
+  const late = page()
+  late.window.keplr = other
+  assert.equal(late.window.getOfflineSigner(chain), "another")
+  assert.equal(await late.window.getOfflineSignerAuto(chain), "another")
+  let changes = 0
+  late.window.addEventListener("keplr_keystorechange", () => changes++)
+  late.respond({ changed: true })
+  assert.equal(changes, 0)
+})
+
+test("parallel requests from a dashboard share the pending connection prompt", async () => {
+  const { window, requests } = page()
+  await Promise.all([
+    window.keplr.enable(terra),
+    window.keplr.enable([terra]),
+    window.keplr.enable(terra),
+  ])
+  assert.deepEqual(
+    requests.map((r) => r.method),
+    ["enable"],
+  )
+  await window.keplr.enable(terra)
+  assert.equal(requests.length, 2)
+})

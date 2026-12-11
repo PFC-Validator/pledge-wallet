@@ -34,9 +34,17 @@ Enter words only in the wallet. A requesting website receives the public account
 
 Run `npm run demo` from `pledge/` and open [the local demo](http://127.0.0.1:4174/) in Chrome with the extension loaded. Choose **Connect wallet**, create or restore a test account in the popup, then approve sharing its address and public key. Choose **Request signature** on the page. The wallet shows the requesting origin, transaction, fee and signer. Reject the request or choose **Approve & sign**. The demo displays the signed transaction and never submits it.
 
+### Connect validator.tools
+
+1. Load the extension in a Chrome profile where it can provide the Keplr globals. If another wallet already owns them, use a separate test profile.
+2. On [validator.tools](https://validator.tools/dashboard), select **Set wallet** and then **Keplr**. Check the popup for `https://validator.tools` and **Terra mainnet** (`phoenix-1`). If an ML-DSA account is open, reject the request and lock the wallet before reconnecting with a disposable legacy secp256k1 account.
+3. Choose **Connect** to share the address and public key for that network. The dashboard can show **Pledge Wallet** even when the account has no associated validator. Each signature needs another explicit approval. **Terra is a live network.** A website can submit a signed transaction. Keep real funds and validator keys out of this prototype.
+
+The dashboard currently builds secp256k1 transactions on Terra. A site must explicitly request the Pledge rehearsal chain and construct ML-DSA signer information to use an ML-DSA account. The manual transaction form remains on Pledge-3.
+
 ### Keplr-style API
 
-The extension installs its provider on top-level HTTPS pages under `pledge.pfc.zone` and HTTP or HTTPS pages on `localhost` or `127.0.0.1`. Additional origins require updating both match lists in [the manifest](pledge/extension/manifest.json) and rebuilding. Select `window.pledgeWallet` explicitly when another wallet is installed. The extension also provides `window.keplr`, `window.getOfflineSigner` and `window.getOfflineSignerAuto` if Keplr is absent at injection time.
+The extension installs its provider on top-level HTTPS pages under `pledge.pfc.zone` and `validator.tools` (including subdomains) and HTTP or HTTPS pages on `localhost` or `127.0.0.1`. Additional origins require updating both match lists in [the manifest](pledge/extension/manifest.json) and rebuilding. Select `window.pledgeWallet` explicitly when another wallet is installed. The extension also provides `window.keplr`, `window.getOfflineSigner` and `window.getOfflineSignerAuto` if Keplr is absent at injection time.
 
 ```js
 const wallet = window.pledgeWallet ?? window.keplr
@@ -48,9 +56,9 @@ const [account] = await signer.getAccounts()
 const { signed, signature } = await signer.signDirect(account.address, signDoc)
 ```
 
-The [demo source](pledge/demo.ts) builds a vote using [buildSignDoc](pledge/transaction.ts). A page can also call `getKey(chainId)`, `getOfflineSigner(chainId)`, `signDirect(chainId, address, signDoc)` and `disable(chainId)`. Connection approval lasts for this page until navigation, disconnect, lock or wallet closure. Each signature requires approval and expires after two minutes. A site that receives a signature can broadcast it.
+The [demo source](pledge/demo.ts) builds a vote using [buildSignDoc](pledge/transaction.ts). A page can also call `getKey(chainId)`, `getOfflineSigner(chainId)`, `signDirect(chainId, address, signDoc)` and `disable(chainId)`. Connection approval is separate for each page and chain and lasts until navigation, disconnect, lock or wallet closure. The provider also supports `ping()`, `experimentalSuggestChain`, `getChainInfoWithoutEndpoints`, `getChainInfosWithoutEndpoints`, and the `keplr_keystorechange` event. Concurrent connection requests for the same chain share a prompt. Each signature requires approval and expires after two minutes. A site that receives a signature can broadcast it.
 
-Use the connected account’s `algo` to choose the public key type in the single direct signer info. Use `/cosmos.crypto.mldsa65.PubKey` for `ml_dsa_65` and `/cosmos.crypto.secp256k1.PubKey` for `secp256k1`. The provider returns the original signing fields and a Base64 signature. Clients hard-coded to compressed secp256k1 keys need explicit ML-DSA support. Only canonical single-message native transfers, delegations and v1 governance votes with the fields below are accepted. No Amino, arbitrary data signing, network switching or automatic broadcast. Chain suggestions only check the built-in chain ID and cannot change endpoints.
+Use the connected account’s `algo` to choose the public key type in the single direct signer info. Use `/cosmos.crypto.mldsa65.PubKey` for `ml_dsa_65` and `/cosmos.crypto.secp256k1.PubKey` for `secp256k1`. The provider returns the original signing fields and a Base64 signature. Clients hard-coded to compressed secp256k1 keys need explicit ML-DSA support. Direct signing accepts canonical single-message native transfers, delegations and v1 or v1beta1 governance votes. A paired claim must contain exactly a validator commission withdrawal followed by a delegator reward withdrawal, both for the connected operator. Other messages, IBC, Amino, arbitrary data signing and automatic broadcast are unsupported. Chain suggestions only check the two supported IDs and cannot change endpoints.
 
 ### Standalone page
 
@@ -64,11 +72,11 @@ Open `pledge/dist/pledge-wallet.html` directly in a modern browser. You can copy
 4. Review the full signer, destination or vote, amount, public memo, account data and fee. Choose **Sign with ML-DSA-65** or **Sign with secp256k1**. The page checks the signature locally.
 5. Copy the Base64 protobuf `TxRaw` or download the REST request JSON containing `tx_bytes` and `mode`. The file is ready for the Cosmos `/cosmos/tx/v1beta1/txs` endpoint. Keep the signed transaction private until ready to submit. Refresh the sequence after a transaction is included.
 
-**Check the destination node independently.** The signing chain ID is fixed to `pledgeway-rehearsal-1`. Several rehearsal networks use this ID. If account state matches, the same transaction could be valid on another network. The Pledge-3 label alone cannot distinguish them.
+**Check the destination node independently.** The standalone and manual signing chain ID is fixed to `pledgeway-rehearsal-1`. Several rehearsal networks use this ID. If account state matches, the same transaction could be valid on another network. The Pledge-3 label alone cannot distinguish them.
 
 ## Integration and tests
 
-This MIT-licensed fork of [Station](https://github.com/stationmoney/station/tree/fded3bb475bfb9839cbf9998a0275c686f2e7bbb) adds a separate [Pledge entry point](pledge/main.tsx). It reuses Station's memo checks, Bech32 address formatting and timeout hook. Its isolated build excludes the legacy wallet's network clients, analytics and key storage. The original Station application and [upstream instructions](STATION.md) remain at the repository root.
+This MIT-licensed fork of [Station](https://github.com/stationmoney/station/tree/fded3bb475bfb9839cbf9998a0275c686f2e7bbb) adds a separate [Pledge entry point](pledge/main.tsx). It reuses Station's memo checks, Bech32 address formatting and timeout hook. Its isolated build excludes the legacy wallet's network clients, analytics and key storage. The [original Station source and restoration instructions](STATION.md) remain at the repository root. The root npm scripts now build the maintained wallet without installing the retired Terra app toolchain.
 
 [Transaction construction](pledge/transaction.ts) uses Cosmos protobuf messages and `SIGN_MODE_DIRECT`. The signer uses [the account key types registered by Pledge v3](https://github.com/PFC-Validator/pledge/tree/df8e1972cd2d7df500c050fd5e84bd713517adf3) with `@noble/post-quantum`, `@noble/curves`, `@scure/bip39` and `@scure/bip32`. Backups are password-encrypted locally with Web Crypto. The page does not import Station keystore files, node keyrings or validator files.
 
@@ -80,6 +88,8 @@ npx playwright install chromium
 npm run browser
 npm run extension
 ```
+
+The [offline dashboard test](pledge/test/validator-tools.mjs) intercepts the dashboard URL in an isolated Chrome profile. It checks Keplr discovery, independent chain permissions, a Terra governance vote and a paired reward claim. It never broadcasts.
 
 For a cross-check with the actual Go SDK, set `PLEDGE_V3` to a separate checkout of [Pledge v3](https://github.com/PFC-Validator/pledge/tree/v3) with its Go toolchain available. The verifier runs locally and requires no node or credentials. Use `CHROME_CHANNEL=chrome` with the browser test to use an installed Chrome instead of Playwright Chromium.
 

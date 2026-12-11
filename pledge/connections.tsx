@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { bech32 } from "bech32"
 import { base64, type Account } from "./account.ts"
 import { reviewDirect, type DirectRequest } from "./direct.ts"
-import { chainId } from "./transaction.ts"
+import { chainId, terraChain } from "./transaction.ts"
 
 export const inExtension = location.protocol === "chrome-extension:"
 type Port = chrome.runtime.Port
@@ -11,6 +11,7 @@ type Request = DirectRequest & {
   method: "enable" | "disable" | "key" | "sign"
 }
 type Prompt = {
+  chainId: string
   origin: string
   port: Port
   review?: ReturnType<typeof reviewDirect>
@@ -34,21 +35,29 @@ function keyOf(account: Account) {
 export function useConnections(account?: Account) {
   const current = useRef(account)
   const pending = useRef<Prompt | undefined>(undefined)
-  const grants = useRef(new Set<Port>())
+  const grants = useRef(new Map<Port, Set<string>>())
   const [prompt, setPrompt] = useState<Prompt>()
   const [sites, setSites] = useState<string[]>([])
   function refresh() {
-    setSites([...new Set([...grants.current].map((port) => port.sender!.origin!))])
+    setSites([
+      ...new Set(
+        [...grants.current].flatMap(([port, ids]) =>
+          [...ids].map((id) => port.sender!.origin! + " · " + id),
+        ),
+      ),
+    ])
   }
-  function revoke(port: Port) {
-    if (pending.current?.port === port) pending.current.decide(false)
-    if (grants.current.delete(port)) {
-      port.postMessage({ changed: true })
-      refresh()
-    }
+  function revoke(port: Port, id?: string) {
+    const request = pending.current
+    if (request?.port === port && (!id || request.chainId === id)) request.decide(false)
+    const ids = grants.current.get(port)
+    if (!ids || (id && !ids.delete(id))) return
+    if (!id || !ids.size) grants.current.delete(port)
+    port.postMessage({ changed: true })
+    refresh()
   }
   function disconnect() {
-    for (const port of grants.current) revoke(port)
+    for (const port of grants.current.keys()) revoke(port)
   }
   useLayoutEffect(() => {
     if (current.current !== account && current.current) {
@@ -86,19 +95,31 @@ export function useConnections(account?: Account) {
           if (!closed) port.postMessage({ id: req.id, result, error })
         }
         try {
-          if (req.chainId !== chainId) throw Error("Wrong chain.")
+          if (![chainId, terraChain].includes(req.chainId)) throw Error("Wrong chain.")
           const account = current.current
           if (req.method === "disable") {
-            revoke(port)
+            revoke(port, req.chainId)
             send()
             return
           }
-          if (req.method === "enable" && grants.current.has(port)) {
+          if (req.method === "enable" && grants.current.get(port)?.has(req.chainId)) {
             send()
             return
           }
-          if (req.method !== "enable" && (!account || !grants.current.has(port)))
+          if (
+            req.method !== "enable" &&
+            (!account || !grants.current.get(port)?.has(req.chainId))
+          )
             throw Error("Connect with enable() first.")
+          if (
+            req.method !== "enable" &&
+            req.chainId === terraChain &&
+            account &&
+            account.algo !== "secp256k1"
+          )
+            throw Error(
+              "Terra requires secp256k1. Lock Pledge Wallet and open a legacy test account.",
+            )
           if (req.method === "key" && account) {
             send(keyOf(account))
             return
@@ -109,6 +130,7 @@ export function useConnections(account?: Account) {
           const review = req.method === "sign" ? reviewDirect(account!, req) : undefined
           const expires = Date.now() + 120000
           const next: Prompt = {
+            chainId: req.chainId,
             origin,
             port,
             review,
@@ -122,7 +144,10 @@ export function useConnections(account?: Account) {
                 return
               }
               if (review) {
-                if (account !== current.current || !grants.current.has(port))
+                if (
+                  account !== current.current ||
+                  !grants.current.get(port)?.has(req.chainId)
+                )
                   return send(undefined, "Account disconnected.")
                 try {
                   send(review.approve())
@@ -130,7 +155,11 @@ export function useConnections(account?: Account) {
                   send(undefined, "Signing failed.")
                 }
               } else {
-                grants.current.add(port)
+                if (req.chainId === terraChain && current.current.algo !== "secp256k1")
+                  return send(undefined, "Terra requires a secp256k1 account.")
+                const ids = grants.current.get(port) ?? new Set<string>()
+                ids.add(req.chainId)
+                grants.current.set(port, ids)
                 refresh()
                 send()
               }
@@ -167,10 +196,12 @@ export function useConnections(account?: Account) {
 
 export function Approval({ prompt, account }: { prompt: Prompt; account?: Account }) {
   const d = prompt.review?.draft
+  const terra = prompt.chainId === terraChain
+  const incompatible = terra && account && account.algo !== "secp256k1"
   const target =
     d?.action === "Send"
       ? "Recipient"
-      : d?.action === "Delegate"
+      : d?.action === "Delegate" || d?.action === "Claim commission and rewards"
         ? "Validator"
         : "Proposal ID"
   return (
@@ -184,10 +215,17 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
         <>
           <dl>
             {[
+              ["Network", prompt.chainId],
               ["Action", d.action],
               ["Signer", account!.address],
               [target, d.target],
-              d.action === "Vote" ? ["Vote", d.vote] : ["Amount", d.amount + " uluna"],
+              ...(d.action === "Claim commission and rewards"
+                ? []
+                : [
+                    d.action === "Vote"
+                      ? ["Vote", d.vote]
+                      : ["Amount", d.amount + " uluna"],
+                  ]),
               ["Fee", d.fee + " uluna"],
               ["Gas limit", d.gas],
               ["Account number", d.accountNumber],
@@ -201,12 +239,24 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
             ))}
           </dl>
           <p className="warning">
-            This site can broadcast the signed transaction. Other rehearsal networks share
-            this chain ID.
+            {terra
+              ? "Terra mainnet. This site can broadcast the transaction and spend real funds."
+              : "This site can broadcast the signed transaction. Other rehearsal networks share this chain ID."}
           </p>
         </>
       ) : (
         <>
+          {terra && (
+            <p className="warning">
+              Terra mainnet · phoenix-1 requires a legacy secp256k1 account. Use a
+              disposable account only.
+            </p>
+          )}
+          {incompatible && (
+            <p role="alert">
+              Reject this request and lock the wallet before switching accounts.
+            </p>
+          )}
           <p>
             Share your address and public key with this page. Each signature requires
             separate approval.
@@ -222,7 +272,7 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
         <button className="secondary" onClick={() => prompt.decide(false)}>
           Reject
         </button>
-        <button disabled={!account} onClick={() => prompt.decide(true)}>
+        <button disabled={!account || !!incompatible} onClick={() => prompt.decide(true)}>
           {d ? "Approve & sign" : "Connect"}
         </button>
       </div>

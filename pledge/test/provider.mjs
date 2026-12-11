@@ -68,6 +68,18 @@ try {
   }, chain)
   assert.equal(key.algo, legacy ? "secp256k1" : "ml_dsa_65")
   assert.equal(key.bytes.length, legacy ? 33 : 1952)
+  if (!legacy) {
+    const blocked = assert.rejects(
+      site.evaluate(() => window.keplr.enable("phoenix-1")),
+      /rejected/,
+    )
+    await wallet.getByText(/Reject this request and lock/).waitFor()
+    assert.ok(
+      await wallet.getByRole("button", { name: "Connect", exact: true }).isDisabled(),
+    )
+    await approve("Reject")
+    await blocked
+  }
   const other = await context.newPage()
   await other.goto(origin)
   await assert.rejects(

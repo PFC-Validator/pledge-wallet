@@ -2,7 +2,7 @@
   "name": "pledge-wallet",
   "private": true,
   "type": "module",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "MIT",
   "dependencies": {
     "@noble/curves": "2.5.0",
@@ -32,10 +32,10 @@
   },
   "scripts": {
     "build": "tsc && node build.mjs",
-    "test": "node test/build.mjs && node --test dist/wallet.test.mjs",
+    "test": "node test/build.mjs && node --test dist/wallet.test.mjs test/provider-api.test.mjs",
     "browser": "npm run build && node test/browser.mjs && node test/browser.mjs --legacy",
     "start": "npm run build && node serve.mjs",
-    "extension": "npm run build && node test/browser.mjs --extension && node test/browser.mjs --extension --legacy && node test/provider.mjs && node test/provider.mjs --legacy",
+    "extension": "npm run build && node test/browser.mjs --extension && node test/browser.mjs --extension --legacy && node test/provider.mjs && node test/provider.mjs --legacy && node test/validator-tools.mjs",
     "demo": "npm run build && node demo-server.mjs"
   }
 }

@@ -293,3 +293,79 @@ test("legacy backups preserve type and path, and direct signing uses the SDK key
   restored.lock()
   assert.throws(() => review.approve(), /Unlock/)
 })
+
+test("Terra direct reviews bind chain, legacy votes and both halves of a validator claim", async () => {
+  const [account] = await recoverAccounts(generatePhrase(12), 0, "", {
+    algo: "secp256k1",
+    coin: 330,
+  })
+  const claim = {
+    ...draft,
+    action: "Claim commission and rewards",
+    target: bech32.encode("terravaloper", bech32.decode(account.address).words),
+  }
+  const vote = { ...draft, action: "Vote", target: "17", vote: "Yes" }
+  assert.throws(() => buildSignDoc(account, claim, "untrusted"))
+  const ml = await createAccount()
+  assert.throws(() => buildSignDoc(ml, vote, "phoenix-1"))
+  for (const input of [vote, claim]) {
+    const doc = buildSignDoc(account, input, "phoenix-1", true)
+    const b64 = (bytes) => Buffer.from(bytes).toString("base64")
+    const req = {
+      chainId: "phoenix-1",
+      signer: account.address,
+      bodyBytes: b64(doc.bodyBytes),
+      authInfoBytes: b64(doc.authInfoBytes),
+      accountNumber: "0",
+    }
+    const body = TxBody.decode(doc.bodyBytes)
+    const review = reviewDirect(account, req)
+    assert.equal(review.draft.action, input.action)
+    assert.equal(review.draft.target, input.target)
+    if (input === vote) {
+      assert.equal(body.messages[0].typeUrl, "/cosmos.gov.v1beta1.MsgVote")
+      assert.equal(review.draft.vote, "Yes")
+    } else {
+      assert.deepEqual(
+        body.messages.map((m) => m.typeUrl),
+        [
+          "/cosmos.distribution.v1beta1.MsgWithdrawValidatorCommission",
+          "/cosmos.distribution.v1beta1.MsgWithdrawDelegatorReward",
+        ],
+      )
+      const [commission, reward] = body.messages
+      for (const messages of [
+        [commission],
+        [commission, commission],
+        [reward, commission],
+        [commission, reward, commission],
+      ]) {
+        assert.throws(() =>
+          reviewDirect(account, {
+            ...req,
+            bodyBytes: b64(TxBody.encode({ ...body, messages }).finish()),
+          }),
+        )
+      }
+      assert.throws(() =>
+        buildSignDoc(
+          account,
+          {
+            ...input,
+            target: bech32.encode("terravaloper", bech32.decode(target).words),
+          },
+          "phoenix-1",
+        ),
+      )
+    }
+    const sig = Buffer.from(review.approve().signature, "base64")
+    assert.ok(secp256k1.verify(sig, SignDoc.encode(doc).finish(), account.publicKey))
+    assert.ok(
+      !secp256k1.verify(
+        sig,
+        SignDoc.encode({ ...doc, chainId: "pledgeway-rehearsal-1" }).finish(),
+        account.publicKey,
+      ),
+    )
+  }
+})

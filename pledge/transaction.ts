@@ -9,7 +9,13 @@ import { SignMode } from "cosmjs-types/cosmos/tx/signing/v1beta1/signing"
 import { AuthInfo, SignDoc, TxBody, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx"
 import { memo, size } from "../src/txs/memo.ts"
 import { base64, type Account } from "./account.ts"
+import { MsgVote as LegacyVote } from "cosmjs-types/cosmos/gov/v1beta1/tx"
+import {
+  MsgWithdrawValidatorCommission,
+  MsgWithdrawDelegatorReward,
+} from "cosmjs-types/cosmos/distribution/v1beta1/tx"
 
+export const terraChain = "phoenix-1"
 export const chainId = "pledgeway-rehearsal-1"
 
 export const votes = {
@@ -19,7 +25,7 @@ export const votes = {
   "No with veto": VoteOption.VOTE_OPTION_NO_WITH_VETO,
 }
 export interface Draft {
-  action: "Send" | "Delegate" | "Vote"
+  action: "Send" | "Delegate" | "Vote" | "Claim commission and rewards"
   target: string
   amount: string
   vote: string
@@ -52,11 +58,16 @@ function destination(text: string, prefix: string) {
   return text
 }
 
-function message(sender: string, d: Draft) {
+function message(sender: string, d: Draft, legacyVote: boolean) {
   if (d.action === "Vote") {
     const proposalId = integer("Proposal ID", d.target, 1n)
     if (!Object.hasOwn(votes, d.vote)) throw new Error("Choose a vote.")
     const option = votes[d.vote as keyof typeof votes]
+    if (legacyVote)
+      return {
+        typeUrl: LegacyVote.typeUrl,
+        value: LegacyVote.encode({ voter: sender, proposalId, option }).finish(),
+      }
     return {
       typeUrl: MsgVote.typeUrl,
       value: MsgVote.encode({ voter: sender, proposalId, option, metadata: "" }).finish(),
@@ -91,13 +102,40 @@ function message(sender: string, d: Draft) {
   throw new Error("Unsupported transaction.")
 }
 
+// Only the operator may claim commission, together with their own delegation rewards.
+function claims(sender: string, target: string) {
+  const validatorAddress = bech32.encode("terravaloper", bech32.decode(sender).words)
+  if (target !== validatorAddress)
+    throw Error("Validator does not match the connected account.")
+  return [
+    {
+      typeUrl: MsgWithdrawValidatorCommission.typeUrl,
+      value: MsgWithdrawValidatorCommission.encode({ validatorAddress }).finish(),
+    },
+    {
+      typeUrl: MsgWithdrawDelegatorReward.typeUrl,
+      value: MsgWithdrawDelegatorReward.encode({
+        validatorAddress,
+        delegatorAddress: sender,
+      }).finish(),
+    },
+  ]
+}
+
 // Build the bytes once. Only a reviewed, typed message can reach the signing button.
 export function buildSignDoc(
   account: Pick<Account, "address" | "publicKey" | "algo">,
   input: Draft,
+  network = chainId,
+  legacyVote = false,
 ) {
   const draft = Object.freeze({ ...input })
-  const msg = message(account.address, draft)
+  if (network !== chainId && (network !== terraChain || account.algo !== "secp256k1"))
+    throw Error("Unsupported network for this key type.")
+  const messages =
+    draft.action === "Claim commission and rewards"
+      ? claims(account.address, draft.target)
+      : [message(account.address, draft, legacyVote)]
   for (const validate of [size(256), memo()]) {
     const error = validate(draft.memo)
     if (typeof error === "string") throw new Error(error)
@@ -105,7 +143,7 @@ export function buildSignDoc(
   if (/[\p{Cc}\p{Cf}\p{Cs}]/u.test(draft.memo))
     throw new Error("Remove hidden or control characters from the memo.")
   const bodyBytes = TxBody.encode(
-    TxBody.fromPartial({ messages: [msg], memo: draft.memo }),
+    TxBody.fromPartial({ messages, memo: draft.memo }),
   ).finish()
   // Both Pledge public key messages carry the raw key in field 1.
   const publicKey = {
@@ -130,7 +168,7 @@ export function buildSignDoc(
     AuthInfo.fromPartial({ signerInfos: [signer], fee }),
   ).finish()
   const accountNumber = integer("Account number", draft.accountNumber)
-  return { bodyBytes, authInfoBytes, chainId, accountNumber }
+  return { bodyBytes, authInfoBytes, chainId: network, accountNumber }
 }
 
 export function prepare(account: Account, input: Draft) {

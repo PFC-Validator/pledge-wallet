@@ -56,10 +56,14 @@
     if (typeof id !== "string" || id.length > 64 || pending.has(id)) return
     try {
       if (
-        chainId !== "pledgeway-rehearsal-1" ||
-        !["enable", "key", "sign", "disable"].includes(method)
+        !["pledgeway-rehearsal-1", "phoenix-1"].includes(chainId) ||
+        !["enable", "key", "sign", "disable", "ping"].includes(method)
       )
         throw Error("Unsupported request.")
+      if (method === "ping") {
+        if (!chrome.runtime.id) throw Error("Reload the page to reconnect Pledge Wallet.")
+        return send({ id })
+      }
       if (!port) {
         if (method === "disable") return send({ id })
         if (method !== "enable") throw Error("Connect with enable() first.")
