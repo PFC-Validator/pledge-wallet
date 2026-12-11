@@ -1,5 +1,7 @@
 // Exercise the public dashboard's Keplr calls on an intercepted HTTPS page.
 // No dashboard or node connection is made and no signed transaction is sent.
+import { spawnSync } from "node:child_process"
+import { MsgEditValidator } from "cosmjs-types/cosmos/staking/v1beta1/tx"
 import { chromium } from "playwright"
 import { fileURLToPath } from "node:url"
 import assert from "node:assert/strict"
@@ -12,7 +14,7 @@ import {
   MsgWithdrawDelegatorReward,
 } from "cosmjs-types/cosmos/distribution/v1beta1/tx"
 import { PubKey } from "cosmjs-types/cosmos/crypto/secp256k1/keys"
-import { AuthInfo, SignDoc, TxBody } from "cosmjs-types/cosmos/tx/v1beta1/tx"
+import { AuthInfo, SignDoc, TxBody, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx"
 
 const directory = fileURLToPath(new URL("../dist/extension", import.meta.url))
 const context = await chromium.launchPersistentContext("", {
@@ -87,7 +89,28 @@ try {
       }).finish(),
     },
   ]
-  for (const messages of [vote, claim]) {
+  // Same wire format as the profile editor's Save & sign action.
+  const profile = (commissionRate) => [
+    {
+      typeUrl: MsgEditValidator.typeUrl,
+      value: MsgEditValidator.encode(
+        MsgEditValidator.fromPartial({
+          validatorAddress: val,
+          description: {
+            moniker: "Example Operator",
+            identity: "[do-not-modify]",
+            website: "https://validator.example",
+            securityContact: "ops@validator.example",
+            details: "Example profile",
+          },
+          commissionRate,
+        }),
+      ).finish(),
+    },
+  ]
+  const unchanged = profile(undefined)
+  const commission = profile("12500000000000000")
+  for (const messages of [vote, claim, unchanged, commission]) {
     const bodyBytes = TxBody.encode(
       TxBody.fromPartial({ messages, memo: "Offline test" }),
     ).finish()
@@ -112,36 +135,98 @@ try {
       accountNumber: 9007199254740993n,
       chainId: terra,
     }
-    const request = page.evaluate(
-      async ({ address, doc }) => {
-        const signer = await window.getOfflineSignerAuto(doc.chainId)
-        const response = await signer.signDirect(address, {
-          ...doc,
-          bodyBytes: new Uint8Array(doc.bodyBytes),
-          authInfoBytes: new Uint8Array(doc.authInfoBytes),
-        })
-        return response.signature.signature
-      },
-      {
-        address,
-        doc: {
-          ...doc,
-          bodyBytes: Array.from(bodyBytes),
-          authInfoBytes: Array.from(authInfoBytes),
+    const sign = () =>
+      page.evaluate(
+        async ({ address, doc }) => {
+          const signer = await window.getOfflineSignerAuto(doc.chainId)
+          const response = await signer.signDirect(address, {
+            ...doc,
+            bodyBytes: new Uint8Array(doc.bodyBytes),
+            authInfoBytes: new Uint8Array(doc.authInfoBytes),
+          })
+          return response.signature.signature
         },
-      },
-    )
+        {
+          address,
+          doc: {
+            ...doc,
+            bodyBytes: Array.from(bodyBytes),
+            authInfoBytes: Array.from(authInfoBytes),
+          },
+        },
+      )
+    const edit = messages === unchanged || messages === commission
+    if (messages === unchanged) {
+      const rejected = assert.rejects(sign(), /rejected/i)
+      await wallet.getByText("Edit validator", { exact: true }).waitFor()
+      await click("Reject")
+      await rejected
+    }
+    const request = sign()
     await wallet
-      .getByText(messages === vote ? "Vote" : "Claim commission and rewards", {
-        exact: true,
-      })
+      .getByText(
+        edit
+          ? "Edit validator"
+          : messages === vote
+            ? "Vote"
+            : "Claim commission and rewards",
+        {
+          exact: true,
+        },
+      )
       .first()
       .waitFor()
     await wallet.getByText(/spend real funds/).waitFor()
     await wallet.locator(".approval").getByText(terra, { exact: true }).waitFor()
+    if (edit) {
+      const rows = await wallet
+        .locator(".approval dl > div")
+        .evaluateAll((items) =>
+          Object.fromEntries(
+            items.map((item) => [
+              item.querySelector("dt").textContent,
+              item.querySelector("dd").textContent,
+            ]),
+          ),
+        )
+      assert.equal(rows.Signer, address)
+      assert.equal(rows.Validator, val)
+      assert.equal(rows.Moniker, '"Example Operator"')
+      assert.equal(rows.Website, '"https://validator.example"')
+      assert.equal(rows.About, '"Example profile"')
+      assert.equal(rows["Security contact"], '"ops@validator.example"')
+      assert.equal(rows["Logo identity"], "Unchanged")
+      assert.equal(
+        rows["Commission rate"],
+        messages === unchanged ? "Unchanged" : "1.25%",
+      )
+      assert.equal(rows.Fee, "28000 uluna")
+      assert.ok(!("Amount" in rows))
+      assert.ok(
+        await wallet.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      )
+      if (process.env.EDIT_PREVIEW && messages === commission)
+        await wallet.screenshot({ path: process.env.EDIT_PREVIEW, fullPage: true })
+    }
     await click("Approve & sign")
     const sig = Buffer.from(await request, "base64")
     assert.ok(secp256k1.verify(sig, SignDoc.encode(doc).finish(), key))
+    if (edit && process.env.PLEDGE_VERIFY) {
+      const tx = TxRaw.encode({ bodyBytes, authInfoBytes, signatures: [sig] }).finish()
+      const result = spawnSync(
+        process.env.PLEDGE_VERIFY,
+        [terra, String(doc.accountNumber)],
+        {
+          input: JSON.stringify({ tx_bytes: Buffer.from(tx).toString("base64") }),
+        },
+      )
+      assert.equal(result.status, 0, result.stderr.toString())
+      assert.match(result.stdout.toString(), /MsgEditValidator/)
+      console.log(
+        "SDK verified Terra MsgEditValidator",
+        messages === unchanged ? "with unchanged commission" : "with commission change",
+      )
+    }
   }
   const next = page.evaluate((id) => window.keplr.enable(id), pledge)
   await wallet.getByText(pledge, { exact: true }).waitFor()
@@ -162,7 +247,7 @@ try {
   await page.goto("https://unrelated.invalid/")
   assert.equal(await page.evaluate(() => typeof window.pledgeWallet), "undefined")
   console.log(
-    "Offline validator.tools connection, isolated grants, Terra vote and paired reward claim passed",
+    "Offline validator.tools connection, isolated grants, Terra vote, paired reward claim and validator edits passed",
   )
 } finally {
   await context.close()

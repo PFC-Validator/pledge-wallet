@@ -2,7 +2,8 @@ import { algorithms } from "./algorithms.ts"
 import { bech32 } from "bech32"
 import { BinaryWriter } from "cosmjs-types/binary"
 import { MsgSend } from "cosmjs-types/cosmos/bank/v1beta1/tx"
-import { MsgDelegate } from "cosmjs-types/cosmos/staking/v1beta1/tx"
+import { validatorRows } from "./validatorEdit.ts"
+import { MsgDelegate, MsgEditValidator } from "cosmjs-types/cosmos/staking/v1beta1/tx"
 import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
 import { VoteOption } from "cosmjs-types/cosmos/gov/v1/gov"
 import { SignMode } from "cosmjs-types/cosmos/tx/signing/v1beta1/signing"
@@ -36,6 +37,9 @@ export interface Draft {
   gas: string
 }
 
+export type DirectDraft =
+  Draft | (Omit<Draft, "action"> & { action: "Edit validator"; edit: MsgEditValidator })
+
 function integer(field: string, value: string, min = 0n, max = 2n ** 64n - 1n) {
   if (!/^(0|[1-9][0-9]{0,77})$/.test(value) || BigInt(value) < min || BigInt(value) > max)
     throw new Error(
@@ -58,7 +62,17 @@ function destination(text: string, prefix: string) {
   return text
 }
 
-function message(sender: string, d: Draft, legacyVote: boolean) {
+function message(sender: string, d: DirectDraft, legacyVote: boolean) {
+  if (d.action === "Edit validator") {
+    if (!d.edit || d.edit.validatorAddress !== d.target)
+      throw Error("Invalid validator edit.")
+    requireOperator(sender, d.target)
+    validatorRows(d.edit)
+    return {
+      typeUrl: MsgEditValidator.typeUrl,
+      value: MsgEditValidator.encode(d.edit).finish(),
+    }
+  }
   if (d.action === "Vote") {
     const proposalId = integer("Proposal ID", d.target, 1n)
     if (!Object.hasOwn(votes, d.vote)) throw new Error("Choose a vote.")
@@ -102,11 +116,15 @@ function message(sender: string, d: Draft, legacyVote: boolean) {
   throw new Error("Unsupported transaction.")
 }
 
-// Only the operator may claim commission, together with their own delegation rewards.
-function claims(sender: string, target: string) {
+function requireOperator(sender: string, target: string) {
   const validatorAddress = bech32.encode("terravaloper", bech32.decode(sender).words)
   if (target !== validatorAddress)
     throw Error("Validator does not match the connected account.")
+}
+
+// Only the operator may claim commission, together with their own delegation rewards.
+function claims(sender: string, validatorAddress: string) {
+  requireOperator(sender, validatorAddress)
   return [
     {
       typeUrl: MsgWithdrawValidatorCommission.typeUrl,
@@ -125,7 +143,7 @@ function claims(sender: string, target: string) {
 // Build the bytes once. Only a reviewed, typed message can reach the signing button.
 export function buildSignDoc(
   account: Pick<Account, "address" | "publicKey" | "algo">,
-  input: Draft,
+  input: DirectDraft,
   network = chainId,
   legacyVote = false,
 ) {

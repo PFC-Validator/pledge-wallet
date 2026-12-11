@@ -2,11 +2,17 @@ import { MsgVote as LegacyVote } from "cosmjs-types/cosmos/gov/v1beta1/tx"
 import { MsgWithdrawValidatorCommission } from "cosmjs-types/cosmos/distribution/v1beta1/tx"
 import { algorithms } from "./algorithms.ts"
 import { MsgSend } from "cosmjs-types/cosmos/bank/v1beta1/tx"
-import { MsgDelegate } from "cosmjs-types/cosmos/staking/v1beta1/tx"
+import { MsgDelegate, MsgEditValidator } from "cosmjs-types/cosmos/staking/v1beta1/tx"
 import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
 import { AuthInfo, TxBody, SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx"
 import { base64, type Account } from "./account.ts"
-import { buildSignDoc, chainId, terraChain, votes, type Draft } from "./transaction.ts"
+import {
+  buildSignDoc,
+  chainId,
+  terraChain,
+  votes,
+  type DirectDraft,
+} from "./transaction.ts"
 
 export interface DirectRequest {
   signer: string
@@ -42,7 +48,7 @@ export function reviewDirect(account: Account, request: DirectRequest) {
     !auth.fee
   )
     throw Error("Expected a single message or paired reward claim, signer and fee.")
-  const draft: Draft = {
+  let draft: DirectDraft = {
     action: "Send",
     target: "",
     amount: "",
@@ -58,6 +64,17 @@ export function reviewDirect(account: Account, request: DirectRequest) {
       const send = MsgSend.decode(msg.value)
       draft.target = send.toAddress
       draft.amount = send.amount[0]?.amount ?? ""
+      break
+    }
+    case MsgEditValidator.typeUrl: {
+      const edit = MsgEditValidator.decode(msg.value)
+      Object.freeze(edit.description)
+      draft = {
+        ...draft,
+        action: "Edit validator",
+        target: edit.validatorAddress,
+        edit: Object.freeze(edit),
+      }
       break
     }
     case MsgDelegate.typeUrl: {
@@ -88,7 +105,9 @@ export function reviewDirect(account: Account, request: DirectRequest) {
     }
     default:
       throw Error(
-        "Unsupported message. Choose a transfer, delegation, paired reward claim or governance vote.",
+        /^\/[A-Za-z0-9_.]{1,140}$/.test(msg.typeUrl)
+          ? "Unsupported message type " + msg.typeUrl + "."
+          : "Unsupported transaction message.",
       )
   }
   const doc = buildSignDoc(

@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { bech32 } from "bech32"
 import { base64, type Account } from "./account.ts"
 import { reviewDirect, type DirectRequest } from "./direct.ts"
-import { chainId, terraChain } from "./transaction.ts"
+import { validatorRows } from "./validatorEdit"
+import { chainId, terraChain, type DirectDraft } from "./transaction.ts"
 
 export const inExtension = location.protocol === "chrome-extension:"
 type Port = chrome.runtime.Port
@@ -203,9 +204,21 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
   const target =
     d?.action === "Send"
       ? "Recipient"
-      : d?.action === "Delegate" || d?.action === "Claim commission and rewards"
-        ? "Validator"
-        : "Proposal ID"
+      : d?.action === "Vote"
+        ? "Proposal ID"
+        : "Validator"
+  function details(draft: DirectDraft) {
+    switch (draft.action) {
+      case "Edit validator":
+        return validatorRows(draft.edit)
+      case "Claim commission and rewards":
+        return []
+      case "Vote":
+        return [["Vote", draft.vote]]
+      default:
+        return [["Amount", draft.amount + " uluna"]]
+    }
+  }
   return (
     <section className="tx approval" aria-label="Website request">
       <div>
@@ -215,19 +228,21 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
       </div>
       {d ? (
         <>
+          {d.action === "Edit validator" && (
+            <p className="warning">
+              Review the public validator profile.{" "}
+              {d.edit.commissionRate !== ""
+                ? "This request sets the commission rate."
+                : "Commission stays unchanged."}
+            </p>
+          )}
           <dl>
             {[
               ["Network", prompt.chainId],
               ["Action", d.action],
               ["Signer", account!.address],
               [target, d.target],
-              ...(d.action === "Claim commission and rewards"
-                ? []
-                : [
-                    d.action === "Vote"
-                      ? ["Vote", d.vote]
-                      : ["Amount", d.amount + " uluna"],
-                  ]),
+              ...details(d),
               ["Fee", d.fee + " uluna"],
               ["Gas limit", d.gas],
               ["Account number", d.accountNumber],
@@ -236,7 +251,7 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
             ].map(([label, value]) => (
               <div key={label}>
                 <dt>{label}</dt>
-                <dd>{value}</dd>
+                <dd dir="auto">{value}</dd>
               </div>
             ))}
           </dl>

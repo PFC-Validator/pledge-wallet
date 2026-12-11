@@ -9,7 +9,8 @@ import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js"
 import { bech32 } from "bech32"
 import { AuthInfo, SignDoc, TxBody, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx"
 import { MsgSend } from "cosmjs-types/cosmos/bank/v1beta1/tx"
-import { MsgDelegate } from "cosmjs-types/cosmos/staking/v1beta1/tx"
+import { commissionPercent, validatorRows } from "../validatorEdit.ts"
+import { MsgDelegate, MsgEditValidator } from "cosmjs-types/cosmos/staking/v1beta1/tx"
 import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
 import {
   addAccount,
@@ -485,4 +486,89 @@ test("Cosmos Hub and legacy Terra share the 118 key and remain distinct in backu
   lockAll(book)
   lockAll(restored)
   single.lock()
+})
+
+test("validator edits distinguish untouched, cleared and literal fields with precise commission", () => {
+  for (const [rate, label] of Object.entries({
+    "": "Unchanged",
+    0: "0%",
+    1: "0.0000000000000001%",
+    10000000000000000: "1%",
+    "123456789012345678": "12.3456789012345678%",
+    1000000000000000000: "100%",
+  }))
+    assert.equal(commissionPercent(rate), label)
+  for (const rate of ["1000000000000000001", "-1", "0.01", "1e17", " 0", "00"])
+    assert.throws(() => commissionPercent(rate))
+  const edit = MsgEditValidator.fromPartial({
+    description: {
+      moniker: "Unchanged",
+      identity: "[do-not-modify]",
+      website: "",
+      details: "Line 1\nLine 2",
+    },
+  })
+  const rows = Object.fromEntries(validatorRows(edit))
+  assert.equal(rows.Moniker, '"Unchanged"')
+  assert.equal(rows["Logo identity"], "Unchanged")
+  assert.equal(rows.Website, "Clear field")
+  assert.equal(rows.About, JSON.stringify(edit.description.details))
+})
+
+test("direct validator review checks operator, message, description and fee before signing", async () => {
+  const account = await createAccount()
+  const validatorAddress = bech32.encode(
+    "terravaloper",
+    bech32.decode(account.address).words,
+  )
+  const edit = MsgEditValidator.fromPartial({
+    validatorAddress,
+    description: { moniker: "Operator", website: "[do-not-modify]" },
+    commissionRate: "0",
+  })
+  const doc = buildSignDoc(account, {
+    ...draft,
+    action: "Edit validator",
+    target: validatorAddress,
+    edit,
+  })
+  const body = TxBody.decode(doc.bodyBytes)
+  const msg = body.messages[0]
+  const b64 = (bytes) => Buffer.from(bytes).toString("base64")
+  const review = (messages, auth = doc.authInfoBytes) =>
+    reviewDirect(account, {
+      chainId: doc.chainId,
+      signer: account.address,
+      accountNumber: "0",
+      bodyBytes: b64(TxBody.encode({ ...body, messages }).finish()),
+      authInfoBytes: b64(auth),
+    })
+  const checked = review([msg])
+  assert.equal(checked.draft.action, "Edit validator")
+  assert.equal(checked.draft.target, validatorAddress)
+  assert.equal(checked.draft.edit.commissionRate, "0")
+  assert.throws(() => {
+    checked.draft.edit.description.moniker = "Changed"
+  })
+  const signature = Buffer.from(checked.approve().signature, "base64")
+  assert.ok(ml_dsa65.verify(signature, SignDoc.encode(doc).finish(), account.publicKey))
+  for (const changes of [
+    { validatorAddress: bech32.encode("terravaloper", bech32.decode(target).words) },
+    { commissionRate: "0.05" },
+    { minSelfDelegation: "2000000" },
+    { description: { ...edit.description, moniker: "\u202eExample" } },
+    { description: { ...edit.description, website: "x".repeat(141) } },
+  ]) {
+    const value = MsgEditValidator.encode({ ...edit, ...changes }).finish()
+    assert.throws(() => review([{ ...msg, value }]))
+  }
+  assert.throws(() => review([msg, msg]))
+  assert.throws(() =>
+    review([{ ...msg, value: Uint8Array.from([...msg.value, 0x58, 1]) }]),
+  )
+  assert.throws(() => review([{ ...msg, typeUrl: "/example.Other" }]), /example\.Other/)
+  const auth = AuthInfo.decode(doc.authInfoBytes)
+  auth.fee.amount[0].denom = "uatom"
+  assert.throws(() => review([msg], AuthInfo.encode(auth).finish()))
+  account.lock()
 })
