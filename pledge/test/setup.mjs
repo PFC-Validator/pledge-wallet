@@ -5,6 +5,13 @@ import assert from "node:assert/strict"
 export async function createTestWallet(page, legacy = false, checkRecovery = false) {
   const click = (name) => page.getByRole("button", { name, exact: true }).click()
   await click("Create test account")
+  const path = page.getByLabel("Address path")
+  if (await path.locator("option[value=hub]").isEnabled()) {
+    await path.selectOption({ label: "Cosmos Hub · 118" })
+    assert.equal(await page.getByLabel("Key type").inputValue(), "secp256k1")
+    await path.selectOption("330")
+    await page.getByLabel("Key type").selectOption("ml_dsa_65")
+  }
   if (legacy) {
     await page.getByLabel("Key type").selectOption("secp256k1")
     await page.getByLabel("Address path").selectOption("118")
@@ -60,7 +67,7 @@ export async function createTestWallet(page, legacy = false, checkRecovery = fal
   }
 }
 
-export async function recoverTestWallet(page) {
+export async function recoverTestWallet(page, connecting = false) {
   const click = (name) => page.getByRole("button", { name, exact: true }).click()
   await click("Recover from seed phrase")
   const phrase = page.getByLabel("Seed phrase", { exact: true })
@@ -73,9 +80,14 @@ export async function recoverTestWallet(page) {
   await phrase.fill(entropyToMnemonic(new Uint8Array(16), wordlist))
   await click("Find addresses")
   await page.getByText("Choose your address").waitFor()
-  assert.equal(await page.locator(".candidate").count(), 4)
+  assert.equal(await page.locator(".candidate").count(), 5)
+  const hub = page.locator(".candidate").filter({ hasText: "Cosmos Hub 118" })
+  assert.match(await hub.locator("code").innerText(), /^cosmos1/)
+  assert.equal(await hub.isDisabled(), connecting)
   assert.equal(await phrase.count(), 0)
-  const legacy = page.locator(".candidate").filter({ hasText: "secp256k1 · Legacy 118" })
+  const legacy = page
+    .locator(".candidate")
+    .filter({ hasText: "secp256k1 · Terra legacy 118" })
   await legacy.click()
   await page.locator(".wallet .address").waitFor({ state: "attached" })
 }

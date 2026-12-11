@@ -1,3 +1,9 @@
+import {
+  AddressPathPicker,
+  KeyTypePicker,
+  coinFor,
+  type AddressPath,
+} from "./AddressPath"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Eye, EyeOff } from "lucide-react"
 import shuffle from "../src/utils/shuffle"
@@ -10,12 +16,13 @@ import {
   type Selection,
   walletName,
 } from "./account"
-import { algorithms, derivationPath, type Algorithm, type CoinType } from "./algorithms"
+import { algorithms, derivationPath, type Algorithm } from "./algorithms"
 
 export type SetupMode = "create" | "recover"
 
 interface Props {
   terra: boolean
+  connecting: boolean
   mode: SetupMode
   open: (account: Account, root: WalletRoot, name: string) => void
   cancel: () => void
@@ -87,11 +94,17 @@ function WordCheck({
   )
 }
 
-export function PhraseSetup({ terra, mode, open, cancel }: Props) {
+export function PhraseSetup({ terra, connecting, mode, open, cancel }: Props) {
   const [stage, setStage] = useState<SetupMode | "words" | "quiz" | "select">(mode)
   const [length, setLength] = useState<12 | 24>(24)
   const [algo, setAlgo] = useState<Algorithm>(terra ? "secp256k1" : "ml_dsa_65")
-  const [coin, setCoin] = useState<CoinType>(330)
+  const [addressPath, setAddressPath] = useState<AddressPath>(330)
+  const coin = coinFor(addressPath)
+  const hub = addressPath === "hub"
+  function selectPath(path: AddressPath) {
+    setAddressPath(path)
+    if (path === "hub") setAlgo("secp256k1")
+  }
   const [index, setIndex] = useState("0")
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -204,26 +217,19 @@ export function PhraseSetup({ terra, mode, open, cancel }: Props) {
         <>
           <h2>Create a test wallet</h2>
           {nameField}
-          <label>
-            Key type
-            <select value={algo} onChange={(e) => setAlgo(e.target.value as Algorithm)}>
-              <option disabled={terra} value="ml_dsa_65">
-                ML-DSA-65
-              </option>
-              <option value="secp256k1">secp256k1 · Legacy</option>
-            </select>
-          </label>
-          <label>
-            Address path
-            <select
-              value={coin}
-              onChange={(e) => setCoin(Number(e.target.value) as CoinType)}
-            >
-              <option value={330}>Terra · 330</option>
-              <option value={118}>Legacy Cosmos · 118</option>
-            </select>
-            <small>{path}</small>
-          </label>
+          <AddressPathPicker
+            value={addressPath}
+            change={selectPath}
+            disabledHub={connecting}
+          />
+          <KeyTypePicker algo={algo} change={setAlgo} legacyOnly={terra || hub} />
+          <small>{path}</small>
+          {hub && (
+            <small>
+              Cosmos Hub addresses use secp256k1. You can copy and receive with this
+              address. Hub signing is unavailable.
+            </small>
+          )}
           <label>
             Wallet index
             <input
@@ -270,6 +276,7 @@ export function PhraseSetup({ terra, mode, open, cancel }: Props) {
             them again after setup.
           </p>
           <small>
+            {hub ? "Cosmos Hub · " : ""}
             {algorithms[algo].label} · {path}
           </small>
           {show && (
@@ -305,7 +312,7 @@ export function PhraseSetup({ terra, mode, open, cancel }: Props) {
             setShow(true)
             setStage("words")
           }}
-          confirm={() => void derive(phrase.current, { algo, coin })}
+          confirm={() => void derive(phrase.current, { algo, coin, hub })}
         />
       )}
       {stage === "recover" && (
@@ -364,18 +371,20 @@ export function PhraseSetup({ terra, mode, open, cancel }: Props) {
         <>
           <h2>Choose your address</h2>
           <p>
-            Match the full address to your records. Each choice opens a different account.
+            Match the full address to your records. Cosmos Hub and legacy Terra share a
+            key at the same secp256k1 index.
           </p>
           {candidates.current.map((account) => (
             <button
               key={account.address}
               className="secondary candidate"
-              disabled={terra && account.algo !== "secp256k1"}
+              disabled={
+                (connecting && account.hub) || (terra && account.algo !== "secp256k1")
+              }
               onClick={() => choose(account)}
             >
               <strong>
-                {account.label} ·{" "}
-                {account.path?.includes("/330'") ? "Terra 330" : "Legacy 118"}
+                {account.label} · {account.pathLabel}
               </strong>
               <code>{account.address}</code>
               <small>{account.path}</small>

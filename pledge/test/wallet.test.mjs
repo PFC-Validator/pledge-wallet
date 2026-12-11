@@ -228,7 +228,7 @@ async function createAccount() {
   )[0]
 }
 
-test("English 12 and 24 word recovery matches Pledge Go addresses for all four choices", async () => {
+test("English 12 and 24 word recovery matches Pledge Go addresses for Terra paths and Cosmos Hub", async () => {
   for (const size of [16, 32]) {
     const phrase = entropyToMnemonic(new Uint8Array(size), wordlist)
     const recovered = await recoverAccounts(
@@ -236,9 +236,13 @@ test("English 12 and 24 word recovery matches Pledge Go addresses for all four c
       size === 16 ? 0 : 7,
       size === 16 ? "" : "fixture",
     )
-    assert.equal(recovered.length, 4)
+    assert.equal(recovered.length, 5)
     for (const a of recovered) {
-      assert.equal(a.address, expected[size + "/" + a.algo + "/" + a.path])
+      const terra = expected[size + "/" + a.algo + "/" + a.path]
+      assert.equal(
+        a.address,
+        a.hub ? bech32.encode("cosmos", bech32.decode(terra).words) : terra,
+      )
       a.lock()
     }
   }
@@ -454,4 +458,31 @@ test("a collection can contain a seed and standalone legacy account files", asyn
   lockAll(reopened)
   lockAll(book)
   legacy.lock()
+})
+
+test("Cosmos Hub and legacy Terra share the 118 key and remain distinct in backups", async () => {
+  const root = await rootFromPhrase(generatePhrase(12))
+  const selection = { algo: "secp256k1", coin: 118, hub: true }
+  const hub = root.derive(7, selection)
+  const legacy = root.derive(7, { ...selection, hub: false })
+  assert.deepEqual(hub.publicKey, legacy.publicKey)
+  assert.equal(hub.address, bech32.encode("cosmos", bech32.decode(legacy.address).words))
+  assert.equal(hub.path, "m/44'/118'/0'/0/7")
+  assert.throws(() => root.derive(7, { ...selection, coin: 330 }))
+  assert.throws(() => root.derive(7, { ...selection, algo: "ml_dsa_65" }))
+  assert.throws(() => buildSignDoc(hub, draft), /Terra address/)
+  const password = randomUUID()
+  const single = await restoreAccount(await hub.backup(password), password)
+  assert.equal(single.address, hub.address)
+  assert.ok(single.hub)
+  const book = addAccount(addAccount(undefined, legacy, root), hub, root)
+  const restored = await restoreCollection(await saveCollection(book, password), password)
+  assert.equal(restored.active.address, hub.address)
+  assert.deepEqual(
+    restored.groups[0].accounts.map((a) => a.hub),
+    [false, true],
+  )
+  lockAll(book)
+  lockAll(restored)
+  single.lock()
 })

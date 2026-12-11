@@ -130,6 +130,8 @@ export function buildSignDoc(
   legacyVote = false,
 ) {
   const draft = Object.freeze({ ...input })
+  if (!account.address.startsWith("terra1"))
+    throw Error("Choose a Terra address to sign on this network.")
   if (network !== chainId && (network !== terraChain || account.algo !== "secp256k1"))
     throw Error("Unsupported network for this key type.")
   const messages =

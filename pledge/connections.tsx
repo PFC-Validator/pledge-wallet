@@ -155,6 +155,8 @@ export function useConnections(account?: Account) {
                   send(undefined, "Signing failed.")
                 }
               } else {
+                if (current.current.hub)
+                  return send(undefined, "Switch to a Terra address to connect.")
                 if (req.chainId === terraChain && current.current.algo !== "secp256k1")
                   return send(undefined, "Terra requires a secp256k1 account.")
                 const ids = grants.current.get(port) ?? new Set<string>()
@@ -197,7 +199,7 @@ export function useConnections(account?: Account) {
 export function Approval({ prompt, account }: { prompt: Prompt; account?: Account }) {
   const d = prompt.review?.draft
   const terra = prompt.chainId === terraChain
-  const incompatible = terra && account && account.algo !== "secp256k1"
+  const incompatible = account?.hub || (terra && account && account.algo !== "secp256k1")
   const target =
     d?.action === "Send"
       ? "Recipient"
@@ -254,7 +256,7 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
           )}
           {incompatible && (
             <p role="alert">
-              Reject this request and lock the wallet before switching accounts.
+              Reject this request and switch to a Terra address to connect.
             </p>
           )}
           <p>

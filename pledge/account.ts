@@ -60,21 +60,39 @@ function wipe(owner: object) {
   secrets.delete(owner)
 }
 
-function openAccount(seed: Uint8Array<ArrayBuffer>, algo: Algorithm, path?: string) {
+function openAccount(
+  seed: Uint8Array<ArrayBuffer>,
+  algo: Algorithm,
+  path?: string,
+  hub = false,
+) {
+  if (hub && (algo !== "secp256k1" || !path?.startsWith("m/44'/118'/")))
+    throw Error("Cosmos Hub requires secp256k1 and coin type 118.")
   if (!Object.hasOwn(algorithms, algo)) throw Error("Unsupported account type.")
   const publicKey = getPublicKey(seed, algo)
   const digest = sha256(publicKey)
   const address = addressFromBytes(
     algo === "secp256k1" ? ripemd160(digest) : digest.subarray(0, 20),
+    hub ? "cosmos" : "terra",
   )
   // Legacy backups predate mnemonic accounts. New backups authenticate the algorithm and path.
-  const format = path ? "pledge-wallet/v2/" + algo + "/" + path : originalFormat
+  const format = hub
+    ? "pledge-wallet/hub/v1/" + path
+    : path
+      ? "pledge-wallet/v2/" + algo + "/" + path
+      : originalFormat
   let locked = false
   function requireOpen() {
     if (locked) throw new Error("Unlock the wallet again.")
   }
   const account = {
     address,
+    hub,
+    pathLabel: hub
+      ? "Cosmos Hub 118"
+      : path?.includes("/118'")
+        ? "Terra legacy 118"
+        : "Terra 330",
     publicKey,
     algo,
     path,
@@ -141,12 +159,14 @@ export function generatePhrase(length: 12 | 24) {
 export interface Selection {
   algo: Algorithm
   coin: CoinType
+  hub?: boolean
 }
 
-// Station offers Terra (330) and the older Cosmos (118) address at a chosen index.
+// Hub and legacy Terra use the same 118 path with different address prefixes.
 const choices: Selection[] = [
   { algo: "ml_dsa_65", coin: 330 },
   { algo: "secp256k1", coin: 330 },
+  { algo: "secp256k1", coin: 118, hub: true },
   { algo: "secp256k1", coin: 118 },
   { algo: "ml_dsa_65", coin: 118 },
 ]
@@ -155,7 +175,7 @@ function openRoot(bytes: Uint8Array<ArrayBuffer>) {
   if (bytes.length !== 64) throw Error("Invalid wallet.")
   const root = {
     id: base64(sha256(bytes)),
-    derive(index: number, { algo, coin }: Selection) {
+    derive(index: number, { algo, coin, hub }: Selection) {
       const path = derivationPath(coin, index)
       const master = HDKey.fromMasterSeed(secret(root))
       try {
@@ -164,7 +184,7 @@ function openRoot(bytes: Uint8Array<ArrayBuffer>) {
           const key = child.privateKey
           if (!key) throw Error("Unable to derive an account.")
           try {
-            return openAccount(key.slice(), algo, path)
+            return openAccount(key.slice(), algo, path, hub)
           } finally {
             key.fill(0)
           }
@@ -229,7 +249,11 @@ export async function restoreAccount(file: string, password: string) {
       /^pledge-wallet\/v2\/(ml_dsa_65|secp256k1)\/(m\/44'\/(330|118)'\/0'\/0\/(0|[1-9][0-9]{0,6}))$/.exec(
         format,
       )
-    if (format !== originalFormat && (!match || Number(match[4]) > 1000000)) throw Error()
+    const hub =
+      /^pledge-wallet\/hub\/v1\/(m\/44'\/118'\/0'\/0\/(0|[1-9][0-9]{0,6}))$/.exec(format)
+    if (hub && Number(hub[2]) > 1000000) throw Error()
+    if (!hub && format !== originalFormat && (!match || Number(match[4]) > 1000000))
+      throw Error()
     const salt = decode(record.salt),
       iv = decode(record.iv),
       encrypted = decode(record.encrypted)
@@ -242,8 +266,9 @@ export async function restoreAccount(file: string, password: string) {
     )
     return openAccount(
       new Uint8Array(seed),
-      match ? (match[1] as Algorithm) : "ml_dsa_65",
-      match?.[2],
+      hub ? "secp256k1" : match ? (match[1] as Algorithm) : "ml_dsa_65",
+      hub?.[1] ?? match?.[2],
+      !!hub,
     )
   } catch {
     throw new Error("Check your password and Pledge Wallet backup file.")
@@ -415,12 +440,13 @@ export async function restoreCollection(
           if (!match && (group.root || path !== undefined || algo !== "ml_dsa_65"))
             throw Error()
           if (seen.has(address)) throw Error()
-          const selection: Selection = { algo, coin: Number(match?.[1]) as CoinType }
+          const hub = address.startsWith("cosmos1")
+          const selection: Selection = { algo, hub, coin: Number(match?.[1]) as CoinType }
           const index = Number(match?.[2])
           if (match && derivationPath(selection.coin, index) !== path) throw Error()
           const a = group.root
             ? group.root.derive(index, selection)
-            : openAccount(raw.slice(), algo, path)
+            : openAccount(raw.slice(), algo, path, hub)
           group.accounts.push(a)
           if (a.address !== address) throw Error()
           seen.add(address)

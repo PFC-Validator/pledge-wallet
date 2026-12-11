@@ -58,7 +58,7 @@ try {
   await click("Create test account")
   assert.equal(await wallet.getByLabel("Key type").inputValue(), "secp256k1")
   await click("Cancel")
-  await recoverTestWallet(wallet)
+  await recoverTestWallet(wallet, true)
   await click("Connect")
   const { address, pubKey } = await connect
   const key = Uint8Array.from(pubKey)

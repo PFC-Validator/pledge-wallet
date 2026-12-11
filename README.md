@@ -24,18 +24,24 @@ The popup holds the unlocked wallets in memory. Closing, locking or refreshing i
 
 ### Create or recover an account
 
-- **Create test account** defaults to ML-DSA-65, Terra 330, index 0 and 24 words. You can choose legacy secp256k1, Cosmos 118 and 12 words independently. Choose **Generate and show seed phrase** on a private screen. Write down the numbered words in order, the key type and the path. Confirm two randomly selected positions as in Station. You can review the words again during setup only.
-- **Recover from seed phrase** takes 12 or 24 English BIP39 words and checks the checksum. Enter the original wallet index and any original BIP39 passphrase. The latter is separate from a backup file password. As in Station, compare the Terra path `m/44'/330'/0'/0/index` with the older Cosmos path `m/44'/118'/0'/0/index`. For an existing Station software wallet, look for **secp256k1** and match the full address. The same words also give separate ML-DSA-65 addresses. Selecting one does not transfer funds. Pledge Wallet makes no balance queries.
+- **Create test account** defaults to ML-DSA-65, Terra 330, index 0 and 24 words. You can choose legacy secp256k1, the legacy Terra 118 path or 12 words. Choosing Cosmos Hub sets secp256k1 and coin type 118. Choose **Generate and show seed phrase** on a private screen. Write down the numbered words in order, the key type and the path. Confirm two randomly selected positions as in Station. You can review the words again during setup only.
+- **Recover from seed phrase** takes 12 or 24 English BIP39 words and checks the checksum. Enter the original wallet index and any original BIP39 passphrase. The latter is separate from a backup file password. As in Station, compare the Terra path `m/44'/330'/0'/0/index` with the legacy Terra and Cosmos Hub path `m/44'/118'/0'/0/index`. For an existing Station software wallet, look for **secp256k1** and match the full address. The same words also give separate ML-DSA-65 addresses. Selecting one does not transfer funds. Pledge Wallet makes no balance queries.
 - **Save encrypted backup** creates an optional password-protected file for the selected account only. Use **Restore from file** to unlock it. The file does not contain the phrase or restore sibling accounts. Earlier Pledge Wallet files remain usable. Those keys were created without a mnemonic, so keep the original files and passwords.
 
 Enter words only in the wallet. A requesting website receives the public account details after connection approval and can request individual signatures. It has no seed phrase API.
+
+### Choose a Cosmos Hub address
+
+Choose **Cosmos Hub · 118** when creating a wallet or adding an account, or select the **Cosmos Hub 118** row when recovering. This uses secp256k1 with `m/44'/118'/0'/0/index` and displays a `cosmos1…` address for copying or receiving. **Terra legacy · 118** with secp256k1 gives a `terra1…` address for the same key at that index. Both can appear in the same wallet. **Terra · 330** derives a different key.
+
+Hub address selection does not enable Hub transaction signing. Choose a compatible Terra address for Pledge-3 or Terra site connections. Old backups retain their original Terra addresses.
 
 ### Manage multiple wallets and accounts
 
 Open **Wallets** from the active account. Each named wallet groups accounts from one phrase and optional BIP39 passphrase.
 
 - **Add wallet** creates or recovers another wallet, or imports a single-account backup. Reusing the same phrase and BIP39 passphrase adds an account to the existing group. A different BIP39 passphrase creates a separate wallet.
-- **Add account** under a wallet uses its unlocked seed. Choose ML-DSA-65 or secp256k1, Terra 330 or Cosmos 118, and an index from 0 to 1,000,000. For example, one phrase can hold ML-DSA-65 at index 0, secp256k1 at index 0, and ML-DSA-65 at index 7. Check the preview address before choosing **Add and switch**. Selecting a combination you already have switches to that account.
+- **Add account** under a wallet uses its unlocked seed. Choose ML-DSA-65 or secp256k1, Terra 330, Terra legacy 118 or Cosmos Hub 118, and an index from 0 to 1,000,000. For example, one phrase can hold ML-DSA-65 at index 0, secp256k1 at index 0, and ML-DSA-65 at index 7. Check the preview address before choosing **Add and switch**. Selecting a combination you already have switches to that account.
 - Select a row to switch. The check mark identifies the current signer. Switching clears the previous transaction and disconnects sites. Reconnect to share the new public account. During a request, **Reject and switch account** rejects the request first. A connected site never receives the list of your other wallets.
 - Single-account files do not contain a wallet seed. If you have the original phrase, recover the matching address to enable additional accounts. An old key created without a phrase cannot derive sibling accounts.
 

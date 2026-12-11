@@ -55,7 +55,7 @@ try {
   await site.getByText("Request rejected.").waitFor()
   await request("Connect wallet")
   const legacy = process.argv.includes("--legacy")
-  if (legacy) await recoverTestWallet(wallet)
+  if (legacy) await recoverTestWallet(wallet, true)
   else await createTestWallet(wallet)
   await approve("Connect")
   await site.getByText("Connected. Choose a vote to review.").waitFor()
@@ -73,7 +73,7 @@ try {
       site.evaluate(() => window.keplr.enable("phoenix-1")),
       /rejected/,
     )
-    await wallet.getByText(/Reject this request and lock/).waitFor()
+    await wallet.getByText(/Reject this request and switch/).waitFor()
     assert.ok(
       await wallet.getByRole("button", { name: "Connect", exact: true }).isDisabled(),
     )

@@ -1,3 +1,9 @@
+import {
+  AddressPathPicker,
+  KeyTypePicker,
+  coinFor,
+  type AddressPath,
+} from "./AddressPath"
 import { useEffect, useState, useRef, type FormEvent } from "react"
 import {
   Check,
@@ -18,7 +24,7 @@ import {
   type WalletGroup,
   type Account,
 } from "./account"
-import { derivationPath, type Algorithm, type CoinType } from "./algorithms"
+import { derivationPath, type Algorithm } from "./algorithms"
 import type { SetupMode } from "./PhraseSetup"
 
 export const savedWalletsKey = "pledge-wallet.encrypted-collection.v1"
@@ -46,12 +52,22 @@ function AddAccount({
 }: Pick<Props, "book" | "change"> & { group: WalletGroup; back: () => void }) {
   const initial = group.accounts.includes(book.active) ? book.active : group.accounts[0]
   const [algo, setAlgo] = useState<Algorithm>(initial.algo)
-  const [coin, setCoin] = useState<CoinType>(initial.path?.includes("/118'") ? 118 : 330)
+  const [addressPath, setAddressPath] = useState<AddressPath>(
+    initial.hub ? "hub" : initial.path?.includes("/118'") ? 118 : 330,
+  )
+  const coin = coinFor(addressPath)
+  const hub = addressPath === "hub"
+  function selectPath(path: AddressPath) {
+    setAddressPath(path)
+    if (path === "hub") setAlgo("secp256k1")
+  }
   const [index, setIndex] = useState(String(Number(initial.path?.split("/").pop()) + 1))
   const [error, setError] = useState("")
   const valid = /^(0|[1-9][0-9]{0,6})$/.test(index) && Number(index) <= 1000000
   const path = valid ? derivationPath(coin, Number(index)) : ""
-  const existing = group.accounts.find((a) => a.path === path && a.algo === algo)
+  const existing = group.accounts.find(
+    (a) => a.path === path && a.algo === algo && a.hub === hub,
+  )
   const [preview, setPreview] = useState<Account>()
   useEffect(() => {
     if (!valid || existing) {
@@ -59,7 +75,7 @@ function AddAccount({
       return
     }
     try {
-      const next = group.root!.derive(Number(index), { coin, algo })
+      const next = group.root!.derive(Number(index), { coin, algo, hub })
       setPreview(next)
       setError("")
       return () => next.lock()
@@ -67,9 +83,12 @@ function AddAccount({
       setPreview(undefined)
       setError((e as Error).message)
     }
-  }, [group, index, algo, coin, existing, valid])
+  }, [group, index, algo, coin, hub, existing, valid])
   const candidate =
-    existing ?? (preview?.path === path && preview.algo === algo ? preview : undefined)
+    existing ??
+    (preview?.path === path && preview.algo === algo && preview.hub === hub
+      ? preview
+      : undefined)
   return (
     <>
       <h2>Add account</h2>
@@ -77,24 +96,9 @@ function AddAccount({
         Use the same seed as <strong>{group.name}</strong>. Changing the key type, path or
         index gives a different address.
       </p>
-      <label>
-        Key type
-        <select value={algo} onChange={(e) => setAlgo(e.target.value as Algorithm)}>
-          <option value="ml_dsa_65">ML-DSA-65</option>
-          <option value="secp256k1">secp256k1 · Legacy</option>
-        </select>
-      </label>
+      <KeyTypePicker algo={algo} change={setAlgo} legacyOnly={hub} />
       <div className="pathInputs">
-        <label>
-          Address path
-          <select
-            value={coin}
-            onChange={(e) => setCoin(Number(e.target.value) as CoinType)}
-          >
-            <option value={330}>Terra · 330</option>
-            <option value={118}>Legacy · 118</option>
-          </select>
-        </label>
+        <AddressPathPicker value={addressPath} change={selectPath} />
         <label>
           Wallet index
           <input
@@ -112,6 +116,12 @@ function AddAccount({
           <code>{candidate?.address}</code>
         </div>
       )}
+      {hub && (
+        <small>
+          Cosmos Hub uses the same key as legacy Terra at this index. Hub signing is
+          unavailable.
+        </small>
+      )}
       {existing && <small>This account is already in {group.name}.</small>}
       {error && <p role="alert">{error}</p>}
       <button
@@ -123,7 +133,7 @@ function AddAccount({
               change(
                 addAccount(
                   book,
-                  group.root!.derive(Number(index), { coin, algo }),
+                  group.root!.derive(Number(index), { coin, algo, hub }),
                   group.root,
                 ),
               )
@@ -256,10 +266,7 @@ export function Wallets({ book, change, setup, close, download }: Props) {
                   <span>
                     <strong>{a.label}</strong>
                     {a.path
-                      ? " · Index " +
-                        a.path.split("/").pop() +
-                        " · " +
-                        (a.path.includes("/330'") ? "Terra 330" : "Cosmos 118")
+                      ? " · Index " + a.path.split("/").pop() + " · " + a.pathLabel
                       : " · File"}
                   </span>
                   <code>{a.address}</code>

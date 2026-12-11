@@ -580,6 +580,7 @@ function Wallet() {
   const [setup, setSetup] = useState<SetupMode>()
   const [session, setSession] = useState(0)
   const { prompt, sites, disconnect } = useConnections(account)
+  const hub = account?.hub && !prompt && !setup && !manage
   const terraRequest = prompt?.chainId === terraChain
   const [compose, setCompose] = useState(false)
   function change(next?: Collection) {
@@ -628,12 +629,13 @@ function Wallet() {
       </header>
       <main>
         <div className="network">
-          <b>{terraRequest ? "Terra mainnet" : "Pledge-3"}</b>
-          <code>{prompt?.chainId ?? chainId}</code>
+          <b>{hub ? "Cosmos Hub" : terraRequest ? "Terra mainnet" : "Pledge-3"}</b>
+          <code>{hub ? "cosmoshub-4" : (prompt?.chainId ?? chainId)}</code>
         </div>
         {setup && (
           <PhraseSetup
             terra={terraRequest}
+            connecting={!!prompt}
             mode={setup}
             cancel={() => setSetup(undefined)}
             open={(a, root, name) => change(addAccount(book, a, root, name))}
@@ -658,7 +660,11 @@ function Wallet() {
             )}
           </>
         )}
-        <div className="layout" key={session} hidden={!!setup || manage}>
+        <div
+          className={hub ? "layout hubLayout" : "layout"}
+          key={session}
+          hidden={!!setup || manage}
+        >
           <div hidden={(!!prompt && !!account) || compose}>
             <AccountPanel
               manage={showWallets}
@@ -667,7 +673,7 @@ function Wallet() {
               account={account}
               onChange={change}
             />
-            {inExtension && account && (
+            {inExtension && account && !account.hub && (
               <>
                 <button className="wide" onClick={() => setCompose(true)}>
                   New transaction <ArrowRight />
@@ -686,14 +692,27 @@ function Wallet() {
               </>
             )}
           </div>
-          <div hidden={!!prompt || (inExtension && !compose)}>
+          {hub && (
+            <section className="tx hubNote">
+              <h3>Cosmos Hub address</h3>
+              <p>
+                Use Copy address or Receive for your <code>cosmos1…</code> address.
+                Signing is available on Pledge-3 and Terra only.
+              </p>
+              <p>
+                For the same key on Pledge-3 or Terra, choose Terra legacy · 118 with
+                secp256k1 and the same index.
+              </p>
+            </section>
+          )}
+          <div hidden={!!hub || !!prompt || (inExtension && !compose)}>
             {inExtension && (
               <button className="sub" onClick={() => setCompose(false)}>
                 <ChevronLeft />
                 Wallet
               </button>
             )}
-            <Transaction account={account} />
+            {!account?.hub && <Transaction account={account} />}
           </div>
         </div>
         <footer>Built from Station · Cosmos direct signing</footer>
