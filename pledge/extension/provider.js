@@ -191,7 +191,7 @@
   // Pledge always retains the supplied fee and memo and never skips user approval.
   let defaultOptions = { sign: {} }
   const provider = Object.freeze({
-    version: "0.5.3",
+    version: "0.5.4",
     get defaultOptions() {
       return defaultOptions
     },

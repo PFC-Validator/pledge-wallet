@@ -350,7 +350,11 @@ footer {
   text-align: center;
   color: var(--muted);
   font-size: 12px;
-  padding: 26px;
+  padding: 26px 8px;
+}
+footer span {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 @media (max-width: 820px) {
   .layout {

@@ -1,5 +1,6 @@
 import { testCollection } from "./collection.mjs"
 import { createTestWallet, recoverTestWallet } from "./setup.mjs"
+import metadata from "../package.json" with { type: "json" }
 import expected from "./recovery/addresses.json" with { type: "json" }
 import { chromium } from "playwright"
 import { strict as assert } from "node:assert"
@@ -43,6 +44,10 @@ try {
   } else {
     await page.goto(new URL("../dist/pledge-wallet.html", import.meta.url).href)
   }
+  const version = extension
+    ? await page.evaluate(() => chrome.runtime.getManifest().version)
+    : metadata.version
+  assert.equal(await page.locator("footer span").innerText(), "v" + version)
   const click = (name) => page.getByRole("button", { name, exact: true }).click()
   const fill = (name, value) => page.locator('input[name="' + name + '"]').fill(value)
   const save = async (name) => {

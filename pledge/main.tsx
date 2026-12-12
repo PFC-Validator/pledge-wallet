@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, type FormEvent, type ReactNode } from "react"
+import { version } from "./package.json"
 import { createRoot } from "react-dom/client"
 import { QRCodeSVG } from "qrcode.react"
 import {
@@ -715,7 +716,9 @@ function Wallet() {
             {!account?.hub && <Transaction account={account} />}
           </div>
         </div>
-        <footer>Built from Station · Cosmos direct signing</footer>
+        <footer>
+          Built from Station · Cosmos direct signing · <span>v{version}</span>
+        </footer>
       </main>
     </>
   )
