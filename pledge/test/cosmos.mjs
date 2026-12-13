@@ -68,7 +68,7 @@ try {
     account_number: "1",
     chain_id: id,
     fee: { amount: [{ amount: "20", denom: "usample" }], gas: "200000" },
-    memo: "Sample vote",
+    memo: "  Sample  vote ",
     msgs: [
       {
         type: "cosmos-sdk/MsgVote",
@@ -84,6 +84,13 @@ try {
   )
   await wallet.locator(".approval").getByText("Amino", { exact: true }).waitFor()
   await wallet.getByText("20 usample", { exact: true }).waitFor()
+  assert.equal(await wallet.locator(".approval .memo bdi").textContent(), doc.memo)
+  assert.equal(await wallet.locator(".network b").innerText(), "Site-suggested chain")
+  await wallet
+    .locator(".approval")
+    .getByText("m/44'/118'/0'/0/0", { exact: true })
+    .waitFor()
+  await wallet.locator(".approval").getByText(address, { exact: true }).waitFor()
   await click("Approve & sign")
   const { signed, signature } = await request
   assert.deepEqual(signed, doc)
@@ -113,6 +120,23 @@ try {
     ),
     /^cosmos1/,
   )
+  // Revoke one grant while retaining a different chain and another site.
+  const hub = page.evaluate(() => window.keplr.enable("cosmoshub-4"))
+  await click("Connect")
+  await hub
+  await click("Disconnect https://example.invalid on cosmoshub-4")
+  await assert.rejects(
+    page.evaluate(() => window.keplr.getKey("cosmoshub-4")),
+    /enable/,
+  )
+  assert.equal(
+    await page.evaluate(
+      async (id) => (await window.keplr.getKey(id)).bech32Address,
+      id,
+    ),
+    address,
+  )
+  await second.evaluate(() => window.keplr.getKey("cosmoshub-4"))
   await second.evaluate(() => {
     window.addEventListener("pageshow", (e) => {
       window.restoredFromCache = e.persisted

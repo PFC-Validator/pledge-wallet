@@ -1,3 +1,5 @@
+import { senderOrigin } from "../sender.ts"
+
 // Keep the signer alive in a small independent window when focus moves back to a dApp.
 let opening
 function openWallet() {
@@ -46,13 +48,7 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") return openWallet()
 })
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (
-    message !== "open-pledge" ||
-    sender.id !== chrome.runtime.id ||
-    !sender.tab ||
-    sender.frameId !== 0
-  )
-    return
+  if (message !== "open-pledge" || !senderOrigin(sender, chrome.runtime.id)) return
   openWallet().then(
     (tabId) => reply({ tabId }),
     () => reply({ error: "Could not open Pledge Wallet." }),

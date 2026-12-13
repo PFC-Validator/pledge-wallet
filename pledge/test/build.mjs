@@ -12,6 +12,12 @@ for (const [name, id] of [
     outfile: "dist/test/" + name + ".js",
   })
 }
+await build({
+  entryPoints: ["extension/bridge.js"],
+  bundle: true,
+  define: { __PLEDGE_ID__: JSON.stringify("pledgeway-rehearsal-1") },
+  outfile: "dist/test/bridge.js",
+})
 // Resolve the shared Station helpers using only the isolated wallet dependencies.
 await build({
   entryPoints: [
@@ -19,6 +25,7 @@ await build({
     "test/coin.test.mjs",
     "test/amino.test.mjs",
     "test/networks.test.mjs",
+    "test/sender.test.mjs",
   ],
   define: { __PLEDGE_ID__: JSON.stringify("pledgeway-rehearsal-1") },
   alias: { bech32: resolve("node_modules/bech32") },

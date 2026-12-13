@@ -1,4 +1,10 @@
-import { builtins, terraChain as terra, rehearsalId, suggestion } from "../networks.ts"
+import {
+  builtins,
+  terraChain as terra,
+  rehearsalId,
+  suggestion,
+  suggestionInfo,
+} from "../networks.ts"
 // Main world. No account material or extension privileges live here.
 ;(() => {
   const networks = new Map(builtins)
@@ -282,20 +288,7 @@ import { builtins, terraChain as terra, rehearsalId, suggestion } from "../netwo
         JSON.stringify(networks.get(id)) !== JSON.stringify(network)
       )
         throw Error("Conflicting metadata for this chain.")
-      // Forward only the fields the offline wallet can review.
-      await rpc("suggest", id, {
-        info: {
-          chainId: id,
-          chainName: network.name,
-          bip44: { coinType: network.coin },
-          bech32Config: {
-            bech32PrefixAccAddr: network.prefix,
-            bech32PrefixValAddr: network.validatorPrefix,
-          },
-          stakeCurrency: network.stakeCurrency,
-          feeCurrencies: network.feeCurrencies,
-        },
-      })
+      await rpc("suggest", id, { info: suggestionInfo(network) })
       networks.set(id, network)
       unavailable.delete(id)
     },

@@ -1,9 +1,17 @@
+import { SignerRows, MemoRow } from "./ReviewRows.tsx"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { bech32 } from "bech32"
 import { base64, type Account } from "./account.ts"
 import { reviewDirect, type DirectRequest } from "./direct.ts"
 import { validatorRows } from "./validatorEdit"
-import { postToPort, revokeAll } from "./revocation.ts"
+import { senderOrigin } from "./sender.ts"
+import {
+  listGrants,
+  postToPort,
+  revokeAll,
+  revokeSite,
+  type SiteGrant,
+} from "./revocation.ts"
 import type { DirectDraft } from "./transaction.ts"
 import { reviewAmino } from "./amino.ts"
 import { chainAccount } from "./chainAccount.ts"
@@ -52,15 +60,13 @@ export function useConnections(account?: Account) {
   const pending = useRef<Prompt | undefined>(undefined)
   const grants = useRef(new Map<Port, Set<string>>())
   const [prompt, setPrompt] = useState<Prompt>()
-  const [sites, setSites] = useState<string[]>([])
+  const [sites, setSites] = useState<SiteGrant[]>([])
   function refresh() {
-    setSites([
-      ...new Set(
-        [...grants.current].flatMap(([port, ids]) =>
-          [...ids].map((id) => port.sender!.origin! + " · " + id),
-        ),
-      ),
-    ])
+    setSites(listGrants(grants.current))
+  }
+  function disconnectSite(site: SiteGrant) {
+    revokeSite(grants.current, site, pending.current)
+    refresh()
   }
   function revoke(port: Port, id?: string) {
     const request = pending.current
@@ -86,17 +92,8 @@ export function useConnections(account?: Account) {
     let tabId: number | undefined
     function attach(port: Port) {
       const sender = port.sender
-      const origin = sender?.origin
-      if (
-        port.name !== "pledge:" + tabId ||
-        sender?.id !== chrome.runtime.id ||
-        !sender.tab ||
-        sender.frameId !== 0 ||
-        !origin ||
-        !sender.url ||
-        new URL(sender.url).origin !== origin
-      )
-        return
+      const origin = senderOrigin(sender, chrome.runtime.id)
+      if (!origin || !sender?.tab || port.name !== "pledge:" + tabId) return
       const suggested = new Map<string, Network>()
       let closed = false
       function close() {
@@ -218,7 +215,7 @@ export function useConnections(account?: Account) {
       chrome.runtime.onConnect.removeListener(attach)
     }
   }, [])
-  return { prompt, sites, disconnect }
+  return { prompt, sites, disconnect, disconnectSite }
 }
 
 function describe(c: Network["stakeCurrency"]) {
@@ -231,6 +228,7 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
   const { network } = prompt
   const adding = prompt.method === "suggest"
   const signer = chainAccount(account, network)
+  if (d && !signer) return null
   const incompatible = account && !signer
   const target =
     d?.action === "Send"
@@ -267,15 +265,14 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
       </div>
       {network.custom && (
         <p className="warning">
-          This site supplied the network details. Verify the chain ID, prefixes and
-          currencies independently.
+          The site calls this network <bdi>{JSON.stringify(network.name)}</bdi>. Verify
+          the chain ID, prefixes and currencies independently.
         </p>
       )}
       {adding ? (
         <dl>
           {[
             ["Chain ID", network.id],
-            ["Name", network.name],
             ["Address prefix", network.prefix],
             ["Validator prefix", network.validatorPrefix],
             ["Coin type", String(network.coin)],
@@ -288,7 +285,7 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
             </div>
           ))}
         </dl>
-      ) : d ? (
+      ) : d && signer ? (
         <>
           {d.action === "Edit validator" && (
             <p className="warning">
@@ -299,10 +296,15 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
             </p>
           )}
           <dl>
+            <div>
+              <dt>Chain ID</dt>
+              <dd>
+                <code>{prompt.chainId}</code>
+              </dd>
+            </div>
+            <SignerRows signer={signer} />
             {[
-              ["Network", prompt.chainId],
               ["Action", d.action],
-              ["Signer", signer!.address],
               ["Format", prompt.method === "amino" ? "Amino" : "Direct"],
               [target, d.target],
               ...details(d),
@@ -310,13 +312,13 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
               ["Gas limit", d.gas],
               ["Account number", d.accountNumber],
               ["Sequence", d.sequence],
-              ["Memo", d.memo || "—"],
             ].map(([label, value]) => (
               <div key={label}>
                 <dt>{label}</dt>
                 <dd dir="auto">{value}</dd>
               </div>
             ))}
+            <MemoRow memo={d.memo} />
           </dl>
           <p className="warning">
             {network.id !== rehearsalId
@@ -343,7 +345,15 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
             separate approval.
           </p>
           {signer ? (
-            <code className="address">{signer.address}</code>
+            <dl>
+              <div>
+                <dt>Network</dt>
+                <dd>
+                  {network.custom ? "Site suggestion" : network.name} · {network.id}
+                </dd>
+              </div>
+              <SignerRows signer={signer} />
+            </dl>
           ) : account ? null : (
             <p>Create or restore an account below to continue.</p>
           )}

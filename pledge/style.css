@@ -426,6 +426,19 @@ footer span {
   border-radius: 15px;
   border: 1px solid var(--line);
 }
+.siteGrant {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.siteGrant button {
+  padding: 6px 10px;
+}
 .connections code,
 .origin {
   display: block;
@@ -453,6 +466,17 @@ footer span {
 }
 .approval dl > div {
   padding: 6px 0;
+}
+.tx dd code {
+  font-size: 13px;
+  user-select: all;
+}
+.tx .memo {
+  white-space: break-spaces;
+  user-select: text;
+}
+.approval .warning bdi {
+  overflow-wrap: anywhere;
 }
 .approval .row button {
   flex: 1;

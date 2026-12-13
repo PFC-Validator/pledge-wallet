@@ -1,3 +1,4 @@
+import { SignerRows, MemoRow } from "./ReviewRows.tsx"
 import { builtins, rehearsalId } from "./networks.ts"
 import { useState, useEffect, useRef, type FormEvent, type ReactNode } from "react"
 import { version } from "./package.json"
@@ -411,15 +412,12 @@ function Transaction({ account }: { account?: Account }) {
   if (pending && account) {
     const d = pending.draft
     const rows = [
-      ["Chain ID", chainId],
-      ["Signer", account.address],
       [destination, d.target],
       isVote ? ["Vote", d.vote] : ["Amount", d.amount + " uluna"],
       ["Fee", d.fee + " uluna"],
       ["Gas limit", d.gas],
       ["Account number", d.accountNumber],
       ["Sequence", d.sequence],
-      ["Memo", d.memo || "—"],
     ]
     return (
       <section className="tx">
@@ -473,12 +471,18 @@ function Transaction({ account }: { account?: Account }) {
         ) : (
           <>
             <dl>
+              <div>
+                <dt>Chain ID</dt>
+                <dd>{chainId}</dd>
+              </div>
+              <SignerRows signer={account} />
               {[["Action", d.action], ...rows].map(([label, text]) => (
                 <div key={label}>
                   <dt>{label}</dt>
                   <dd>{text}</dd>
                 </div>
               ))}
+              <MemoRow memo={d.memo} />
             </dl>
             <p className="warning">
               {chainId === rehearsalId
@@ -589,7 +593,7 @@ function Wallet() {
   const group = book?.groups.find((g) => g.accounts.includes(book.active))
   const [setup, setSetup] = useState<SetupMode>()
   const [session, setSession] = useState(0)
-  const { prompt, sites, disconnect } = useConnections(account)
+  const { prompt, sites, disconnect, disconnectSite } = useConnections(account)
   const hub = (account?.hub || account?.custom) && !prompt && !setup && !manage
   const manual = !!chainId && !account?.hub && !account?.custom
   const cosmosCoin =
@@ -651,9 +655,11 @@ function Wallet() {
                 : "Cosmos Hub"
               : terraRequest
                 ? "Terra mainnet"
-                : (prompt?.network.name ??
-                  builtins.get(chainId)?.name ??
-                  "Cosmos wallet")}
+                : prompt?.network.custom
+                  ? "Site-suggested chain"
+                  : (prompt?.network.name ??
+                    builtins.get(chainId)?.name ??
+                    "Cosmos wallet")}
           </b>
           <code>
             {hub
@@ -717,7 +723,24 @@ function Wallet() {
                   <section className="connections">
                     <strong>Connected sites</strong>
                     {sites.map((site) => (
-                      <code key={site}>{site}</code>
+                      <div className="siteGrant" key={site.origin + " " + site.chainId}>
+                        <div>
+                          <code>{site.origin}</code>
+                          <small>
+                            {site.chainId}
+                            {site.pages > 1 ? " · " + site.pages + " pages" : ""}
+                          </small>
+                        </div>
+                        <button
+                          className="sub"
+                          aria-label={
+                            "Disconnect " + site.origin + " on " + site.chainId
+                          }
+                          onClick={() => disconnectSite(site)}
+                        >
+                          Disconnect
+                        </button>
+                      </div>
                     ))}
                     <button className="sub" onClick={disconnect}>
                       Disconnect all

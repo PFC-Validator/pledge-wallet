@@ -108,9 +108,11 @@ export function suggestion(id: string, raw: unknown): Network {
     info.evmChainId ||
     (info.features !== undefined &&
       (!Array.isArray(info.features) ||
+        info.features.length > 64 ||
         info.features.some(
           (f) =>
             typeof f !== "string" ||
+            f.length > 128 ||
             /evm|ethaddress|eth-key|eth-key-sign|eth-address|ethermint/i.test(f),
         )))
   )
@@ -127,7 +129,7 @@ export function suggestion(id: string, raw: unknown): Network {
     info.feeCurrencies.length > 16
   )
     throw Error("Expected fee currencies.")
-  const feeCurrencies = info.feeCurrencies.map(currency)
+  const feeCurrencies = Array.from(info.feeCurrencies, currency)
   const fees = feeCurrencies.map((c) => c.coinMinimalDenom)
   if (
     new Set(fees).size !== fees.length ||
@@ -150,5 +152,20 @@ export function suggestion(id: string, raw: unknown): Network {
     stakeCurrency,
     feeCurrencies,
     custom: true,
+  }
+}
+
+// Only these reviewed fields are sent to the next extension context.
+export function suggestionInfo(network: Network) {
+  return {
+    chainId: network.id,
+    chainName: network.name,
+    bip44: { coinType: network.coin },
+    bech32Config: {
+      bech32PrefixAccAddr: network.prefix,
+      bech32PrefixValAddr: network.validatorPrefix,
+    },
+    stakeCurrency: network.stakeCurrency,
+    feeCurrencies: network.feeCurrencies,
   }
 }

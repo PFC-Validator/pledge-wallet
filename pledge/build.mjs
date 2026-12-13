@@ -78,11 +78,20 @@ else for (const script of manifest.content_scripts) script.matches = ["https://*
 await Promise.all([
   writeFile(out + "/extension/manifest.json", JSON.stringify(manifest, null, 2)),
   build({
-    entryPoints: ["extension/provider.js"],
+    // Retain the classic service worker's top-level toolbar listener.
+    entryPoints: ["extension/launcher.js"],
+    format: "esm",
     bundle: true,
     define,
     target: "es2022",
-    outfile: out + "/extension/provider.js",
+    outdir: out + "/extension",
+  }),
+  build({
+    entryPoints: ["extension/provider.js", "extension/bridge.js"],
+    bundle: true,
+    define,
+    target: "es2022",
+    outdir: out + "/extension",
   }),
   writeFile(out + "/extension/wallet.js", result.outputFiles[0].contents),
   writeFile(out + "/extension/wallet.css", css),

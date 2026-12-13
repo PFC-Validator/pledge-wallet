@@ -1,12 +1,48 @@
+import { suggestion, suggestionInfo } from "../networks.ts"
 // Isolated world. One port per top-level document, addressed to the wallet window.
 ;(() => {
   const origin = location.origin
   // A restored document starts a new session. Async work keeps its original
   // session so that it cannot install a port or send requests after navigation.
-  let active = {}
+  const newSession = () => ({ pending: new Set() })
+  let active = newSession()
   const send = (data) =>
     window.postMessage({ ...data, channel: "pledge-response" }, origin)
-  const pending = new Set()
+  // Bound the page-facing transport before opening the popup. The wallet
+  // independently validates chain policy and reviews the signed document.
+  function text(value, max) {
+    if (typeof value !== "string" || !value || value.length > max)
+      throw Error("Invalid wallet request field.")
+    return value
+  }
+  function project(data) {
+    const { id, method, chainId } = data
+    const request = { id, method, chainId }
+    if (method === "suggest")
+      request.info = suggestionInfo(suggestion(chainId, data.info))
+    if (method === "sign" || method === "amino") request.signer = text(data.signer, 90)
+    if (method === "sign") {
+      request.accountNumber = text(data.accountNumber, 20)
+      if (
+        !/^(0|[1-9][0-9]*)$/.test(request.accountNumber) ||
+        BigInt(request.accountNumber) > 18446744073709551615n
+      )
+        throw Error("Invalid account number.")
+      request.bodyBytes = text(data.bodyBytes, 16384)
+      request.authInfoBytes = text(data.authInfoBytes, 16384)
+    }
+    if (method === "amino") request.amino = text(data.amino, 16384)
+    if (JSON.stringify(request).length > 35000) throw Error("Request too large.")
+    return request
+  }
+  function disconnected(session, port) {
+    if (session !== active || session.port !== port) return
+    session.port = undefined
+    for (const id of session.pending)
+      send({ id, error: "Wallet closed. Request rejected." })
+    session.pending.clear()
+    send({ changed: true, disconnected: true })
+  }
   async function connect(session) {
     const { tabId, error } = await chrome.runtime.sendMessage("open-pledge")
     if (error) throw Error(error)
@@ -32,7 +68,7 @@
             resolve(true)
           } else if (
             session.port === candidate &&
-            (msg.changed || pending.delete(msg.id))
+            (msg.changed || session.pending.delete(msg.id))
           )
             send(msg)
         })
@@ -41,14 +77,7 @@
       session.cancel = undefined
       if (ready) {
         session.port = candidate
-        candidate.onDisconnect.addListener(() => {
-          if (session !== active || session.port !== candidate) return
-          session.port = undefined
-          for (const id of pending)
-            send({ id, error: "Wallet closed. Request rejected." })
-          pending.clear()
-          send({ changed: true, disconnected: true })
-        })
+        candidate.onDisconnect.addListener(() => disconnected(session, candidate))
         return
       }
       await new Promise((resolve) => {
@@ -70,22 +99,13 @@
       event.data?.channel !== "pledge-request"
     )
       return
-    const {
-      id,
-      method,
-      chainId,
-      bodyBytes,
-      authInfoBytes,
-      signer,
-      accountNumber,
-      amino,
-      info,
-    } = event.data
-    if (typeof id !== "string" || id.length > 64 || pending.has(id)) return
+    const { id, method, chainId } = event.data
+    const { pending } = session
+    if (typeof id !== "string" || !id || id.length > 64 || pending.has(id)) return
     try {
       if (
         typeof chainId !== "string" ||
-        !/^[a-zA-Z0-9._-]{1,64}$/.test(chainId) ||
+        !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(chainId) ||
         !["enable", "key", "sign", "disable", "ping", "suggest", "amino"].includes(
           method,
         )
@@ -96,30 +116,30 @@
           throw Error("Reload the page to reconnect Pledge Wallet.")
         return send({ id })
       }
+      if (pending.size >= 32) throw Error("Too many pending wallet requests.")
+      const request = project(event.data)
+      // Reserve the id before waiting for a shared popup startup.
+      pending.add(id)
       if (!session.port) {
-        if (method === "disable") return send({ id })
+        if (method === "disable") {
+          pending.delete(id)
+          return send({ id })
+        }
         if (method !== "enable" && method !== "suggest")
           throw Error("Connect with enable() first.")
         session.opening ??= connect(session).finally(() => {
           session.opening = undefined
         })
         await session.opening
-        if (session !== active) return
+        if (session !== active || !pending.has(id)) return
       }
-      const request = {
-        id,
-        method,
-        chainId,
-        bodyBytes,
-        authInfoBytes,
-        signer,
-        accountNumber,
-        amino,
-        info,
+      const port = session.port
+      try {
+        port.postMessage(request)
+      } catch {
+        disconnected(session, port)
+        port.disconnect()
       }
-      if (JSON.stringify(request).length > 35000) throw Error("Request too large.")
-      pending.add(id)
-      session.port.postMessage(request)
     } catch (e) {
       if (session !== active) return
       pending.delete(id)
@@ -129,11 +149,11 @@
   window.addEventListener("pagehide", () => {
     const session = active
     active = undefined
-    pending.clear()
+    session?.pending.clear()
     session?.cancel?.()
     session?.port?.disconnect()
   })
   window.addEventListener("pageshow", () => {
-    active ??= {}
+    active ??= newSession()
   })
 })()
