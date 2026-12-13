@@ -1,0 +1,106 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { bech32 } from "bech32"
+import { reviewAmino } from "../amino.ts"
+import { networkFor } from "../networks.ts"
+
+const network = networkFor("cosmoshub-4")
+const signer = bech32.encode("cosmos", bech32.toWords(new Uint8Array(20).fill(1)))
+const target = bech32.encode("cosmos", bech32.toWords(new Uint8Array(20).fill(2)))
+const amount = { denom: "uatom", amount: "9007199254740993" }
+const account = {
+  address: signer,
+  hub: true,
+  path: "m/44'/118'/0'/0/0",
+  publicKey: new Uint8Array(33),
+  algo: "secp256k1",
+}
+
+function payment() {
+  return {
+    chain_id: network.id,
+    sequence: "1",
+    fee: { gas: "200000", amount: [{ denom: "uatom", amount: "20" }] },
+    msgs: [
+      {
+        type: "cosmos-sdk/MsgSend",
+        value: { from_address: signer, to_address: target, amount: [{ ...amount }] },
+      },
+    ],
+    account_number: "22",
+    memo: "A&B",
+  }
+}
+
+function review(doc, sign) {
+  return reviewAmino(
+    { ...account, sign },
+    { chainId: network.id, signer, amino: JSON.stringify(doc) },
+    network,
+  )
+}
+
+test("Amino signs the reviewed canonical JSON only on approval", () => {
+  const doc = payment()
+  const signed = []
+  const request = review(doc, (bytes) => {
+    signed.push(new TextDecoder().decode(bytes))
+    return Uint8Array.of(1)
+  })
+  assert.equal(request.draft.target, target)
+  assert.equal(request.draft.amount, amount.amount)
+  assert.equal(request.draft.denom, "uatom")
+  assert.equal(request.draft.feeDenom, "uatom")
+  doc.memo = "later change"
+  assert.equal(signed.length, 0)
+  assert.equal(request.approve().signature, "AQ==")
+  assert.deepEqual(signed, [
+    '{"account_number":"22","chain_id":"cosmoshub-4","fee":{"amount":[{"amount":"20","denom":"uatom"}],"gas":"200000"},' +
+      '"memo":"A\\u0026B","msgs":[{"type":"cosmos-sdk/MsgSend","value":{"amount":[{"amount":"9007199254740993","denom":"uatom"}],' +
+      '"from_address":"' +
+      signer +
+      '","to_address":"' +
+      target +
+      '"}}],"sequence":"1"}',
+  ])
+})
+
+test("Amino delegation and governance expose reviewable details", () => {
+  const doc = payment()
+  const validator = bech32.encode("cosmosvaloper", bech32.decode(target).words)
+  doc.msgs[0] = {
+    type: "cosmos-sdk/MsgDelegate",
+    value: { delegator_address: signer, validator_address: validator, amount },
+  }
+  const delegation = review(doc).draft
+  assert.equal(delegation.action, "Delegate")
+  assert.equal(delegation.target, validator)
+  doc.msgs[0] = {
+    type: "cosmos-sdk/MsgVote",
+    value: { voter: signer, proposal_id: "12", option: 4 },
+  }
+  const vote = review(doc).draft
+  assert.equal(vote.action, "Vote")
+  assert.equal(vote.vote, "No with veto")
+  assert.equal(vote.target, "12")
+})
+
+test("Amino requires one fully supported message and exact account and fee fields", () => {
+  for (const change of [
+    (doc) => (doc.chain_id = "phoenix-1"),
+    (doc) => (doc.msgs[0].value.from_address = target),
+    (doc) => (doc.msgs[0].value.extra = ""),
+    (doc) => (doc.msgs[0].value.amount[0].amount = 1),
+    (doc) => (doc.msgs[0].type = "unknown"),
+    (doc) => doc.msgs.push(doc.msgs[0]),
+    (doc) => (doc.fee.amount[0].denom = "uluna"),
+    (doc) => (doc.fee.payer = target),
+    (doc) => (doc.sequence = "18446744073709551616"),
+    (doc) => (doc.account_number = 22),
+    (doc) => (doc.timeout_height = "1"),
+  ]) {
+    const doc = payment()
+    change(doc)
+    assert.throws(() => review(doc), String(change))
+  }
+})

@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url"
 export async function serveDemo(port = 0) {
   const files = new Map([
     ["/", ["text/html", await readFile("demo.html")]],
-    ["/demo.js", ["text/javascript", await readFile("dist/demo.js")]],
+    ["/demo.js", ["text/javascript", await readFile("dist/rehearsal/demo.js")]],
     ["/wallet.css", ["text/css", await readFile("style.css")]],
   ])
   const server = createServer((req, res) => {

@@ -1,7 +1,10 @@
+import { chainId } from "./networks.ts"
 import {
   AddressPathPicker,
+  CustomCoin,
   KeyTypePicker,
   coinFor,
+  cosmosPath,
   type AddressPath,
 } from "./AddressPath"
 import { useEffect, useRef, useState, type FormEvent } from "react"
@@ -23,6 +26,7 @@ export type SetupMode = "create" | "recover"
 interface Props {
   terra: boolean
   connecting: boolean
+  cosmosCoin?: number
   mode: SetupMode
   open: (account: Account, root: WalletRoot, name: string) => void
   cancel: () => void
@@ -81,7 +85,8 @@ function WordCheck({
       <button
         disabled={busy || answers.some((a) => !a)}
         onClick={() => {
-          if (questions.every((position, i) => words[position] === answers[i])) confirm()
+          if (questions.every((position, i) => words[position] === answers[i]))
+            confirm()
           else setIncorrect(true)
         }}
       >
@@ -94,16 +99,29 @@ function WordCheck({
   )
 }
 
-export function PhraseSetup({ terra, connecting, mode, open, cancel }: Props) {
+export function PhraseSetup({
+  terra,
+  connecting,
+  cosmosCoin,
+  mode,
+  open,
+  cancel,
+}: Props) {
   const [stage, setStage] = useState<SetupMode | "words" | "quiz" | "select">(mode)
   const [length, setLength] = useState<12 | 24>(24)
-  const [algo, setAlgo] = useState<Algorithm>(terra ? "secp256k1" : "ml_dsa_65")
-  const [addressPath, setAddressPath] = useState<AddressPath>(330)
+  const cosmos = cosmosCoin !== undefined
+  const [algo, setAlgo] = useState<Algorithm>(
+    terra || cosmos || !chainId ? "secp256k1" : "ml_dsa_65",
+  )
+  const [addressPath, setAddressPath] = useState<AddressPath>(
+    cosmos ? cosmosPath(cosmosCoin) : 330,
+  )
   const coin = coinFor(addressPath)
   const hub = addressPath === "hub"
+  const custom = typeof addressPath === "object"
   function selectPath(path: AddressPath) {
     setAddressPath(path)
-    if (path === "hub") setAlgo("secp256k1")
+    if (typeof path !== "number") setAlgo("secp256k1")
   }
   const [index, setIndex] = useState("0")
   const [show, setShow] = useState(false)
@@ -117,9 +135,11 @@ export function PhraseSetup({ terra, connecting, mode, open, cancel }: Props) {
   const input = useRef<HTMLInputElement>(null)
   const passphrase = useRef<HTMLInputElement>(null)
   const validIndex = /^(0|[1-9][0-9]{0,6})$/.test(index) && Number(index) <= 1000000
-  const path = validIndex
-    ? derivationPath(coin, Number(index))
-    : "Use a wallet index from 0 to 1000000."
+  const path = !Number.isFinite(coin)
+    ? ""
+    : validIndex
+      ? derivationPath(coin, Number(index))
+      : "Use a wallet index from 0 to 1000000."
   const nameField = (
     <label>
       Wallet name (optional)
@@ -198,7 +218,7 @@ export function PhraseSetup({ terra, connecting, mode, open, cancel }: Props) {
       clear()
       source.current = root
       candidates.current = accounts
-      if (selection) choose(accounts[0])
+      if (mode === "create") choose(accounts[0])
       else setStage("select")
     } catch (e) {
       setError((e as Error).message)
@@ -209,7 +229,10 @@ export function PhraseSetup({ terra, connecting, mode, open, cancel }: Props) {
   function submit(e: FormEvent) {
     e.preventDefault()
     setShow(false)
-    void derive(input.current?.value ?? "")
+    void derive(
+      input.current?.value ?? "",
+      cosmos || custom ? { algo: "secp256k1", coin, hub } : undefined,
+    )
   }
   return (
     <section className="tx setup">
@@ -217,17 +240,24 @@ export function PhraseSetup({ terra, connecting, mode, open, cancel }: Props) {
         <>
           <h2>Create a test wallet</h2>
           {nameField}
-          <AddressPathPicker
-            value={addressPath}
-            change={selectPath}
-            disabledHub={connecting}
+          {!cosmos && (
+            <AddressPathPicker
+              value={addressPath}
+              change={selectPath}
+              disabledHub={connecting}
+            />
+          )}
+          <KeyTypePicker
+            algo={algo}
+            change={setAlgo}
+            legacyOnly={terra || cosmos || hub || custom}
           />
-          <KeyTypePicker algo={algo} change={setAlgo} legacyOnly={terra || hub} />
           <small>{path}</small>
-          {hub && (
+          {hub && <small>Cosmos Hub addresses use secp256k1 and coin type 118.</small>}
+          {(custom || cosmos) && (
             <small>
-              Cosmos Hub addresses use secp256k1. You can copy and receive with this
-              address. Hub signing is unavailable.
+              Check the coin type against the chain’s records before creating your
+              account.
             </small>
           )}
           <label>
@@ -247,10 +277,11 @@ export function PhraseSetup({ terra, connecting, mode, open, cancel }: Props) {
             ))}
           </div>
           <p className="warning">
-            Anyone with these words can use this wallet. Make sure your screen is private.
+            Anyone with these words can use this wallet. Make sure your screen is
+            private.
           </p>
           <button
-            disabled={!validIndex}
+            disabled={!validIndex || !Number.isFinite(coin)}
             onClick={() => {
               try {
                 if (name.trim()) walletName(name)
@@ -352,6 +383,27 @@ export function PhraseSetup({ terra, connecting, mode, open, cancel }: Props) {
                 onChange={(e) => setIndex(e.target.value)}
               />
             </label>
+            {cosmos ? (
+              <small>Requested secp256k1 path · {path}</small>
+            ) : (
+              !connecting && (
+                <>
+                  <label className="remember">
+                    <input
+                      type="checkbox"
+                      checked={custom}
+                      onChange={(e) =>
+                        selectPath(e.target.checked ? { custom: "" } : 330)
+                      }
+                    />
+                    Custom Cosmos coin type
+                  </label>
+                  {custom && (
+                    <CustomCoin value={addressPath.custom} change={selectPath} />
+                  )}
+                </>
+              )
+            )}
             <details>
               <summary>BIP39 passphrase (optional)</summary>
               <label>
@@ -363,23 +415,33 @@ export function PhraseSetup({ terra, connecting, mode, open, cancel }: Props) {
                 passphrase gives different addresses.
               </small>
             </details>
-            <button disabled={busy}>{busy ? "Checking…" : "Find addresses"}</button>
+            <button disabled={busy || !Number.isFinite(coin)}>
+              {busy ? "Checking…" : "Find addresses"}
+            </button>
           </form>
         </>
       )}
       {stage === "select" && (
         <>
           <h2>Choose your address</h2>
-          <p>
-            Match the full address to your records. Cosmos Hub and legacy Terra share a
-            key at the same secp256k1 index.
-          </p>
+          {custom || cosmos ? (
+            <p>
+              Match the path to your records. The chain may use a different address
+              prefix when you connect.
+            </p>
+          ) : (
+            <p>
+              Match the full address to your records. Cosmos Hub and legacy Terra share
+              a key at the same secp256k1 index.
+            </p>
+          )}
           {candidates.current.map((account) => (
             <button
               key={account.address}
               className="secondary candidate"
               disabled={
-                (connecting && account.hub) || (terra && account.algo !== "secp256k1")
+                (connecting && !cosmos && (account.hub || account.custom)) ||
+                (terra && account.algo !== "secp256k1")
               }
               onClick={() => choose(account)}
             >

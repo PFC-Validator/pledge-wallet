@@ -9,7 +9,7 @@ import { SignDoc, TxRaw, TxBody, AuthInfo } from "cosmjs-types/cosmos/tx/v1beta1
 import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
 import { serveDemo } from "../demo-server.mjs"
 
-const directory = fileURLToPath(new URL("../dist/extension", import.meta.url))
+const directory = fileURLToPath(new URL("../dist/rehearsal/extension", import.meta.url))
 const context = await chromium.launchPersistentContext("", {
   channel: "chromium",
   executablePath: process.env.CHROMIUM_PATH,

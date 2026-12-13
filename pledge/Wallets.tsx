@@ -2,6 +2,7 @@ import {
   AddressPathPicker,
   KeyTypePicker,
   coinFor,
+  cosmosPath,
   type AddressPath,
 } from "./AddressPath"
 import { useEffect, useState, useRef, type FormEvent } from "react"
@@ -53,24 +54,28 @@ function AddAccount({
   const initial = group.accounts.includes(book.active) ? book.active : group.accounts[0]
   const [algo, setAlgo] = useState<Algorithm>(initial.algo)
   const [addressPath, setAddressPath] = useState<AddressPath>(
-    initial.hub ? "hub" : initial.path?.includes("/118'") ? 118 : 330,
+    initial.hub || initial.custom
+      ? cosmosPath(initial.coinType!)
+      : initial.coinType === 118
+        ? 118
+        : 330,
   )
   const coin = coinFor(addressPath)
   const hub = addressPath === "hub"
   function selectPath(path: AddressPath) {
     setAddressPath(path)
-    if (path === "hub") setAlgo("secp256k1")
+    if (typeof path !== "number") setAlgo("secp256k1")
   }
   const [index, setIndex] = useState(String(Number(initial.path?.split("/").pop()) + 1))
   const [error, setError] = useState("")
   const valid = /^(0|[1-9][0-9]{0,6})$/.test(index) && Number(index) <= 1000000
-  const path = valid ? derivationPath(coin, Number(index)) : ""
+  const path = valid && Number.isFinite(coin) ? derivationPath(coin, Number(index)) : ""
   const existing = group.accounts.find(
     (a) => a.path === path && a.algo === algo && a.hub === hub,
   )
   const [preview, setPreview] = useState<Account>()
   useEffect(() => {
-    if (!valid || existing) {
+    if (!path || existing) {
       setPreview(undefined)
       return
     }
@@ -83,7 +88,7 @@ function AddAccount({
       setPreview(undefined)
       setError((e as Error).message)
     }
-  }, [group, index, algo, coin, hub, existing, valid])
+  }, [group, index, algo, coin, hub, existing, path])
   const candidate =
     existing ??
     (preview?.path === path && preview.algo === algo && preview.hub === hub
@@ -93,10 +98,14 @@ function AddAccount({
     <>
       <h2>Add account</h2>
       <p>
-        Use the same seed as <strong>{group.name}</strong>. Changing the key type, path or
-        index gives a different address.
+        Use the same seed as <strong>{group.name}</strong>. Changing the key type, path
+        or index gives a different address.
       </p>
-      <KeyTypePicker algo={algo} change={setAlgo} legacyOnly={hub} />
+      <KeyTypePicker
+        algo={algo}
+        change={setAlgo}
+        legacyOnly={typeof addressPath !== "number"}
+      />
       <div className="pathInputs">
         <AddressPathPicker value={addressPath} change={selectPath} />
         <label>
@@ -111,15 +120,19 @@ function AddAccount({
       {!valid ? (
         <p role="alert">Use a wallet index from 0 to 1000000.</p>
       ) : (
-        <div className="accountPreview">
-          <small>{path}</small>
-          <code>{candidate?.address}</code>
-        </div>
+        path && (
+          <div className="accountPreview">
+            <small>{path}</small>
+            <code>{candidate?.address}</code>
+          </div>
+        )
       )}
       {hub && (
+        <small>Cosmos Hub uses the same key as legacy Terra at this index.</small>
+      )}
+      {typeof addressPath === "object" && (
         <small>
-          Cosmos Hub uses the same key as legacy Terra at this index. Hub signing is
-          unavailable.
+          Preview uses the cosmos prefix. Check the chain address when connecting.
         </small>
       )}
       {existing && <small>This account is already in {group.name}.</small>}
@@ -193,7 +206,9 @@ export function Wallets({ book, change, setup, close, download }: Props) {
       if (mode === "file") {
         const file = data.get("file") as File
         if (file.size > 2048)
-          throw Error("Choose a single-account backup. Lock first to open a collection.")
+          throw Error(
+            "Choose a single-account backup. Lock first to open a collection.",
+          )
         const account = await restoreAccount(await file.text(), password)
         if (!active.current) {
           account.lock()
@@ -239,7 +254,9 @@ export function Wallets({ book, change, setup, close, download }: Props) {
               Back
             </button>
           </div>
-          <p>Switching accounts disconnects sites. Reconnect to share the new address.</p>
+          <p>
+            Switching accounts disconnects sites. Reconnect to share the new address.
+          </p>
           {saved && <p role="status">{saved}</p>}
           {book.groups.map((g) => (
             <section className="group" key={g.accounts[0].address}>

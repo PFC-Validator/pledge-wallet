@@ -3,7 +3,7 @@
   "name": "Pledge Wallet",
   "version": "0.5.4",
   "minimum_chrome_version": "116",
-  "description": "Review Pledge-3 and Terra requests in a Keplr-compatible popup. Use ML-DSA-65 on Pledge-3 or legacy secp256k1 accounts.",
+  "description": "Review and sign Cosmos transactions from HTTPS sites with per-site and per-chain approval.",
   "icons": {
     "16": "icon16.png",
     "32": "icon32.png",
@@ -21,29 +21,13 @@
   },
   "content_scripts": [
     {
-      "matches": [
-        "https://*.pledge.pfc.zone/*",
-        "https://validator.tools/*",
-        "https://*.validator.tools/*",
-        "http://localhost/*",
-        "http://127.0.0.1/*",
-        "https://localhost/*",
-        "https://127.0.0.1/*"
-      ],
+      "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
       "run_at": "document_start",
       "world": "ISOLATED",
       "js": ["bridge.js"]
     },
     {
-      "matches": [
-        "https://*.pledge.pfc.zone/*",
-        "https://validator.tools/*",
-        "https://*.validator.tools/*",
-        "http://localhost/*",
-        "http://127.0.0.1/*",
-        "https://localhost/*",
-        "https://127.0.0.1/*"
-      ],
+      "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
       "run_at": "document_start",
       "world": "MAIN",
       "js": ["provider.js"]

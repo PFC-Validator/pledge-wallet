@@ -1,0 +1,158 @@
+// Release extension, an intercepted HTTPS site and a disposable test profile.
+import assert from "node:assert/strict"
+import { fileURLToPath } from "node:url"
+import { chromium } from "playwright"
+import { secp256k1 } from "@noble/curves/secp256k1.js"
+import { recoverTestWallet } from "./setup.mjs"
+
+const dir = fileURLToPath(new URL("../dist/extension", import.meta.url))
+const context = await chromium.launchPersistentContext("", {
+  channel: "chromium",
+  ignoreDefaultArgs: ["--disable-back-forward-cache"],
+  executablePath: process.env.CHROMIUM_PATH,
+  viewport: null,
+  args: ["--disable-extensions-except=" + dir, "--load-extension=" + dir],
+})
+context.setDefaultTimeout(10000)
+const isWallet = (page) => page.url().startsWith("chrome-extension:")
+try {
+  const wallet =
+    context.pages().find(isWallet) ??
+    (await context.waitForEvent("page", { predicate: isWallet }))
+  const click = (name) => wallet.getByRole("button", { name, exact: true }).click()
+  await recoverTestWallet(wallet)
+  const page = await context.newPage()
+  await page.route("**/*", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<!doctype html><title>Offline Cosmos dApp</title>",
+    }),
+  )
+  await page.goto("https://example.invalid/")
+  const id = "sample-7"
+  const proposed = page.evaluate((chainId) => {
+    const currency = {
+      coinDenom: "SAMPLE",
+      coinMinimalDenom: "usample",
+      coinDecimals: 6,
+    }
+    return window.keplr.experimentalSuggestChain({
+      chainId,
+      chainName: "Sample",
+      bip44: { coinType: 118 },
+      stakeCurrency: currency,
+      feeCurrencies: [currency],
+      bech32Config: {
+        bech32PrefixAccAddr: "sample",
+        bech32PrefixValAddr: "samplevaloper",
+      },
+    })
+  }, id)
+  await wallet.getByText("https://example.invalid", { exact: true }).waitFor()
+  await click("Add network")
+  await proposed
+  await assert.rejects(
+    page.evaluate((id) => window.keplr.getKey(id), id),
+    /enable/,
+  )
+  const connection = page.evaluate((id) => window.keplr.enable(id), id)
+  await click("Connect")
+  await connection
+  const { address, key } = await page.evaluate(async (id) => {
+    const k = await window.keplr.getKey(id)
+    return { address: k.bech32Address, key: Array.from(k.pubKey) }
+  }, id)
+  assert.match(address, /^sample1/)
+  // Keys are sorted here so the expected signature can be verified independently.
+  const doc = {
+    account_number: "1",
+    chain_id: id,
+    fee: { amount: [{ amount: "20", denom: "usample" }], gas: "200000" },
+    memo: "Sample vote",
+    msgs: [
+      {
+        type: "cosmos-sdk/MsgVote",
+        value: { option: 1, proposal_id: "4", voter: address },
+      },
+    ],
+    sequence: "2",
+  }
+  const request = page.evaluate(
+    ({ id, address, doc }) =>
+      window.getOfflineSignerOnlyAmino(id).signAmino(address, doc),
+    { id, address, doc },
+  )
+  await wallet.locator(".approval").getByText("Amino", { exact: true }).waitFor()
+  await wallet.getByText("20 usample", { exact: true }).waitFor()
+  await click("Approve & sign")
+  const { signed, signature } = await request
+  assert.deepEqual(signed, doc)
+  assert.ok(
+    secp256k1.verify(
+      Buffer.from(signature.signature, "base64"),
+      new TextEncoder().encode(JSON.stringify(doc)),
+      Uint8Array.from(key),
+    ),
+  )
+  // Connected sites must reconnect after an account change.
+  const second = await context.newPage()
+  await second.route("**/*", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<!doctype html><title>Other dApp</title>",
+    }),
+  )
+  await second.goto("https://second.invalid/")
+  const connectHub = second.evaluate(() => window.keplr.enable("cosmoshub-4"))
+  await wallet.getByText("https://second.invalid", { exact: true }).waitFor()
+  await click("Connect")
+  await connectHub
+  assert.match(
+    await second.evaluate(
+      async () => (await window.keplr.getKey("cosmoshub-4")).bech32Address,
+    ),
+    /^cosmos1/,
+  )
+  await second.evaluate(() => {
+    window.addEventListener("pageshow", (e) => {
+      window.restoredFromCache = e.persisted
+    })
+  })
+  await second.goto("https://third.invalid/")
+  await second.goBack({ waitUntil: "commit" })
+  await second.waitForURL("https://second.invalid/", { waitUntil: "commit" })
+  await second.waitForFunction(() => !!window.pledgeWallet)
+  console.log(
+    "Back navigation used BFCache:",
+    await second.evaluate(() => window.restoredFromCache === true),
+  )
+  await assert.rejects(
+    second.evaluate(() => window.keplr.getKey("cosmoshub-4")),
+    /enable/,
+  )
+  const reconnect = second.evaluate(() => window.keplr.enable("cosmoshub-4"))
+  await click("Connect")
+  await reconnect
+  await click("Wallets")
+  await click("Add account")
+  await click("Add and switch")
+  await wallet.locator(".manager").waitFor({ state: "hidden" })
+  await assert.rejects(
+    page.evaluate((id) => window.keplr.getKey(id), id),
+    /enable/,
+  )
+  await assert.rejects(
+    second.evaluate(() => window.keplr.getKey("cosmoshub-4")),
+    /enable/,
+  )
+  await page.reload()
+  await assert.rejects(
+    page.evaluate((id) => window.keplr.getKey(id), id),
+    /registered/,
+  )
+  console.log(
+    "Release extension approved a custom chain, connected separately and verified the Amino vote locally. Switching accounts disconnected both sites.",
+  )
+} finally {
+  await context.close()
+}

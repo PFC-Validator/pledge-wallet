@@ -1,8 +1,8 @@
 # Pledge Wallet
 
-Sign a transfer, delegation or governance vote in your browser with an ML-DSA-65 or legacy secp256k1 **account** on the Pledge-3 rehearsal network. The Chrome extension and standalone page both work offline. Both let you inspect and export signed Cosmos transactions without broadcasting them.
+Review and sign supported Cosmos transactions in a Chrome extension. Terra (`phoenix-1`) and Cosmos Hub (`cosmoshub-4`) are built in. HTTPS dApps can suggest other non-EVM Cosmos networks. The wallet works offline and returns signatures to the requesting site. The standalone page supports account management and, when configured, manual Pledge transactions.
 
-**Use disposable rehearsal accounts only.** This prototype has not been audited. Never enter the seed phrase of a funded wallet or a validator consensus key. Validator enrollment and block signing stay on the node.
+**Use disposable accounts while testing.** The wallet can sign real transactions. Keep funded recovery phrases and validator consensus keys out of test profiles.
 
 ## Open the wallet
 
@@ -13,6 +13,10 @@ cd pledge
 npm ci --ignore-scripts
 npm run build
 ```
+
+By default the build leaves Pledge signing disabled. Enable it only after the chain operator has confirmed a unique production chain ID and the deployment enforces it. Set `PLEDGE_CHAIN_ID` for the build. A string alone cannot establish network uniqueness.
+
+For the shared test network, run `npm run build:rehearsal` in `pledge/`. This creates separate outputs in `dist/rehearsal/`. The rehearsal extension also runs on local HTTP demo pages. Use the rehearsal outputs for the Pledge demo and manual signing walkthrough below.
 
 ### Chrome extension
 
@@ -34,7 +38,7 @@ Enter words only in the wallet. A requesting website receives the public account
 
 Choose **Cosmos Hub · 118** when creating a wallet or adding an account, or select the **Cosmos Hub 118** row when recovering. This uses secp256k1 with `m/44'/118'/0'/0/index` and displays a `cosmos1…` address for copying or receiving. **Terra legacy · 118** with secp256k1 gives a `terra1…` address for the same key at that index. Both can appear in the same wallet. **Terra · 330** derives a different key.
 
-Hub address selection does not enable Hub transaction signing. Choose a compatible Terra address for Pledge-3 or Terra site connections. Old backups retain their original Terra addresses.
+For Hub signing, select a secp256k1 account on coin type 118. For other Cosmos chains choose the matching coin type, using **Custom Cosmos** if needed. A custom path preview uses the cosmos prefix. Verify the actual chain address in the connection prompt. Existing backups keep their original paths.
 
 ### Manage multiple wallets and accounts
 
@@ -53,7 +57,7 @@ The Chrome extension can also **Keep an encrypted copy in this extension** when 
 
 ### Try a website request
 
-Run `npm run demo` from `pledge/` and open [the local demo](http://127.0.0.1:4174/) in Chrome with the extension loaded. Choose **Connect wallet**, create or restore a test account in the popup, then approve sharing its address and public key. Choose **Request signature** on the page. The wallet shows the requesting origin, transaction, fee and signer. Reject the request or choose **Approve & sign**. The demo displays the signed transaction and never submits it.
+Run `npm run demo` from `pledge/`, load `pledge/dist/rehearsal/extension`, and open [the local demo](http://127.0.0.1:4174/) in Chrome with the extension loaded. Choose **Connect wallet**, create or restore a test account in the popup, then approve sharing its address and public key. Choose **Request signature** on the page. The wallet shows the requesting origin, transaction, fee and signer. Reject the request or choose **Approve & sign**. The demo displays the signed transaction and never submits it.
 
 ### Connect validator.tools
 
@@ -65,31 +69,33 @@ On [Governance](https://validator.tools/governance), the site requests accounts 
 
 On **Edit profile**, **Save & sign** sends a single `/cosmos.staking.v1beta1.MsgEditValidator`. Check that the popup shows **Edit validator**, the intended network and operator address, all five public profile fields, the commission rate and the fee. **Unchanged** means the field will be preserved. **Clear field** means an empty value will be written. The wallet quotes supplied text and displays an explicit zero commission as **0%**. It rejects an operator address unrelated to the signer and edits to minimum self-delegation. Node limits on commission changes still apply.
 
-The dashboard currently builds secp256k1 transactions on Terra. A site must explicitly request the Pledge rehearsal chain and construct ML-DSA signer information to use an ML-DSA account. The manual transaction form remains on Pledge-3.
+The dashboard currently builds secp256k1 transactions on Terra. A site must explicitly request the Pledge rehearsal chain and construct ML-DSA signer information to use an ML-DSA account. The manual transaction form is available only for the configured Pledge network.
 
 ### Keplr-style API
 
-The extension installs its provider on top-level HTTPS pages under `pledge.pfc.zone` and `validator.tools` (including subdomains) and HTTP or HTTPS pages on `localhost` or `127.0.0.1`. Additional origins require updating both match lists in [the manifest](pledge/extension/manifest.json) and rebuilding. Select `window.pledgeWallet` explicitly when another wallet is installed. The extension also provides `window.keplr`, `window.getOfflineSigner` and `window.getOfflineSignerAuto` if Keplr is absent at injection time.
+The release extension installs its provider on top-level HTTPS pages. Use `window.pledgeWallet` when another wallet owns the Keplr globals. Otherwise, `window.keplr` and the offline signer helpers are also available.
+
+For a network outside the built-in list, call `await wallet.experimentalSuggestChain(chainInfo)` before `enable`. Check the site, chain ID, address and validator prefixes, BIP44 coin type, staking currency and fees against independent network records. A suggestion applies only to this page connection and requires separate approval before sharing an account. The wallet ignores supplied endpoints. After navigation or wallet closure, suggest the chain again.
 
 ```js
 const wallet = window.pledgeWallet ?? window.keplr
-const chainId = "pledgeway-rehearsal-1"
+const chainId = "cosmoshub-4"
 await wallet.enable(chainId)
 const signer = await wallet.getOfflineSignerAuto(chainId)
 const [account] = await signer.getAccounts()
-// Build the protobuf SignDoc for this account. See pledge/demo.ts.
+// Build a protobuf SignDoc for this account and chain.
 const { signed, signature } = await signer.signDirect(account.address, signDoc)
 ```
 
 The [demo source](pledge/demo.ts) builds a vote using [buildSignDoc](pledge/transaction.ts). A page can also call `getKey(chainId)`, `getOfflineSigner(chainId)`, `signDirect(chainId, address, signDoc)` and `disable(chainId)`. Connection approval is separate for each page and chain and lasts until navigation, disconnect, lock or wallet closure. The provider also supports `ping()`, `experimentalSuggestChain`, `getChainInfoWithoutEndpoints`, `getChainInfosWithoutEndpoints`, and the `keplr_keystorechange` event. Concurrent connection requests for the same chain share a prompt. Each signature requires approval and expires after two minutes. A site that receives a signature can broadcast it.
 
-Use the connected account’s `algo` to choose the public key type in the single direct signer info. Use `/cosmos.crypto.mldsa65.PubKey` for `ml_dsa_65` and `/cosmos.crypto.secp256k1.PubKey` for `secp256k1`. The provider returns the original signing fields and a Base64 signature. Clients hard-coded to compressed secp256k1 keys need explicit ML-DSA support. Direct signing accepts canonical single-message native transfers, delegations, validator profile edits and v1 or v1beta1 governance votes. A paired claim must contain exactly a validator commission withdrawal followed by a delegator reward withdrawal, both for the connected operator. Other messages, IBC, Amino, arbitrary data signing and automatic broadcast are unsupported. Chain suggestions only check the two supported IDs and cannot change endpoints.
+Use the connected account’s `algo` to choose the public key type in the single direct signer info. Use `/cosmos.crypto.mldsa65.PubKey` for `ml_dsa_65` and `/cosmos.crypto.secp256k1.PubKey` for `secp256k1`. The provider returns the original signing fields and a Base64 signature. Clients hard-coded to compressed secp256k1 keys need explicit ML-DSA support. Direct signing accepts canonical single-message native transfers, delegations, validator profile edits and v1 or v1beta1 governance votes. A paired claim must contain exactly a validator commission withdrawal followed by a delegator reward withdrawal, both for the connected operator. With secp256k1, `signAmino` and `getOfflineSignerOnlyAmino` support single native transfers, delegations and simple governance votes. Both modes require a supported fee currency. Amounts are shown in base units. Additional message types, IBC, arbitrary data signing and automatic broadcast are unsupported.
 
 ### Standalone page
 
 Open `pledge/dist/pledge-wallet.html` directly in a modern browser. You can copy that one file to an offline machine. If the browser restricts local files, run `npm start` in the same directory and visit [localhost](http://127.0.0.1:4173/).
 
-## Sign a transaction
+## Sign a Pledge rehearsal transaction
 
 1. Create or restore an account. Verify that you can recover the same address before sending it test tokens.
 2. Use **Receive** or **Copy address** to get the `terra1…` account address. For a live rehearsal, fund it with test tokens and look up its account number and sequence on the intended Pledge-3 node. For example, read `GET /cosmos/auth/v1beta1/accounts/{address}` from the node's REST API. Use the exact decimal strings under `account_number` and `sequence`. The wallet does no network lookups.
@@ -97,7 +103,7 @@ Open `pledge/dist/pledge-wallet.html` directly in a modern browser. You can copy
 4. Review the full signer, destination or vote, amount, public memo, account data and fee. Choose **Sign with ML-DSA-65** or **Sign with secp256k1**. The page checks the signature locally.
 5. Copy the Base64 protobuf `TxRaw` or download the REST request JSON containing `tx_bytes` and `mode`. The file is ready for the Cosmos `/cosmos/tx/v1beta1/txs` endpoint. Keep the signed transaction private until ready to submit. Refresh the sequence after a transaction is included.
 
-**Check the destination node independently.** The standalone and manual signing chain ID is fixed to `pledgeway-rehearsal-1`. Several rehearsal networks use this ID. If account state matches, the same transaction could be valid on another network. The Pledge-3 label alone cannot distinguish them.
+**Use test funds only.** The rehearsal build signs for `pledgeway-rehearsal-1`, which several networks share. The Pledge-3 label cannot distinguish those networks. The default release build excludes this ID from signing and chain suggestions.
 
 ## Integration and tests
 

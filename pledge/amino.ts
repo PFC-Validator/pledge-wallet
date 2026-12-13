@@ -1,0 +1,136 @@
+import { base64, type Account } from "./account.ts"
+import { algorithms } from "./algorithms.ts"
+import type { Network } from "./networks.ts"
+import { buildSignDoc, votes, type DirectDraft } from "./transaction.ts"
+
+type AminoRequest = { chainId: string; signer: string; amino: string }
+
+function fields<K extends string>(value: unknown, ...keys: K[]) {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    Object.keys(value).length !== keys.length ||
+    keys.some((key) => !Object.hasOwn(value, key))
+  )
+    throw Error("Missing or unsupported Amino fields.")
+  return value as Record<K, unknown>
+}
+
+function text(value: unknown) {
+  if (typeof value !== "string") throw Error("Expected an Amino string.")
+  return value
+}
+
+function single(value: unknown) {
+  if (!Array.isArray(value) || value.length !== 1)
+    throw Error("Expected a single Amino message or coin.")
+  return value[0] as unknown
+}
+
+function coin(value: unknown) {
+  const c = fields(value, "denom", "amount")
+  return { denom: text(c.denom), amount: text(c.amount) }
+}
+
+// Cosmos legacy Amino JSON sorts keys at every level and escapes HTML characters.
+// Only serialize the bounded, fully validated document below.
+function signBytes(doc: object) {
+  const json = JSON.stringify(doc, (_, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, value[key]]),
+        )
+      : value,
+  )
+  return new TextEncoder().encode(
+    json
+      .replaceAll("&", "\\u0026")
+      .replaceAll("<", "\\u003c")
+      .replaceAll(">", "\\u003e"),
+  )
+}
+
+export function reviewAmino(account: Account, request: AminoRequest, network: Network) {
+  if (account.algo !== "secp256k1") throw Error("Amino requires a secp256k1 account.")
+  if (typeof request.amino !== "string" || request.amino.length > 16384)
+    throw Error("Invalid Amino document size.")
+  const doc = fields(
+    JSON.parse(request.amino),
+    "chain_id",
+    "account_number",
+    "sequence",
+    "fee",
+    "msgs",
+    "memo",
+  )
+  if (
+    request.chainId !== network.id ||
+    doc.chain_id !== network.id ||
+    request.signer !== account.address
+  )
+    throw Error("Wrong chain or signer.")
+  const fee = fields(doc.fee, "amount", "gas")
+  const payment = coin(single(fee.amount))
+  const draft: DirectDraft = {
+    action: "Send",
+    target: "",
+    vote: "",
+    amount: "",
+    fee: payment.amount,
+    feeDenom: payment.denom,
+    gas: text(fee.gas),
+    sequence: text(doc.sequence),
+    accountNumber: text(doc.account_number),
+    memo: text(doc.memo),
+  }
+  const msg = fields(single(doc.msgs), "type", "value")
+  switch (msg.type) {
+    case "cosmos-sdk/MsgSend": {
+      const send = fields(msg.value, "from_address", "to_address", "amount")
+      if (send.from_address !== account.address) throw Error("Wrong sender.")
+      draft.target = text(send.to_address)
+      Object.assign(draft, coin(single(send.amount)))
+      break
+    }
+    case "cosmos-sdk/MsgDelegate": {
+      const stake = fields(
+        msg.value,
+        "delegator_address",
+        "validator_address",
+        "amount",
+      )
+      if (stake.delegator_address !== account.address) throw Error("Wrong delegator.")
+      draft.action = "Delegate"
+      draft.target = text(stake.validator_address)
+      Object.assign(draft, coin(stake.amount))
+      break
+    }
+    case "cosmos-sdk/MsgVote": {
+      const vote = fields(msg.value, "voter", "proposal_id", "option")
+      if (vote.voter !== account.address) throw Error("Wrong voter.")
+      draft.action = "Vote"
+      draft.target = text(vote.proposal_id)
+      draft.vote = Object.entries(votes).find(([, n]) => n === vote.option)?.[0] ?? ""
+      break
+    }
+    default:
+      throw Error("Unsupported Amino transaction message.")
+  }
+  // Share the Direct review's network, address, memo and integer validation.
+  buildSignDoc(account, draft, request.chainId, false, network)
+  if (JSON.stringify(doc) !== request.amino) throw Error("Invalid Amino JSON encoding.")
+  const bytes = signBytes(doc)
+  return {
+    draft: Object.freeze(draft),
+    approve: () => ({
+      pub_key: {
+        type: algorithms[account.algo].amino,
+        value: base64(account.publicKey),
+      },
+      signature: base64(account.sign(bytes)),
+    }),
+  }
+}

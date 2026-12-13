@@ -3,6 +3,21 @@ import { createHash } from "node:crypto"
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 
+const rehearsal = process.argv.includes("--rehearsal")
+const id = rehearsal ? "pledgeway-rehearsal-1" : (process.env.PLEDGE_CHAIN_ID ?? "")
+if (
+  id &&
+  !rehearsal &&
+  (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(id) ||
+    /rehe(a)?rsal/i.test(id) ||
+    ["phoenix-1", "cosmoshub-4"].includes(id))
+)
+  throw Error("Set a unique production Pledge chain ID or leave it unset.")
+const define = {
+  "process.env.NODE_ENV": '"production"',
+  __PLEDGE_ID__: JSON.stringify(id),
+}
+const out = rehearsal ? "dist/rehearsal" : "dist"
 const result = await build({
   entryPoints: ["main.tsx"],
   bundle: true,
@@ -10,8 +25,11 @@ const result = await build({
   write: false,
   jsx: "automatic",
   target: "es2022",
-  alias: { react: resolve("node_modules/react"), bech32: resolve("node_modules/bech32") },
-  define: { "process.env.NODE_ENV": '"production"' },
+  alias: {
+    react: resolve("node_modules/react"),
+    bech32: resolve("node_modules/bech32"),
+  },
+  define,
   legalComments: "inline",
 })
 const notices = await Promise.all(
@@ -38,33 +56,46 @@ const js = result.outputFiles[0].text.replace(/<\/script/gi, "<\\/script")
 const css = await readFile("style.css", "utf8")
 const hash = (value) =>
   "'sha256-" + createHash("sha256").update(value).digest("base64") + "'"
-await mkdir("dist", { recursive: true })
+await mkdir(out, { recursive: true })
 await writeFile(
-  "dist/pledge-wallet.html",
+  out + "/pledge-wallet.html",
   `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${hash(js)}; style-src ${hash(css)}; base-uri 'none'; form-action 'none'; connect-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pledge Wallet · Pledge-3</title><style>${css}</style></head>
+<title>Pledge Wallet</title><style>${css}</style></head>
 <body><!--
 ${notices.join("\n").replaceAll("--", "- -")}
 --><div id="root"></div><script>${js}</script></body></html>`,
 )
 
 // Manifest V3 loads the same signer as a packaged script. No localhost dependency.
-await cp("extension", "dist/extension", { recursive: true })
+await cp("extension", out + "/extension", { recursive: true })
+const manifest = JSON.parse(await readFile("extension/manifest.json", "utf8"))
+if (rehearsal) manifest.name += " (Rehearsal)"
+else for (const script of manifest.content_scripts) script.matches = ["https://*/*"]
 await Promise.all([
-  writeFile("dist/extension/wallet.js", result.outputFiles[0].contents),
-  writeFile("dist/extension/wallet.css", css),
-  writeFile("dist/extension/NOTICE.txt", notices.join("\n")),
+  writeFile(out + "/extension/manifest.json", JSON.stringify(manifest, null, 2)),
+  build({
+    entryPoints: ["extension/provider.js"],
+    bundle: true,
+    define,
+    target: "es2022",
+    outfile: out + "/extension/provider.js",
+  }),
+  writeFile(out + "/extension/wallet.js", result.outputFiles[0].contents),
+  writeFile(out + "/extension/wallet.css", css),
+  writeFile(out + "/extension/NOTICE.txt", notices.join("\n")),
 ])
 
-await build({
-  entryPoints: ["demo.ts"],
-  bundle: true,
-  minify: true,
-  outfile: "dist/demo.js",
-  target: "es2022",
-  alias: { bech32: resolve("node_modules/bech32") },
-})
+if (rehearsal)
+  await build({
+    define,
+    entryPoints: ["demo.ts"],
+    bundle: true,
+    minify: true,
+    outfile: out + "/demo.js",
+    target: "es2022",
+    alias: { bech32: resolve("node_modules/bech32") },
+  })

@@ -3,15 +3,29 @@ import { bech32 } from "bech32"
 import { base64, type Account } from "./account.ts"
 import { reviewDirect, type DirectRequest } from "./direct.ts"
 import { validatorRows } from "./validatorEdit"
-import { chainId, terraChain, type DirectDraft } from "./transaction.ts"
+import { postToPort, revokeAll } from "./revocation.ts"
+import type { DirectDraft } from "./transaction.ts"
+import { reviewAmino } from "./amino.ts"
+import { chainAccount } from "./chainAccount.ts"
+import {
+  networkFor,
+  rehearsalId,
+  terraChain,
+  suggestion,
+  type Network,
+} from "./networks.ts"
 
 export const inExtension = location.protocol === "chrome-extension:"
 type Port = chrome.runtime.Port
 type Request = DirectRequest & {
   id: string
-  method: "enable" | "disable" | "key" | "sign"
+  method: "enable" | "disable" | "key" | "sign" | "amino" | "suggest"
+  info?: unknown
+  amino: string
 }
 type Prompt = {
+  network: Network
+  method: Request["method"]
   chainId: string
   origin: string
   port: Port
@@ -54,18 +68,17 @@ export function useConnections(account?: Account) {
     const ids = grants.current.get(port)
     if (!ids || (id && !ids.delete(id))) return
     if (!id || !ids.size) grants.current.delete(port)
-    port.postMessage({ changed: true })
+    postToPort(port, { changed: true })
     refresh()
   }
   function disconnect() {
-    for (const port of grants.current.keys()) revoke(port)
+    revokeAll(grants.current, pending.current)
+    refresh()
   }
   useLayoutEffect(() => {
-    if (current.current !== account && current.current) {
-      pending.current?.decide(false)
-      disconnect()
-    }
+    const previous = current.current
     current.current = account
+    if (previous && previous !== account) disconnect()
   }, [account])
   useEffect(() => {
     if (!inExtension) return
@@ -84,53 +97,63 @@ export function useConnections(account?: Account) {
         new URL(sender.url).origin !== origin
       )
         return
+      const suggested = new Map<string, Network>()
       let closed = false
-      port.onDisconnect.addListener(() => {
+      function close() {
+        if (closed) return
         closed = true
-        if (pending.current?.port === port) pending.current.decide(false)
         grants.current.delete(port)
+        if (pending.current?.port === port) pending.current.decide(false)
         refresh()
-      })
+      }
+      port.onDisconnect.addListener(close)
       port.onMessage.addListener((req: Request) => {
+        if (closed) return
         const send = (result?: unknown, error?: string) => {
-          if (!closed) port.postMessage({ id: req.id, result, error })
+          if (!closed && !postToPort(port, { id: req.id, result, error })) close()
         }
         try {
-          if (![chainId, terraChain].includes(req.chainId)) throw Error("Wrong chain.")
+          const id = req.chainId
           const account = current.current
           if (req.method === "disable") {
-            revoke(port, req.chainId)
+            revoke(port, id)
             send()
             return
           }
-          if (req.method === "enable" && grants.current.get(port)?.has(req.chainId)) {
+          const adding = req.method === "suggest"
+          const network = adding
+            ? suggestion(id, req.info)
+            : networkFor(id, suggested.get(id))
+          if (adding && suggested.has(id)) {
+            if (JSON.stringify(suggested.get(id)) !== JSON.stringify(network))
+              throw Error("Conflicting metadata for this chain.")
             send()
             return
           }
-          if (
-            req.method !== "enable" &&
-            (!account || !grants.current.get(port)?.has(req.chainId))
-          )
-            throw Error("Connect with enable() first.")
-          if (
-            req.method !== "enable" &&
-            req.chainId === terraChain &&
-            account &&
-            account.algo !== "secp256k1"
-          )
-            throw Error(
-              "Terra requires secp256k1. Lock Pledge Wallet and open a legacy test account.",
-            )
-          if (req.method === "key" && account) {
-            send(keyOf(account))
+          if (adding && suggested.size >= 64)
+            throw Error("Too many networks for this page.")
+          const granted = grants.current.get(port)?.has(id)
+          if (req.method === "enable" && granted) {
+            send()
             return
           }
-          if (req.method !== "enable" && req.method !== "sign")
-            throw Error("Unsupported method.")
+          const signer = chainAccount(account, network)
+          let review: Prompt["review"]
+          if (!adding && req.method !== "enable") {
+            if (!granted || !signer) throw Error("Connect with enable() first.")
+            if (req.method === "key") {
+              send(keyOf(signer))
+              return
+            }
+            if (req.method === "sign") review = reviewDirect(signer, req, network)
+            else if (req.method === "amino") review = reviewAmino(signer, req, network)
+            else throw Error("Unsupported method.")
+          }
           if (pending.current) throw Error("Another wallet request is awaiting review.")
-          const review = req.method === "sign" ? reviewDirect(account!, req) : undefined
           const expires = Date.now() + 120000
           const next: Prompt = {
+            network,
+            method: req.method,
             chainId: req.chainId,
             origin,
             port,
@@ -140,11 +163,14 @@ export function useConnections(account?: Account) {
               clearTimeout(timer)
               pending.current = undefined
               setPrompt(undefined)
-              if (!accept || closed || !current.current || Date.now() >= expires) {
+              if (!accept || closed || Date.now() >= expires) {
                 send(undefined, reason || "Request rejected.")
                 return
               }
-              if (review) {
+              if (adding) {
+                suggested.set(id, network)
+                send()
+              } else if (review) {
                 if (
                   account !== current.current ||
                   !grants.current.get(port)?.has(req.chainId)
@@ -156,10 +182,8 @@ export function useConnections(account?: Account) {
                   send(undefined, "Signing failed.")
                 }
               } else {
-                if (current.current.hub)
-                  return send(undefined, "Switch to a Terra address to connect.")
-                if (req.chainId === terraChain && current.current.algo !== "secp256k1")
-                  return send(undefined, "Terra requires a secp256k1 account.")
+                if (!chainAccount(current.current, network))
+                  return send(undefined, "Choose a compatible account.")
                 const ids = grants.current.get(port) ?? new Set<string>()
                 ids.add(req.chainId)
                 grants.current.set(port, ids)
@@ -182,7 +206,7 @@ export function useConnections(account?: Account) {
           send(undefined, (error as Error).message)
         }
       })
-      port.postMessage({ ready: true })
+      if (!postToPort(port, { ready: true })) close()
     }
     void chrome.tabs.getCurrent().then((tab) => {
       if (!active || !tab?.id) return
@@ -197,10 +221,17 @@ export function useConnections(account?: Account) {
   return { prompt, sites, disconnect }
 }
 
+function describe(c: Network["stakeCurrency"]) {
+  return c.coinDenom + " (" + c.coinMinimalDenom + ", " + c.coinDecimals + " decimals)"
+}
+
 export function Approval({ prompt, account }: { prompt: Prompt; account?: Account }) {
   const d = prompt.review?.draft
   const terra = prompt.chainId === terraChain
-  const incompatible = account?.hub || (terra && account && account.algo !== "secp256k1")
+  const { network } = prompt
+  const adding = prompt.method === "suggest"
+  const signer = chainAccount(account, network)
+  const incompatible = account && !signer
   const target =
     d?.action === "Send"
       ? "Recipient"
@@ -216,17 +247,48 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
       case "Vote":
         return [["Vote", draft.vote]]
       default:
-        return [["Amount", draft.amount + " uluna"]]
+        return [["Amount", draft.amount + " " + network.denom]]
     }
   }
   return (
     <section className="tx approval" aria-label="Website request">
       <div>
-        <small>{d ? "SIGNING REQUEST" : "CONNECTION REQUEST"}</small>
-        <h2>{d ? "Review transaction" : "Connect to site?"}</h2>
+        <small>
+          {adding ? "CHAIN SUGGESTION" : d ? "SIGNING REQUEST" : "CONNECTION REQUEST"}
+        </small>
+        <h2>
+          {adding
+            ? "Add network for this page?"
+            : d
+              ? "Review transaction"
+              : "Connect to site?"}
+        </h2>
         <strong className="origin">{prompt.origin}</strong>
       </div>
-      {d ? (
+      {network.custom && (
+        <p className="warning">
+          This site supplied the network details. Verify the chain ID, prefixes and
+          currencies independently.
+        </p>
+      )}
+      {adding ? (
+        <dl>
+          {[
+            ["Chain ID", network.id],
+            ["Name", network.name],
+            ["Address prefix", network.prefix],
+            ["Validator prefix", network.validatorPrefix],
+            ["Coin type", String(network.coin)],
+            ["Staking currency", describe(network.stakeCurrency)],
+            ["Fee currencies", network.feeCurrencies.map(describe).join(", ")],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : d ? (
         <>
           {d.action === "Edit validator" && (
             <p className="warning">
@@ -240,10 +302,11 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
             {[
               ["Network", prompt.chainId],
               ["Action", d.action],
-              ["Signer", account!.address],
+              ["Signer", signer!.address],
+              ["Format", prompt.method === "amino" ? "Amino" : "Direct"],
               [target, d.target],
               ...details(d),
-              ["Fee", d.fee + " uluna"],
+              ["Fee", d.fee + " " + d.feeDenom],
               ["Gas limit", d.gas],
               ["Account number", d.accountNumber],
               ["Sequence", d.sequence],
@@ -256,8 +319,8 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
             ))}
           </dl>
           <p className="warning">
-            {terra
-              ? "Terra mainnet. This site can broadcast the transaction and spend real funds."
+            {network.id !== rehearsalId
+              ? "This site can broadcast the transaction and spend real funds."
               : "This site can broadcast the signed transaction. Other rehearsal networks share this chain ID."}
           </p>
         </>
@@ -271,16 +334,17 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
           )}
           {incompatible && (
             <p role="alert">
-              Reject this request and switch to a Terra address to connect.
+              Reject this request and switch to a compatible secp256k1 account (coin
+              type {network.coin}).
             </p>
           )}
           <p>
             Share your address and public key with this page. Each signature requires
             separate approval.
           </p>
-          {account ? (
-            <code className="address">{account.address}</code>
-          ) : (
+          {signer ? (
+            <code className="address">{signer.address}</code>
+          ) : account ? null : (
             <p>Create or restore an account below to continue.</p>
           )}
         </>
@@ -289,8 +353,8 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
         <button className="secondary" onClick={() => prompt.decide(false)}>
           Reject
         </button>
-        <button disabled={!account || !!incompatible} onClick={() => prompt.decide(true)}>
-          {d ? "Approve & sign" : "Connect"}
+        <button disabled={!adding && !signer} onClick={() => prompt.decide(true)}>
+          {adding ? "Add network" : d ? "Approve & sign" : "Connect"}
         </button>
       </div>
     </section>

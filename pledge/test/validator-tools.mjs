@@ -16,7 +16,7 @@ import {
 import { PubKey } from "cosmjs-types/cosmos/crypto/secp256k1/keys"
 import { AuthInfo, SignDoc, TxBody, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx"
 
-const directory = fileURLToPath(new URL("../dist/extension", import.meta.url))
+const directory = fileURLToPath(new URL("../dist/rehearsal/extension", import.meta.url))
 const context = await chromium.launchPersistentContext("", {
   channel: "chromium",
   executablePath: process.env.CHROMIUM_PATH,
@@ -266,7 +266,22 @@ try {
     address,
   )
   await page.goto("https://unrelated.invalid/")
-  assert.equal(await page.evaluate(() => typeof window.pledgeWallet), "undefined")
+  await page.evaluate(() => window.pledgeWallet.ping())
+  await assert.rejects(
+    page.evaluate((id) => window.pledgeWallet.getKey(id), pledge),
+    /enable/,
+  )
+  const reconnect = page.evaluate((id) => window.pledgeWallet.enable(id), pledge)
+  await wallet.getByText("https://unrelated.invalid", { exact: true }).waitFor()
+  await click("Connect")
+  await reconnect
+  assert.equal(
+    await page.evaluate(
+      async (id) => (await window.pledgeWallet.getKey(id)).bech32Address,
+      pledge,
+    ),
+    address,
+  )
   console.log(
     "Offline validator.tools connection, isolated grants, Terra vote, paired reward claim and validator edits passed",
   )

@@ -16,8 +16,8 @@ import {
   MsgWithdrawDelegatorReward,
 } from "cosmjs-types/cosmos/distribution/v1beta1/tx"
 
-export const terraChain = "phoenix-1"
-export const chainId = "pledgeway-rehearsal-1"
+import { chainId, networkFor, type Network } from "./networks.ts"
+export { chainId, terraChain } from "./networks.ts"
 
 export const votes = {
   Yes: VoteOption.VOTE_OPTION_YES,
@@ -29,6 +29,8 @@ export interface Draft {
   action: "Send" | "Delegate" | "Vote" | "Claim commission and rewards"
   target: string
   amount: string
+  denom?: string
+  feeDenom?: string
   vote: string
   memo: string
   accountNumber: string
@@ -41,7 +43,11 @@ export type DirectDraft =
   Draft | (Omit<Draft, "action"> & { action: "Edit validator"; edit: MsgEditValidator })
 
 function integer(field: string, value: string, min = 0n, max = 2n ** 64n - 1n) {
-  if (!/^(0|[1-9][0-9]{0,77})$/.test(value) || BigInt(value) < min || BigInt(value) > max)
+  if (
+    !/^(0|[1-9][0-9]{0,77})$/.test(value) ||
+    BigInt(value) < min ||
+    BigInt(value) > max
+  )
     throw new Error(
       field + " must be a whole number between " + min + " and " + max + ".",
     )
@@ -62,11 +68,16 @@ function destination(text: string, prefix: string) {
   return text
 }
 
-function message(sender: string, d: DirectDraft, legacyVote: boolean) {
+function message(
+  sender: string,
+  d: DirectDraft,
+  legacyVote: boolean,
+  profile: Network,
+) {
   if (d.action === "Edit validator") {
     if (!d.edit || d.edit.validatorAddress !== d.target)
       throw Error("Invalid validator edit.")
-    requireOperator(sender, d.target)
+    requireOperator(sender, d.target, profile)
     validatorRows(d.edit)
     return {
       typeUrl: MsgEditValidator.typeUrl,
@@ -84,15 +95,20 @@ function message(sender: string, d: DirectDraft, legacyVote: boolean) {
       }
     return {
       typeUrl: MsgVote.typeUrl,
-      value: MsgVote.encode({ voter: sender, proposalId, option, metadata: "" }).finish(),
+      value: MsgVote.encode({
+        voter: sender,
+        proposalId,
+        option,
+        metadata: "",
+      }).finish(),
     }
   }
   const amount = {
-    denom: "uluna",
+    denom: profile.denom,
     amount: integer("Amount", d.amount, 1n, 2n ** 256n - 1n).toString(),
   }
   if (d.action === "Send") {
-    const toAddress = destination(d.target, "terra")
+    const toAddress = destination(d.target, profile.prefix)
     return {
       typeUrl: MsgSend.typeUrl,
       value: MsgSend.encode({
@@ -103,7 +119,7 @@ function message(sender: string, d: DirectDraft, legacyVote: boolean) {
     }
   }
   if (d.action === "Delegate") {
-    const validatorAddress = destination(d.target, "terravaloper")
+    const validatorAddress = destination(d.target, profile.validatorPrefix)
     return {
       typeUrl: MsgDelegate.typeUrl,
       value: MsgDelegate.encode({
@@ -116,15 +132,18 @@ function message(sender: string, d: DirectDraft, legacyVote: boolean) {
   throw new Error("Unsupported transaction.")
 }
 
-function requireOperator(sender: string, target: string) {
-  const validatorAddress = bech32.encode("terravaloper", bech32.decode(sender).words)
+function requireOperator(sender: string, target: string, profile: Network) {
+  const validatorAddress = bech32.encode(
+    profile.validatorPrefix,
+    bech32.decode(sender).words,
+  )
   if (target !== validatorAddress)
     throw Error("Validator does not match the connected account.")
 }
 
 // Only the operator may claim commission, together with their own delegation rewards.
-function claims(sender: string, validatorAddress: string) {
-  requireOperator(sender, validatorAddress)
+function claims(sender: string, validatorAddress: string, profile: Network) {
+  requireOperator(sender, validatorAddress, profile)
   return [
     {
       typeUrl: MsgWithdrawValidatorCommission.typeUrl,
@@ -146,16 +165,29 @@ export function buildSignDoc(
   input: DirectDraft,
   network = chainId,
   legacyVote = false,
+  suggested?: Network,
 ) {
   const draft = Object.freeze({ ...input })
-  if (!account.address.startsWith("terra1"))
-    throw Error("Choose a Terra address to sign on this network.")
-  if (network !== chainId && (network !== terraChain || account.algo !== "secp256k1"))
+  const profile = networkFor(network, suggested)
+  if (!account.address.startsWith(profile.prefix + "1"))
+    throw Error(
+      profile.prefix === "terra"
+        ? "Choose a Terra address to sign on this network."
+        : "Wrong signer prefix.",
+    )
+  destination(account.address, profile.prefix)
+  if (network !== chainId && account.algo !== "secp256k1")
     throw Error("Unsupported network for this key type.")
+  const feeDenom = draft.feeDenom ?? profile.fees[0]
+  if (
+    !profile.fees.includes(feeDenom) ||
+    (draft.denom !== undefined && draft.denom !== profile.denom)
+  )
+    throw Error("Unsupported denomination.")
   const messages =
     draft.action === "Claim commission and rewards"
-      ? claims(account.address, draft.target)
-      : [message(account.address, draft, legacyVote)]
+      ? claims(account.address, draft.target, profile)
+      : [message(account.address, draft, legacyVote, profile)]
   for (const validate of [size(256), memo()]) {
     const error = validate(draft.memo)
     if (typeof error === "string") throw new Error(error)
@@ -178,7 +210,7 @@ export function buildSignDoc(
   const fee = {
     amount: [
       {
-        denom: "uluna",
+        denom: feeDenom,
         amount: integer("Fee", draft.fee, 1n, 2n ** 256n - 1n).toString(),
       },
     ],

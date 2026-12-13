@@ -1,41 +1,49 @@
+import { builtins, terraChain as terra, rehearsalId, suggestion } from "../networks.ts"
 // Main world. No account material or extension privileges live here.
 ;(() => {
-  const pledge = "pledgeway-rehearsal-1"
-  const terra = "phoenix-1"
-  const chains = [pledge, terra]
-  // Static chain metadata. Suggestions never change the signing network or endpoints.
+  const networks = new Map(builtins)
   function chainInfo(chainId) {
-    const currency = { coinDenom: "LUNA", coinMinimalDenom: "uluna", coinDecimals: 6 }
+    const n = networks.get(chainId)
+    const prefix = n.prefix
     return {
       chainId,
-      chainName: chainId === pledge ? "Pledge v3 · Hybrid consensus" : "Terra",
-      isTestnet: chainId === pledge,
-      bip44: { coinType: 330 },
-      alternativeBIP44s: [{ coinType: 118 }],
+      chainName: n.name,
+      isTestnet: chainId === rehearsalId,
+      bip44: { coinType: n.coin },
+      alternativeBIP44s: n.prefix === "terra" && !n.custom ? [{ coinType: 118 }] : [],
       bech32Config: {
-        bech32PrefixAccAddr: "terra",
-        bech32PrefixAccPub: "terrapub",
-        bech32PrefixValAddr: "terravaloper",
-        bech32PrefixValPub: "terravaloperpub",
-        bech32PrefixConsAddr: "terravalcons",
-        bech32PrefixConsPub: "terravalconspub",
+        bech32PrefixAccAddr: prefix,
+        bech32PrefixAccPub: prefix + "pub",
+        bech32PrefixValAddr: n.validatorPrefix,
+        bech32PrefixValPub: n.validatorPrefix + "pub",
+        bech32PrefixConsAddr: prefix + "valcons",
+        bech32PrefixConsPub: prefix + "valconspub",
       },
-      currencies: [currency],
-      feeCurrencies: [{ ...currency }],
-      stakeCurrency: { ...currency },
-      features: ["ibc-go", "ibc-transfer", "no-legacy-stdTx"],
+      currencies: [
+        { ...n.stakeCurrency },
+        ...n.feeCurrencies
+          .filter((c) => c.coinMinimalDenom !== n.denom)
+          .map((c) => ({ ...c })),
+      ],
+      feeCurrencies: n.feeCurrencies.map((c) => ({ ...c })),
+      stakeCurrency: { ...n.stakeCurrency },
+      features: [],
     }
+  }
+  function clearSuggestions() {
+    for (const id of networks.keys()) if (!builtins.has(id)) networks.delete(id)
   }
   const pending = new Map()
   // Dashboard widgets can request the same connection concurrently at startup.
   // Share only the outstanding prompt on this page for the same chain.
   const connecting = new Map()
   function enableChain(id) {
-    if (!connecting.has(id))
-      connecting.set(
-        id,
-        rpc("enable", id).finally(() => connecting.delete(id)),
-      )
+    if (!connecting.has(id)) {
+      const request = rpc("enable", id).finally(() => {
+        if (connecting.get(id) === request) connecting.delete(id)
+      })
+      connecting.set(id, request)
+    }
     return connecting.get(id)
   }
   const origin = location.origin
@@ -47,10 +55,12 @@
     return btoa(String.fromCharCode(...bytes))
   }
   function check(id) {
-    if (!chains.includes(id))
-      throw Error("Pledge Wallet supports only " + pledge + " and " + terra + ".")
+    if (!networks.has(id))
+      throw Error("Enable only a registered Cosmos chain. Suggest the chain first.")
   }
+  let active = true
   function rpc(method, chainId, data = {}) {
+    if (!active) return Promise.reject(Error("Wallet disconnected."))
     const id = crypto.randomUUID()
     return new Promise((resolve, reject) => {
       const timer = setTimeout(
@@ -61,10 +71,16 @@
         method === "ping" ? 3000 : 135000,
       )
       pending.set(id, { resolve, reject, timer })
-      window.postMessage(
-        { channel: "pledge-request", id, method, chainId, ...data },
-        origin,
-      )
+      try {
+        window.postMessage(
+          { channel: "pledge-request", id, method, chainId, ...data },
+          origin,
+        )
+      } catch (error) {
+        clearTimeout(timer)
+        pending.delete(id)
+        reject(error)
+      }
     })
   }
   window.addEventListener("message", (event) => {
@@ -76,6 +92,7 @@
       return
     const { id, result, error, changed } = event.data
     if (changed) {
+      if (event.data.disconnected) clearSuggestions()
       unavailable.clear()
       window.dispatchEvent(new Event("pledge_keystorechange"))
       if (window.keplr === provider)
@@ -90,12 +107,18 @@
     else job.resolve(result)
   })
   window.addEventListener("pagehide", () => {
+    active = false
+    connecting.clear()
+    clearSuggestions()
     for (const job of pending.values()) {
       clearTimeout(job.timer)
       job.reject(Error("Wallet disconnected."))
     }
     pending.clear()
     unavailable.clear()
+  })
+  window.addEventListener("pageshow", () => {
+    active = true
   })
   async function getKey(id) {
     check(id)
@@ -141,6 +164,20 @@
       signature,
     }
   }
+  async function signAmino(id, signer, doc) {
+    check(id)
+    const amino = JSON.stringify(doc)
+    if (!amino || amino.length > 16384 || typeof signer !== "string" || !signer)
+      throw Error("Invalid Amino request.")
+    const signed = JSON.parse(amino)
+    if (signed?.chain_id !== id) throw Error("Signer and transaction chains differ.")
+    const signature = await rpc("amino", id, { signer, amino })
+    return { signed, signature }
+  }
+  function getOfflineSignerOnlyAmino(id) {
+    const { getAccounts, signAmino } = getOfflineSigner(id)
+    return { getAccounts, signAmino }
+  }
   // Some connectors add their own methods and metadata to each signer.
   function getOfflineSigner(id) {
     if (unavailable.has(id)) {
@@ -149,6 +186,9 @@
       return {
         async getAccounts() {
           return []
+        },
+        async signAmino() {
+          check(id)
         },
         async signDirect() {
           check(id)
@@ -161,6 +201,7 @@
         const key = await getKey(id)
         return [{ address: key.bech32Address, algo: key.algo, pubkey: key.pubKey }]
       },
+      signAmino: (address, doc) => signAmino(id, address, doc),
       signDirect: (address, doc) => signDirect(id, address, doc),
     }
   }
@@ -175,7 +216,7 @@
     if (origin === "https://validator.tools" && unique.has(terra)) {
       for (const id of unique) {
         if (
-          !chains.includes(id) &&
+          !networks.has(id) &&
           typeof id === "string" &&
           /^[a-zA-Z0-9._-]{1,64}$/.test(id)
         ) {
@@ -199,7 +240,7 @@
       defaultOptions = value ?? { sign: {} }
     },
     async ping() {
-      await rpc("ping", pledge)
+      await rpc("ping", terra)
     },
     mode: "extension",
     isPledgeWallet: true,
@@ -211,13 +252,15 @@
         for (const id of skipped) unavailable.add(id)
       }
     },
-    async disable(ids = chains) {
+    async disable(ids = [...networks.keys()]) {
       const { supported } = checkIds(ids)
       if (supported.has(terra)) unavailable.clear()
       for (const id of supported) await rpc("disable", id)
     },
     getKey,
     signDirect,
+    signAmino,
+    getOfflineSignerOnlyAmino,
     getOfflineSigner,
     async getOfflineSignerAuto(id) {
       return getOfflineSigner(id)
@@ -227,10 +270,34 @@
       return chainInfo(id)
     },
     async getChainInfosWithoutEndpoints() {
-      return chains.map(chainInfo)
+      return [...networks.keys()].map(chainInfo)
     },
     async experimentalSuggestChain(info) {
-      check(info?.chainId)
+      const id = info?.chainId
+      if (builtins.has(id)) return
+      if (!info?.bip44) check(id)
+      const network = suggestion(id, info)
+      if (
+        networks.has(id) &&
+        JSON.stringify(networks.get(id)) !== JSON.stringify(network)
+      )
+        throw Error("Conflicting metadata for this chain.")
+      // Forward only the fields the offline wallet can review.
+      await rpc("suggest", id, {
+        info: {
+          chainId: id,
+          chainName: network.name,
+          bip44: { coinType: network.coin },
+          bech32Config: {
+            bech32PrefixAccAddr: network.prefix,
+            bech32PrefixValAddr: network.validatorPrefix,
+          },
+          stakeCurrency: network.stakeCurrency,
+          feeCurrencies: network.feeCurrencies,
+        },
+      })
+      networks.set(id, network)
+      unavailable.delete(id)
     },
   })
   window.pledgeWallet = provider
@@ -240,6 +307,8 @@
     // A second wallet may take over window.keplr after document_start.
     // Keep the aliases paired with the active provider in that case.
     window.getOfflineSigner ??= (...args) => window.keplr.getOfflineSigner(...args)
+    window.getOfflineSignerOnlyAmino ??= (...args) =>
+      window.keplr.getOfflineSignerOnlyAmino(...args)
     window.getOfflineSignerAuto ??= (...args) =>
       window.keplr.getOfflineSignerAuto(...args)
   }

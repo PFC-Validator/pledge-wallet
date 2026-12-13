@@ -1,12 +1,29 @@
 import { build } from "esbuild"
 import { resolve } from "node:path"
 
+for (const [name, id] of [
+  ["provider", "pledgeway-rehearsal-1"],
+  ["release", ""],
+]) {
+  await build({
+    entryPoints: ["extension/provider.js"],
+    bundle: true,
+    define: { __PLEDGE_ID__: JSON.stringify(id) },
+    outfile: "dist/test/" + name + ".js",
+  })
+}
 // Resolve the shared Station helpers using only the isolated wallet dependencies.
 await build({
-  entryPoints: ["test/wallet.test.mjs"],
+  entryPoints: [
+    "test/wallet.test.mjs",
+    "test/coin.test.mjs",
+    "test/amino.test.mjs",
+    "test/networks.test.mjs",
+  ],
+  define: { __PLEDGE_ID__: JSON.stringify("pledgeway-rehearsal-1") },
   alias: { bech32: resolve("node_modules/bech32") },
   bundle: true,
   platform: "node",
   format: "esm",
-  outfile: "dist/wallet.test.mjs",
+  outdir: "dist/test",
 })

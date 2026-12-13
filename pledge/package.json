@@ -32,10 +32,11 @@
   },
   "scripts": {
     "build": "tsc && node build.mjs",
-    "test": "node test/build.mjs && node --test dist/wallet.test.mjs test/provider-api.test.mjs",
-    "browser": "npm run build && node test/browser.mjs && node test/browser.mjs --legacy",
+    "build:rehearsal": "tsc && node build.mjs --rehearsal",
+    "test": "node test/build.mjs && node --test dist/test/*.test.js test/provider-api.test.mjs test/navigation.test.mjs test/revocation.test.mjs",
+    "browser": "npm run build:rehearsal && node test/browser.mjs && node test/browser.mjs --legacy",
     "start": "npm run build && node serve.mjs",
-    "extension": "npm run build && node test/browser.mjs --extension && node test/browser.mjs --extension --legacy && node test/provider.mjs && node test/provider.mjs --legacy && node test/validator-tools.mjs",
-    "demo": "npm run build && node demo-server.mjs"
+    "extension": "npm run build && node test/cosmos.mjs && npm run build:rehearsal && node test/browser.mjs --extension && node test/browser.mjs --extension --legacy && node test/provider.mjs && node test/provider.mjs --legacy && node test/validator-tools.mjs",
+    "demo": "npm run build:rehearsal && node demo-server.mjs"
   }
 }

@@ -6,14 +6,9 @@ import { MsgDelegate, MsgEditValidator } from "cosmjs-types/cosmos/staking/v1bet
 import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
 import { AuthInfo, TxBody, SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx"
 import { base64, type Account } from "./account.ts"
-import {
-  buildSignDoc,
-  chainId,
-  terraChain,
-  votes,
-  type DirectDraft,
-} from "./transaction.ts"
+import { buildSignDoc, votes, type DirectDraft } from "./transaction.ts"
 
+import { networkFor, type Network } from "./networks.ts"
 export interface DirectRequest {
   signer: string
   chainId: string
@@ -30,12 +25,13 @@ function parse(encoded: string) {
 
 // Derive a review only for the same messages the wallet can build itself.
 // Byte equality also binds all nested fields, the signer key, fee and sign mode.
-export function reviewDirect(account: Account, request: DirectRequest) {
-  if (
-    ![chainId, terraChain].includes(request.chainId) ||
-    request.signer !== account.address
-  )
-    throw Error("Wrong chain or signer.")
+export function reviewDirect(
+  account: Account,
+  request: DirectRequest,
+  suggested?: Network,
+) {
+  const network = networkFor(request.chainId, suggested)
+  if (request.signer !== account.address) throw Error("Wrong chain or signer.")
   if (typeof request.accountNumber !== "string") throw Error("Invalid account number.")
   const body = TxBody.decode(parse(request.bodyBytes))
   const auth = AuthInfo.decode(parse(request.authInfoBytes))
@@ -54,6 +50,8 @@ export function reviewDirect(account: Account, request: DirectRequest) {
     amount: "",
     vote: "",
     memo: body.memo,
+    feeDenom: auth.fee.amount[0]?.denom,
+    denom: network.denom,
     fee: auth.fee.amount[0]?.amount ?? "",
     gas: auth.fee.gasLimit.toString(),
     accountNumber: request.accountNumber,
@@ -115,6 +113,7 @@ export function reviewDirect(account: Account, request: DirectRequest) {
     draft,
     request.chainId,
     msg.typeUrl === LegacyVote.typeUrl,
+    network,
   )
   if (
     base64(doc.bodyBytes) !== request.bodyBytes ||
@@ -127,7 +126,10 @@ export function reviewDirect(account: Account, request: DirectRequest) {
   return {
     draft: Object.freeze(draft),
     approve: () => ({
-      pub_key: { type: algorithms[account.algo].amino, value: base64(account.publicKey) },
+      pub_key: {
+        type: algorithms[account.algo].amino,
+        value: base64(account.publicKey),
+      },
       signature: base64(account.sign(bytes)),
     }),
   }

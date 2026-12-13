@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm"
 import manifest from "../extension/manifest.json" with { type: "json" }
 
 const source = await readFile(
-  new URL("../extension/provider.js", import.meta.url),
+  new URL("../dist/test/provider.js", import.meta.url),
   "utf8",
 )
 const chain = "pledgeway-rehearsal-1"
@@ -14,7 +14,7 @@ const dashboard = "https://validator.tools"
 
 // No network, private keys or real extension here. Exercise the page-facing API with
 // the same structured-clone boundary as a window.postMessage to the isolated world.
-function page(existing = {}, origin = dashboard) {
+function page(existing = {}, origin = dashboard, script = source) {
   const requests = []
   const window = Object.assign(new EventTarget(), existing)
   function respond(data) {
@@ -27,7 +27,7 @@ function page(existing = {}, origin = dashboard) {
   }
   window.postMessage = (request, target) => {
     assert.equal(target, origin)
-    assert.ok([chain, terra].includes(request.chainId))
+    assert.ok([chain, terra, "cosmoshub-4", "sample-7"].includes(request.chainId))
     assert.equal(request.channel, "pledge-request")
     requests.push(structuredClone(request))
     let result
@@ -41,7 +41,7 @@ function page(existing = {}, origin = dashboard) {
     if (request.method === "sign") result = { signature: "BQY=" }
     queueMicrotask(() => respond({ id: request.id, result }))
   }
-  runInNewContext(source, {
+  runInNewContext(script, {
     window,
     location: { origin },
     crypto,
@@ -55,17 +55,14 @@ function page(existing = {}, origin = dashboard) {
   return { window, requests, respond }
 }
 
-test("both worlds inject on validator.tools and subdomains at document start", () => {
+test("both worlds load in top-level HTTPS documents and local demos only", () => {
   for (const world of ["MAIN", "ISOLATED"]) {
     const script = manifest.content_scripts.find((script) => script.world === world)
     assert.equal(script.run_at, "document_start")
-    assert.ok(script.matches.includes("https://validator.tools/*"))
-    assert.ok(script.matches.includes("https://*.validator.tools/*"))
-    assert.equal(
-      script.matches.some(
-        (match) => match.startsWith("http:") && match.includes("validator.tools"),
-      ),
-      false,
+    assert.equal(script.all_frames ?? false, false)
+    assert.deepEqual(
+      new Set(script.matches),
+      new Set(["https://*/*", "http://localhost/*", "http://127.0.0.1/*"]),
     )
   }
 })
@@ -147,6 +144,7 @@ test("per-chain approvals, keys and signatures remain scoped to explicit network
       ["sign", terra],
       ["disable", chain],
       ["disable", terra],
+      ["disable", "cosmoshub-4"],
     ],
   )
 })
@@ -270,4 +268,56 @@ test("other origins and invalid requests still reject a mixed list before openin
   const site = page()
   await assert.rejects(site.window.keplr.enable([terra, null]), /only/)
   assert.equal(site.requests.length, 0)
+})
+
+const currency = { coinDenom: "SAMPLE", coinMinimalDenom: "usample", coinDecimals: 6 }
+const info = {
+  chainId: "sample-7",
+  chainName: "Sample",
+  stakeCurrency: currency,
+  feeCurrencies: [currency],
+  bip44: { coinType: 118 },
+  bech32Config: { bech32PrefixAccAddr: "sample", bech32PrefixValAddr: "samplevaloper" },
+}
+test("release discovery excludes the shared rehearsal ID", async () => {
+  const release = await readFile(
+    new URL("../dist/test/release.js", import.meta.url),
+    "utf8",
+  )
+  const { window, requests } = page({}, "https://example.org", release)
+  assert.deepEqual(
+    Array.from(await window.keplr.getChainInfosWithoutEndpoints(), (x) => x.chainId),
+    [terra, "cosmoshub-4"],
+  )
+  await assert.rejects(window.keplr.enable(chain))
+  await assert.rejects(
+    window.keplr.experimentalSuggestChain({ ...info, chainId: chain }),
+  )
+  await assert.rejects(
+    window.keplr.experimentalSuggestChain({ ...info, chainId: "pledge-rehersal-1" }),
+  )
+  assert.equal(requests.length, 0)
+})
+test("suggestion, grant and Amino signing are separate requests", async () => {
+  const { window, requests } = page({}, "https://example.org")
+  const wallet = window.keplr
+  const id = info.chainId
+  await wallet.experimentalSuggestChain(info)
+  await wallet.enable(id)
+  const signer = window.getOfflineSignerOnlyAmino(id)
+  assert.equal(signer.signDirect, undefined)
+  const doc = { chain_id: id, memo: "original" }
+  const result = signer.signAmino("sample1test", doc)
+  doc.memo = "edited"
+  assert.equal((await result).signed.memo, "original")
+  assert.deepEqual(
+    requests.map((r) => r.method),
+    ["suggest", "enable", "amino"],
+  )
+  assert.equal(JSON.parse(requests.at(-1).amino).memo, "original")
+  await assert.rejects(signer.signAmino("sample1test", { ...doc, chain_id: terra }))
+  assert.equal(
+    (await wallet.getChainInfoWithoutEndpoints(id)).bech32Config.bech32PrefixAccAddr,
+    "sample",
+  )
 })

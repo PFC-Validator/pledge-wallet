@@ -2,11 +2,16 @@ import { secp256k1 } from "@noble/curves/secp256k1.js"
 import { ripemd160 } from "@noble/hashes/legacy.js"
 import { sha256 } from "@noble/hashes/sha2.js"
 import { HDKey } from "@scure/bip32"
-import { generateMnemonic, mnemonicToSeedWebcrypto, validateMnemonic } from "@scure/bip39"
+import {
+  generateMnemonic,
+  mnemonicToSeedWebcrypto,
+  validateMnemonic,
+} from "@scure/bip39"
 import { wordlist } from "@scure/bip39/wordlists/english.js"
 import {
   algorithms,
   derivationPath,
+  parsePath,
   type Algorithm,
   type CoinType,
 } from "./algorithms.ts"
@@ -14,7 +19,8 @@ import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js"
 import { addressFromBytes } from "../src/utils/addressBytes.ts"
 
 export const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes))
-const decode = (text: string) => Uint8Array.from(atob(text), (char) => char.charCodeAt(0))
+const decode = (text: string) =>
+  Uint8Array.from(atob(text), (char) => char.charCodeAt(0))
 const originalFormat = "pledge-wallet/mldsa65/v1"
 const utf8 = new TextEncoder()
 
@@ -66,14 +72,18 @@ function openAccount(
   path?: string,
   hub = false,
 ) {
-  if (hub && (algo !== "secp256k1" || !path?.startsWith("m/44'/118'/")))
+  const coinType = path === undefined ? undefined : parsePath(path).coin
+  const custom = coinType !== undefined && coinType !== 118 && coinType !== 330
+  if (custom && algo !== "secp256k1")
+    throw Error("A custom Cosmos path requires secp256k1.")
+  if (hub && (algo !== "secp256k1" || coinType !== 118))
     throw Error("Cosmos Hub requires secp256k1 and coin type 118.")
   if (!Object.hasOwn(algorithms, algo)) throw Error("Unsupported account type.")
   const publicKey = getPublicKey(seed, algo)
   const digest = sha256(publicKey)
   const address = addressFromBytes(
     algo === "secp256k1" ? ripemd160(digest) : digest.subarray(0, 20),
-    hub ? "cosmos" : "terra",
+    hub || custom ? "cosmos" : "terra",
   )
   // Legacy backups predate mnemonic accounts. New backups authenticate the algorithm and path.
   const format = hub
@@ -88,11 +98,15 @@ function openAccount(
   const account = {
     address,
     hub,
+    custom,
+    coinType,
     pathLabel: hub
       ? "Cosmos Hub 118"
-      : path?.includes("/118'")
-        ? "Terra legacy 118"
-        : "Terra 330",
+      : custom
+        ? "Cosmos · coin " + coinType
+        : coinType === 118
+          ? "Terra legacy 118"
+          : "Terra 330",
     publicKey,
     algo,
     path,
@@ -245,15 +259,11 @@ export async function restoreAccount(file: string, password: string) {
     const record = JSON.parse(file)
     const format = record.format
     if (typeof format !== "string") throw Error()
-    const match =
-      /^pledge-wallet\/v2\/(ml_dsa_65|secp256k1)\/(m\/44'\/(330|118)'\/0'\/0\/(0|[1-9][0-9]{0,6}))$/.exec(
-        format,
-      )
-    const hub =
-      /^pledge-wallet\/hub\/v1\/(m\/44'\/118'\/0'\/0\/(0|[1-9][0-9]{0,6}))$/.exec(format)
-    if (hub && Number(hub[2]) > 1000000) throw Error()
-    if (!hub && format !== originalFormat && (!match || Number(match[4]) > 1000000))
-      throw Error()
+    const match = /^pledge-wallet\/v2\/(ml_dsa_65|secp256k1)\/(.+)$/.exec(format)
+    const hub = /^pledge-wallet\/hub\/v1\/(.+)$/.exec(format)
+    const path = hub?.[1] ?? match?.[2]
+    if (path) parsePath(path)
+    else if (format !== originalFormat) throw Error()
     const salt = decode(record.salt),
       iv = decode(record.iv),
       encrypted = decode(record.encrypted)
@@ -267,7 +277,7 @@ export async function restoreAccount(file: string, password: string) {
     return openAccount(
       new Uint8Array(seed),
       hub ? "secp256k1" : match ? (match[1] as Algorithm) : "ml_dsa_65",
-      hub?.[1] ?? match?.[2],
+      path,
       !!hub,
     )
   } catch {
@@ -308,7 +318,8 @@ export function addAccount(
   name = "",
 ): Collection {
   const groups = book?.groups ?? []
-  if (groups.some((g) => g.accounts.includes(account))) return { groups, active: account }
+  if (groups.some((g) => g.accounts.includes(account)))
+    return { groups, active: account }
   const existing = root && groups.find((g) => g.root?.id === root.id)
   if (existing && existing.root !== root) root?.lock()
   const duplicate = groups.find((g) =>
@@ -363,7 +374,11 @@ export async function saveCollection(book: Collection, password: string) {
       groups: book.groups.map((g) => ({
         name: g.name,
         source: base64(secret(g.root ?? g.accounts[0])),
-        accounts: g.accounts.map(({ address, algo, path }) => ({ address, algo, path })),
+        accounts: g.accounts.map(({ address, algo, path }) => ({
+          address,
+          algo,
+          path,
+        })),
       })),
     }),
   )
@@ -434,19 +449,15 @@ export async function restoreCollection(
           throw Error()
         for (const item of entry.accounts) {
           const { path, algo, address } = item
-          const match = /^m\/44'\/(330|118)'\/0'\/0\/(0|[1-9][0-9]{0,6})$/.exec(
-            typeof path === "string" ? path : "",
-          )
-          if (!match && (group.root || path !== undefined || algo !== "ml_dsa_65"))
+          const parsed = typeof path === "string" ? parsePath(path) : undefined
+          if (!parsed && (group.root || path !== undefined || algo !== "ml_dsa_65"))
             throw Error()
           if (seen.has(address)) throw Error()
-          const hub = address.startsWith("cosmos1")
-          const selection: Selection = { algo, hub, coin: Number(match?.[1]) as CoinType }
-          const index = Number(match?.[2])
-          if (match && derivationPath(selection.coin, index) !== path) throw Error()
-          const a = group.root
-            ? group.root.derive(index, selection)
-            : openAccount(raw.slice(), algo, path, hub)
+          const hub = parsed?.coin === 118 && address.startsWith("cosmos1")
+          const a =
+            group.root && parsed
+              ? group.root.derive(parsed.index, { algo, hub, coin: parsed.coin })
+              : openAccount(raw.slice(), algo, path, hub)
           group.accounts.push(a)
           if (a.address !== address) throw Error()
           seen.add(address)

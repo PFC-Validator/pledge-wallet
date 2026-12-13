@@ -1,3 +1,4 @@
+import { builtins, rehearsalId } from "./networks.ts"
 import { useState, useEffect, useRef, type FormEvent, type ReactNode } from "react"
 import { version } from "./package.json"
 import { createRoot } from "react-dom/client"
@@ -166,24 +167,31 @@ function AccountPanel({
         {account ? (
           <>
             <h2>{title}</h2>
-            <code className="address">{account.address}</code>
+            {account.custom ? (
+              <p>Connect a dApp to see your chain address.</p>
+            ) : (
+              <code className="address">{account.address}</code>
+            )}
             {account.path && <small className="path">{account.path}</small>}
-            <div className="row">
-              <Copy text={account.address} label="Copy address" />
-              <button
-                className="sub"
-                onClick={() => setPanel(panel === "qr" ? "home" : "qr")}
-              >
-                <QrCode />
-                Receive
-              </button>
-            </div>
+            {!account.custom && (
+              <div className="row">
+                <Copy text={account.address} label="Copy address" />
+                <button
+                  className="sub"
+                  onClick={() => setPanel(panel === "qr" ? "home" : "qr")}
+                >
+                  <QrCode />
+                  Receive
+                </button>
+              </div>
+            )}
           </>
         ) : (
           <>
             <h2>Set up your wallet</h2>
             <p>
-              Create a test account or recover one with a seed phrase or encrypted backup.
+              Create a test account or recover one with a seed phrase or encrypted
+              backup.
             </p>
           </>
         )}
@@ -428,8 +436,8 @@ function Transaction({ account }: { account?: Account }) {
         {result ? (
           <>
             <p>
-              {account.label} signature verified locally. Nothing has been broadcast. Only
-              submit these bytes to your intended Pledge-3 node.
+              {account.label} signature verified locally. Nothing has been broadcast.
+              Only submit these bytes to your intended Pledge node.
             </p>
             <label>
               Signed transaction · Base64 TxRaw
@@ -473,8 +481,9 @@ function Transaction({ account }: { account?: Account }) {
               ))}
             </dl>
             <p className="warning">
-              Other rehearsal networks share this chain ID. A signature may work on more
-              than one network.
+              {chainId === rehearsalId
+                ? "Other rehearsal networks share this chain ID. A signature may work on more than one network."
+                : "Verify the network and transaction before signing."}
             </p>
             {error && <p role="alert">{error}</p>}
             <div className="row">
@@ -560,7 +569,7 @@ function Transaction({ account }: { account?: Account }) {
           <Field label="Gas limit">{input("gas", "Gas limit")}</Field>
         </div>
         <small>
-          Use current account and fee details from your Pledge-3 node. Fee and gas values
+          Use current account and fee details from your Pledge node. Fee and gas values
           are editable examples.
         </small>
         {error && <p role="alert">{error}</p>}
@@ -581,7 +590,12 @@ function Wallet() {
   const [setup, setSetup] = useState<SetupMode>()
   const [session, setSession] = useState(0)
   const { prompt, sites, disconnect } = useConnections(account)
-  const hub = account?.hub && !prompt && !setup && !manage
+  const hub = (account?.hub || account?.custom) && !prompt && !setup && !manage
+  const manual = !!chainId && !account?.hub && !account?.custom
+  const cosmosCoin =
+    prompt && prompt.chainId !== terraChain && prompt.chainId !== chainId
+      ? prompt.network.coin
+      : undefined
   const terraRequest = prompt?.chainId === terraChain
   const [compose, setCompose] = useState(false)
   function change(next?: Collection) {
@@ -630,12 +644,30 @@ function Wallet() {
       </header>
       <main>
         <div className="network">
-          <b>{hub ? "Cosmos Hub" : terraRequest ? "Terra mainnet" : "Pledge-3"}</b>
-          <code>{hub ? "cosmoshub-4" : (prompt?.chainId ?? chainId)}</code>
+          <b>
+            {hub
+              ? account?.custom
+                ? "Cosmos account"
+                : "Cosmos Hub"
+              : terraRequest
+                ? "Terra mainnet"
+                : (prompt?.network.name ??
+                  builtins.get(chainId)?.name ??
+                  "Cosmos wallet")}
+          </b>
+          <code>
+            {hub
+              ? account?.custom
+                ? account.pathLabel
+                : "cosmoshub-4"
+              : (prompt?.chainId ??
+                (chainId || (inExtension ? "Connect a dApp" : "Account management")))}
+          </code>
         </div>
         {setup && (
           <PhraseSetup
             terra={terraRequest}
+            cosmosCoin={cosmosCoin}
             connecting={!!prompt}
             mode={setup}
             cancel={() => setSetup(undefined)}
@@ -674,11 +706,13 @@ function Wallet() {
               account={account}
               onChange={change}
             />
-            {inExtension && account && !account.hub && (
+            {inExtension && account && (
               <>
-                <button className="wide" onClick={() => setCompose(true)}>
-                  New transaction <ArrowRight />
-                </button>
+                {manual && (
+                  <button className="wide" onClick={() => setCompose(true)}>
+                    New transaction <ArrowRight />
+                  </button>
+                )}
                 {!!sites.length && (
                   <section className="connections">
                     <strong>Connected sites</strong>
@@ -695,29 +729,25 @@ function Wallet() {
           </div>
           {hub && (
             <section className="tx hubNote">
-              <h3>Cosmos Hub address</h3>
+              <h3>{account.custom ? "Custom Cosmos account" : "Cosmos Hub address"}</h3>
               <p>
-                Use Copy address or Receive for your <code>cosmos1…</code> address.
-                Signing is available on Pledge-3 and Terra only.
-              </p>
-              <p>
-                For the same key on Pledge-3 or Terra, choose Terra legacy · 118 with
-                secp256k1 and the same index.
+                Use the extension to connect to a compatible dApp. Verify the address
+                and network in the connection request.
               </p>
             </section>
           )}
-          <div hidden={!!hub || !!prompt || (inExtension && !compose)}>
+          <div hidden={!manual || !!prompt || (inExtension && !compose)}>
             {inExtension && (
               <button className="sub" onClick={() => setCompose(false)}>
                 <ChevronLeft />
                 Wallet
               </button>
             )}
-            {!account?.hub && <Transaction account={account} />}
+            {manual && <Transaction account={account} />}
           </div>
         </div>
         <footer>
-          Built from Station · Cosmos direct signing · <span>v{version}</span>
+          Built from Station · Cosmos signing · <span>v{version}</span>
         </footer>
       </main>
     </>

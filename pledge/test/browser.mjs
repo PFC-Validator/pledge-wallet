@@ -11,14 +11,20 @@ import { fileURLToPath } from "node:url"
 import { bech32 } from "bech32"
 
 const extension = process.argv.includes("--extension")
-const directory = fileURLToPath(new URL("../dist/extension", import.meta.url))
+const directory = fileURLToPath(new URL("../dist/rehearsal/extension", import.meta.url))
 const browser = extension
   ? await chromium.launchPersistentContext("", {
       channel: "chromium",
       executablePath: process.env.CHROMIUM_PATH,
-      args: ["--disable-extensions-except=" + directory, "--load-extension=" + directory],
+      args: [
+        "--disable-extensions-except=" + directory,
+        "--load-extension=" + directory,
+      ],
     })
-  : await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined })
+  : await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH,
+      channel: process.env.CHROME_CHANNEL || undefined,
+    })
 try {
   const page = extension
     ? (browser.pages().find((p) => p.url().startsWith("chrome-extension:")) ??
@@ -42,7 +48,9 @@ try {
     assert.match(page.url(), /^chrome-extension:\/\/[a-p]{32}\/wallet\.html$/)
     await page.reload()
   } else {
-    await page.goto(new URL("../dist/pledge-wallet.html", import.meta.url).href)
+    await page.goto(
+      new URL("../dist/rehearsal/pledge-wallet.html", import.meta.url).href,
+    )
   }
   const version = extension
     ? await page.evaluate(() => chrome.runtime.getManifest().version)
@@ -86,7 +94,11 @@ try {
   await click("Restore from file")
   await page
     .locator('input[type="file"]')
-    .setInputFiles({ name: "wallet.json", mimeType: "application/json", buffer: backup })
+    .setInputFiles({
+      name: "wallet.json",
+      mimeType: "application/json",
+      buffer: backup,
+    })
   await fill("password", password)
   await click("Unlock account")
   assert.equal(await address(), original)
@@ -136,7 +148,9 @@ try {
     await click("New transaction")
   }
   await page.setViewportSize({ width: 375, height: 812 })
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  assert.ok(
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  )
   if (process.env.PREVIEW)
     await page.screenshot({ path: process.env.PREVIEW, fullPage: true })
   if (extension) await click("Wallet")
@@ -152,7 +166,9 @@ try {
   )
   assert.deepEqual(errors, [])
   assert.deepEqual(external, [])
-  console.log("Offline signing, restore, review, download, lock and mobile layout passed")
+  console.log(
+    "Offline signing, restore, review, download, lock and mobile layout passed",
+  )
 } finally {
   await browser.close()
 }
