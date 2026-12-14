@@ -32,7 +32,7 @@
   },
   "scripts": {
     "build": "tsc && node build.mjs",
-    "test": "node test/build.mjs && node --test dist/wallet.test.mjs test/provider-api.test.mjs",
+    "test": "node test/build.mjs && node --test dist/wallet.test.mjs test/provider-api.test.mjs test/registry-cli.test.mjs",
     "browser": "npm run build && node test/browser.mjs && node test/browser.mjs --legacy",
     "start": "npm run build && node serve.mjs",
     "extension": "npm run build && node test/browser.mjs --extension && node test/browser.mjs --extension --legacy && node test/provider.mjs && node test/provider.mjs --legacy && node test/validator-tools.mjs",

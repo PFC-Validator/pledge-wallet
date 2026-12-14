@@ -1,0 +1,21 @@
+[package]
+name = "pledge-portfolio-registry"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cosmwasm-std = "1.5.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.154"
+
+[profile.release]
+opt-level = "s"
+overflow-checks = true
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
