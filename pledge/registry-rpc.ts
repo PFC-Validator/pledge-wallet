@@ -1,0 +1,94 @@
+import { bech32 } from "bech32"
+import { QueryClientImpl as Wasm } from "cosmjs-types/cosmwasm/wasm/v1/query"
+
+type Chain = { id: string; rpc: string }
+
+function address(s: string) {
+  const d = bech32.decodeUnsafe(s)
+  const bytes = d && bech32.fromWordsUnsafe(d.words)
+  if (
+    !d ||
+    d.prefix !== "terra" ||
+    !bytes ||
+    ![20, 32].includes(bytes.length) ||
+    s !== s.toLowerCase()
+  )
+    throw Error("Enter a valid terra1 address.")
+  return s
+}
+function uint(s: string) {
+  if (typeof s !== "string" || !/^(0|[1-9]\d{0,77})$/.test(s))
+    throw Error("Missing or invalid block height.")
+  return BigInt(s)
+}
+type Status = {
+  node_info: { network: string }
+  sync_info: {
+    latest_block_height: string
+    latest_block_time: string
+    catching_up: boolean
+  }
+}
+type Result = { response: { code: number; value: string | null; height: string } }
+const hex = (data: Uint8Array) =>
+  Array.from(data, (b) => b.toString(16).padStart(2, "0")).join("")
+export function rpc(c: Chain, signal: AbortSignal) {
+  let height: bigint | undefined
+  async function get<T>(path: string): Promise<T> {
+    const r = await fetch(c.rpc + path, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+      redirect: "error",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      cache: "no-store",
+    })
+    if (!r.ok) throw Error("RPC unavailable (HTTP " + r.status + ").")
+    const data = await r.json()
+    if (!data.result) throw Error("RPC request failed. Refresh the page.")
+    return data.result
+  }
+  async function head() {
+    const { node_info, sync_info } = await get<Status>("/status")
+    if (node_info.network !== c.id)
+      throw Error("Unexpected chain ID. Check the network profile.")
+    const age = Date.now() - Date.parse(sync_info.latest_block_time)
+    if (sync_info.catching_up || !Number.isFinite(age) || Math.abs(age) > 120000)
+      throw Error("RPC block is stale. Check the network and device clock.")
+    height = uint(sync_info.latest_block_height)
+    if (!height) throw Error("Missing block height.")
+    return height
+  }
+  async function request(
+    service: string,
+    method: string,
+    data = new Uint8Array() as Uint8Array,
+  ) {
+    const at = height ?? (await head())
+    const q = new URLSearchParams({
+      path: JSON.stringify("/" + service + "/" + method),
+      data: "0x" + hex(data),
+      height: String(at),
+    })
+    const { response: r } = await get<Result>("/abci_query?" + q)
+    if (r.code !== 0 || r.height !== String(at))
+      throw Error(
+        "Could not read " + method + " at block " + at + ". Refresh to retry.",
+      )
+    return Uint8Array.from(atob(r.value ?? ""), (s) => s.charCodeAt(0))
+  }
+  const transport = { request }
+  const wasm = new Wasm(transport)
+  async function check(a: string, id: string) {
+    const info = await wasm.ContractInfo({ address: address(a) })
+    if (info.address !== a || String(info.contractInfo.codeId) !== id)
+      throw Error("Contract version changed. Review the deployment before continuing.")
+  }
+  async function smartText(a: string, query: object) {
+    const res = await wasm.SmartContractState({
+      address: address(a),
+      queryData: new TextEncoder().encode(JSON.stringify(query)),
+    })
+    return new TextDecoder("utf-8", { fatal: true }).decode(res.data)
+  }
+  return { head, check, smartText }
+}

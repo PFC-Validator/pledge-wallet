@@ -4,6 +4,10 @@ Sign a transfer, delegation or governance vote in your browser with an ML-DSA-65
 
 **Use disposable rehearsal accounts only.** This prototype has not been audited. Never enter the seed phrase of a funded wallet or a validator consensus key. Validator enrollment and block signing stay on the node.
 
+## Registry contract
+
+The [CosmWasm registry guide](registry/README.md) covers wallet tabs, Explorer pages, ownership transfer and chain metadata. The contract can be built and tested independently of the wallet.
+
 ## Open the wallet
 
 Use Node.js 24 or newer. From this repository run
