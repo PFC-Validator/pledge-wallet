@@ -11,9 +11,47 @@ This CosmWasm contract has one owner and three independently versioned sets of d
 
 Each publication must include its own current `expected_revision`. The owner or the chain's privileged sudo entry point can publish. Each change increments only the corresponding revision. Acceptance of a new owner advances all three revisions to invalidate outstanding drafts.
 
-## Deployment example
+## Predictable deployment on Terra and Pledge
 
-Build with `cargo test --locked` and `./build.sh` in this directory. The release build uses Rust 1.85.0 with the wasm32-unknown-unknown target and runs cosmwasm-check. The output is `target/wasm32-unknown-unknown/release/pledge_portfolio_registry.wasm`.
+Run the **Registry Wasm** workflow on the reviewed main commit or run `./optimize.sh` here with Docker, Rust and shasum. Both use the pinned Linux amd64 [CosmWasm optimizer](https://github.com/CosmWasm/optimizer) 0.16.1 image. The artifact contains `pledge_portfolio_registry.wasm`, `checksums.txt` and `address.json`. CI builds and predicts only. Use `./build.sh` for a separate local compiler check. Its output can have a different address.
+
+The proposed v1 deployment uses `MsgInstantiateContract2` with the standard Terra governance account as creator and migration admin, the UTF-8 salt `pledge.registry.v1`, and `fix_msg=false`. The proposer and code uploader can differ. Set the publication owner independently in the initialization JSON.
+
+The address depends on the exact optimized bytes, creator bytes and salt. Reuse the original artifact on every compatible lane. Code IDs, chain IDs and initialization JSON may differ. Confirm the target's governance account and Instantiate2 support first. An ordinary wallet executing instantiate2 creates a different address, even if it sets governance as admin.
+
+### Prepare a governance proposal
+
+1. Unpack the reviewed CI artifact into `artifacts/`. Run `(cd artifacts && shasum -a 256 -c checksums.txt)` and compare the hash and predicted address with the approved release. Preserve the original bundle for future lanes.
+2. Upload the Wasm through the target's approved code upload process with permission for governance to instantiate, or reuse an existing matching code ID. Set `NODE` to the lane's trusted CometBFT RPC and `CODE_ID` to that chain's numeric ID. Verify the uploaded bytes before preparing the proposal.
+
+   ```sh
+   terrad query wasm code "$CODE_ID" uploaded.wasm --node "$NODE"
+   cmp artifacts/pledge_portfolio_registry.wasm uploaded.wasm
+   ```
+
+3. Save the initialization example below as `init.json` with the intended owner, lane, home name and menu. Set `CHAIN_ID`, `PROPOSER` (a public address) and `DEPOSIT` (including denom) for the target. Run the helper with Pledge's `terrad` and `jq`.
+
+   ```sh
+   ./proposal.sh artifacts "$CODE_ID" init.json "$CHAIN_ID" "$PROPOSER" "$DEPOSIT" > proposal.unsigned.json
+   ```
+
+   The helper recalculates the address with `terrad query wasm build-address` and checks it against the bundle. It generates an unsigned transaction. Verify the lane, owner, permissions, fees, gas and deposit before signing and submitting through governance. The helper does not query the supplied code ID.
+
+4. After execution, check the contract at the predicted address and query its configuration and menus.
+
+   ```sh
+   address=$(jq -r .predicted_address artifacts/address.json)
+   terrad query wasm contract "$address" --node "$NODE"
+   terrad query wasm contract-state smart "$address" '{"config":{}}' --node "$NODE"
+   terrad query wasm contract-state smart "$address" '{"wallet":{}}' --node "$NODE"
+   terrad query wasm contract-state smart "$address" '{"explorer":{}}' --node "$NODE"
+   ```
+
+   Verify the code ID, creator, admin, owner, chain ID and lane. Pin the address and verified code ID per lane. A shared address does not identify a network.
+
+To preserve an existing address after a code change, governance can migrate the instance to a compatible new build with a migration entry point. Update client code ID pins after verification. A fresh instantiation of different Wasm yields a different address.
+
+## Initialization example
 
 For a Phoenix deployment, use an actual DAO address in place of the placeholder.
 

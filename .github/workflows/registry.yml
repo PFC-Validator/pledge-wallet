@@ -1,0 +1,48 @@
+name: Registry Wasm
+
+on:
+  pull_request:
+    paths:
+      - 'registry/**'
+      - '.github/workflows/registry.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'registry/**'
+      - '.github/workflows/registry.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  registry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: registry
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo test --locked
+      - name: Optimize Wasm and predict the governance address
+        run: ./optimize.sh
+      - name: Show the candidate deployment
+        run: |
+          {
+            echo "### Registry candidate for $GITHUB_SHA"
+            echo '```json'
+            cat artifacts/address.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pledge-registry-${{ github.sha }}
+          path: |
+            registry/artifacts/pledge_portfolio_registry.wasm
+            registry/artifacts/checksums.txt
+            registry/artifacts/address.json
+          if-no-files-found: error
+          compression-level: 0
