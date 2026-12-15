@@ -1247,3 +1247,19 @@ input[type="checkbox"] {
 .actions[data-panel="home"] .bankCoin button.sub {width:34px;height:36px;min-height:36px;justify-content:center;padding:0;color:var(--muted)}
 .actions[data-panel="home"] .bankCoin small {text-align:left}
 .actions[data-panel="home"] .bankNative {text-align:right}
+
+.activeChain {width:auto;max-width:52%;font-weight:650;min-height:38px;padding:6px 10px}
+.chainContext {margin:0;overflow-wrap:anywhere;text-align:left}
+.chainPicker,.chainResults {display:grid;gap:8px;min-width:0}
+.chainPicker .chainSearch {display:flex;align-items:center;gap:8px}
+.chainSearch input {flex:1;min-width:0}
+.chainResults {max-height:255px;overflow:auto;overscroll-behavior:contain;gap:0}
+.chainResults button.sub {display:flex;width:100%;text-align:left;justify-content:space-between;border-bottom:1px solid var(--line);border-radius:0;padding:9px}
+.chainResults button:focus-visible {outline-offset:-3px}
+.chainResults small,.inactiveChain small {display:block;text-align:left;margin:2px 0 0;color:var(--muted)}
+.inactiveChain {padding:10px;border-radius:10px;background:#f4f5fb;font-size:14px;overflow-wrap:anywhere}
+.balances[hidden] {display:none}
+.bankCoin strong,.bankCoin code {display:block;margin-top:4px;overflow-wrap:anywhere}
+.actions[data-panel="home"] .bankCoin button.addDetails {width:auto;color:#2335bd}
+.swapAsset select {max-width:48%}
+.swapAsset output,.swapTerms b {overflow-wrap:anywhere}

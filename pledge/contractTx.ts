@@ -5,6 +5,8 @@ import { BinaryWriter } from "cosmjs-types/binary"
 import { sha256 } from "@noble/hashes/sha2.js"
 import { base64, type Account } from "./account.ts"
 import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
+import { terraChain } from "./networks.ts"
+import type { Chain } from "./publicRegistry.ts"
 import { registry } from "./registry-pin.ts"
 import { algorithms } from "./algorithms.ts"
 
@@ -42,18 +44,20 @@ export function voteTx(
   options: TxOptions,
   proposalId: bigint,
   option: MsgVote["option"],
+  chain: Chain,
 ) {
   if (
     account.custom ||
     account.hub ||
     !account.address.startsWith("terra1") ||
+    (chain !== "pledge-2" && (chain !== "terra2" || account.algo !== "secp256k1")) ||
     proposalId < 1n ||
     proposalId >= 1n << 64n ||
     ![1, 2, 3, 4].includes(option)
   )
-    throw Error("Invalid Pledge vote.")
+    throw Error("Invalid vote.")
   const msg: MsgVote = { proposalId, voter: account.address, option, metadata: "" }
-  return singleTx(account, options, registry.id, {
+  return singleTx(account, options, chain === "terra2" ? terraChain : registry.id, {
     typeUrl: MsgVote.typeUrl,
     value: MsgVote.encode(msg).finish(),
   })

@@ -1,4 +1,6 @@
 import {
+  directory,
+  terraGovernance,
   voteRelay,
   voteHistory,
   relay,
@@ -61,7 +63,9 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 })
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (
-    (message?.kind === "vote" ||
+    (message?.kind === "directory" ||
+      message?.kind === "terra-governance" ||
+      message?.kind === "vote" ||
       message?.kind === "vote-history" ||
       message?.kind === "registry" ||
       message?.kind === "balances" ||
@@ -71,15 +75,19 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     sender.url === chrome.runtime.getURL("wallet.html")
   ) {
     const response =
-      message.kind === "vote"
-        ? voteRelay(message.path, message.tx)
-        : message.kind === "vote-history"
-          ? voteHistory(message.proposal, message.voter)
-          : message.kind === "balances"
-            ? balances(message.slug, message.path)
-            : message.kind === "swap"
-              ? swapRelay(message.slug, message.path, message.tx)
-              : relay(message.path, message.tx)
+      message.kind === "directory"
+        ? directory()
+        : message.kind === "terra-governance"
+          ? terraGovernance(message.path)
+          : message.kind === "vote"
+            ? voteRelay(message.slug, message.path, message.tx)
+            : message.kind === "vote-history"
+              ? voteHistory(message.slug, message.proposal, message.voter)
+              : message.kind === "balances"
+                ? balances(message.slug, message.path)
+                : message.kind === "swap"
+                  ? swapRelay(message.slug, message.path, message.tx)
+                  : relay(message.path, message.tx)
     response.then(
       (result) => reply({ result }),
       (e) => reply({ error: message.kind === "balances" ? relayReason(e) : true }),

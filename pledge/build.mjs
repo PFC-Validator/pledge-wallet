@@ -103,6 +103,7 @@ const directory = out + (firefox ? "/firefox" : "/extension")
 async function scripts(entryPoints, format) {
   const bundle = await build({
     entryPoints,
+    minify: format === "iife",
     format,
     bundle: true,
     define,

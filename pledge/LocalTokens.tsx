@@ -20,20 +20,22 @@ export function Logo({ pixels }: { pixels?: Token["pixels"] }) {
 
 export function LocalTokens({
   signer,
+  preset,
   back,
   download,
   online,
 }: {
+  preset?: { chain: string; denom: string; onSave: (t: Token) => void }
   signer: Account
   back: () => void
-  download: (name: string, contents: string) => void
+  download?: (name: string, contents: string) => void
   online: boolean
 }) {
   const account = signer.address
-  const [chain, setChain] = useState<string>(pin.id)
+  const [chain, setChain] = useState<string>(preset?.chain ?? pin.id)
   const [registry, setRegistry] = useState(false)
   const [list, setList] = useState<Token[]>([])
-  const [mode, setMode] = useState<"list" | "add" | Token>("list")
+  const [mode, setMode] = useState<"list" | "add" | Token>(preset ? "add" : "list")
   const [pixels, setPixels] = useState<Token["pixels"]>()
   const [error, setError] = useState("")
   const [imageError, setImageError] = useState("")
@@ -87,6 +89,7 @@ export function LocalTokens({
           }
         : undefined
       setList(await tokens(account, { before: editing, after }))
+      if (preset && after) return preset.onSave(after)
       change("list")
     } catch (e) {
       setError((e as Error).message)
@@ -111,7 +114,7 @@ export function LocalTokens({
   useEffect(() => {
     heading.current?.focus()
   }, [mode, registry])
-  if (registry)
+  if (registry && download)
     return (
       <PublicRegistry
         account={signer}
@@ -129,7 +132,7 @@ export function LocalTokens({
         <button
           className="sub"
           disabled={busy && ready}
-          onClick={() => (mode === "list" ? back() : change("list"))}
+          onClick={() => (mode === "list" || preset ? back() : change("list"))}
         >
           <ChevronLeft />
           Back
@@ -186,14 +189,14 @@ export function LocalTokens({
             <input
               name="chain"
               required
-              readOnly={!!editing}
+              readOnly={!!editing || !!preset}
               value={chain}
               onChange={(e) => setChain(e.target.value)}
               placeholder={pin.id}
               maxLength={64}
             />
           </label>
-          {!editing && (
+          {!editing && !preset && (
             <div className="row">
               <button type="button" className="sub" onClick={() => setChain(pin.id)}>
                 Pledge-2
@@ -212,8 +215,8 @@ export function LocalTokens({
             <input
               name="denom"
               required
-              readOnly={!!editing}
-              defaultValue={editing?.denom}
+              readOnly={!!editing || !!preset}
+              defaultValue={editing?.denom ?? preset?.denom}
               placeholder="uluna, ibc/… or terra1…"
               maxLength={512}
             />

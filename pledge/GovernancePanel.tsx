@@ -3,9 +3,10 @@ import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react"
 import type { Account } from "./account.ts"
 import { governance } from "./walletTabs.ts"
 import type { Session } from "./publicRegistry.ts"
-import { registry } from "./registry-pin.ts"
+import { chains, type Chain } from "./publicRegistry.ts"
 import { useReviewReady } from "./reviewDecision.ts"
 import {
+  governanceSession,
   choices,
   proposal,
   accountVote,
@@ -23,7 +24,7 @@ export function ProposalList({
   session,
   open,
 }: {
-  session: Session
+  session?: Session
   open: (id: string) => void
 }) {
   const [recent, setRecent] = useState(false)
@@ -35,15 +36,19 @@ export function ProposalList({
     let active = true
     setResult(undefined)
     setFailed(false)
-    governance(session, recent, pages.at(-1)).then(
-      (r) => {
-        if (active) setResult(r)
-      },
-      () => {
-        if (active) setFailed(true)
-      },
-    )
+    const task = new AbortController()
+    Promise.resolve(session ?? governanceSession("terra2", task.signal))
+      .then((s) => governance(s, recent, pages.at(-1)))
+      .then(
+        (r) => {
+          if (active) setResult(r)
+        },
+        () => {
+          if (active) setFailed(true)
+        },
+      )
     return () => {
+      task.abort()
       active = false
     }
   }, [session, recent, pages])
@@ -127,10 +132,12 @@ export function ProposalList({
 }
 type Review = Awaited<ReturnType<typeof prepareVote>>
 export function Voting({
+  chain,
   id,
   account,
   back,
 }: {
+  chain: Chain
   id: string
   account: Account
   back: () => void
@@ -147,8 +154,12 @@ export function Voting({
   const [seconds, setSeconds] = useState(0)
   const ready = useReviewReady(review)
   const controller = useRef<AbortController | null>(null)
+  const network = chains[chain]
   const compatible =
-    !account.hub && !account.custom && account.address.startsWith("terra1")
+    (chain !== "terra2" || account.algo === "secp256k1") &&
+    !account.hub &&
+    !account.custom &&
+    account.address.startsWith("terra1")
   const readError = "The vote lookup failed. Refresh to check again."
   useEffect(() => {
     const task = new AbortController()
@@ -157,19 +168,21 @@ export function Voting({
     setProposal(undefined)
     setCurrent("")
     choose(undefined)
-    proposal(id, task.signal).then(
+    proposal(chain, id, task.signal).then(
       (data) => {
         if (!task.signal.aborted) setProposal(data)
       },
       () => {
         if (!task.signal.aborted)
           setError(
-            "Could not verify this Pledge-2 proposal. Check the number and refresh.",
+            "Could not verify this " +
+              network.name +
+              " proposal. Check the number and refresh.",
           )
       },
     )
     return () => task.abort()
-  }, [attempt, id, account])
+  }, [attempt, id, account, chain])
   useEffect(() => {
     if (!p) return
     const tick = () =>
@@ -231,7 +244,7 @@ export function Voting({
         setProposal(undefined)
         setCurrent("")
         try {
-          const next = await proposal(id, signal)
+          const next = await proposal(chain, id, signal)
           if (next.session.height < BigInt(result.confirmed)) throw Error()
           const label = await accountVote(next, account.address)
           if (!signal.aborted) {
@@ -284,7 +297,7 @@ export function Voting({
       {p && (
         <div className="govCard">
           <small>
-            Pledge-2 · Proposal #{p.id} · {statuses[p.status]}
+            {network.name} · Proposal #{p.id} · {statuses[p.status]}
           </small>
           <h3>
             <bdi>{p.title}</bdi>
@@ -301,16 +314,17 @@ export function Voting({
               <small>Voter · {account.label}</small>
               <code>{account.address}</code>
               <small>
-                {registry.id} · Fee {fee} uluna · Gas {String(gas)}
+                {network.id} · Fee {fee} uluna · Gas {String(gas)}
                 <br />
                 Account {String(review.number)} · Sequence {String(review.sequence)} ·
                 Timeout block {String(review.timeout)}
               </small>
               <p className="swapWarning">
                 Your vote is public.{" "}
-                {review.previous && "This replaces your entire previous vote. "}Use test
-                funds only. Other rehearsals share this chain ID and may accept the
-                signature.
+                {review.previous && "This replaces your entire previous vote. "}
+                {chain === "terra2"
+                  ? "Terra mainnet uses real funds."
+                  : "Use test funds only. Other rehearsals share this chain ID and may accept the signature."}
               </p>
               <label className="swapConsent">
                 <input
@@ -327,7 +341,7 @@ export function Voting({
                 disabled={!approved || !ready || !seconds || !!busy}
                 onClick={submit}
               >
-                Sign and vote on Pledge-2
+                Sign and vote on {network.name}
               </button>
               <button className="secondary" onClick={() => setReview(undefined)}>
                 Cancel
@@ -371,7 +385,10 @@ export function Voting({
               )}
               <small>Block {String(p.session.height)}</small>
               {!compatible ? (
-                <small>Select a Pledge account to check your vote or vote.</small>
+                <small>
+                  Select {chain === "terra2" ? "a secp256k1 Terra" : "a Pledge"} account
+                  to check your vote or vote.
+                </small>
               ) : (
                 p.status !== 1 && (
                   <>
@@ -384,7 +401,7 @@ export function Voting({
                       <>
                         <small>
                           Checking your vote or reviewing a choice shares your public
-                          address with the Pledge-2 RPC.
+                          address with the {network.name} RPC.
                         </small>
                         <button
                           className="secondary"

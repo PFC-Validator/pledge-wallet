@@ -4,7 +4,8 @@ import { QueryClientImpl as Bank } from "cosmjs-types/cosmos/bank/v1beta1/query"
 import type { Account } from "./account.ts"
 import { balanceEndpoint } from "./balance-route.ts"
 import { contractTx, submitTx } from "./contractTx.ts"
-import { chains, type Chain } from "./publicRegistry.ts"
+import { bankDirectory, type Directory } from "./bankMetadata.ts"
+import { chains, openRegistry, type Chain } from "./publicRegistry.ts"
 import { registry } from "./registry-pin.ts"
 import { rpc, RpcReadError } from "./registry-rpc.ts"
 import { reviewRemaining, reviewLifetime } from "./reviewTime.ts"
@@ -15,15 +16,29 @@ export const router = "terra1txm8xcy8mete9e5zh5ktqr4jm4cq4ja8djttg3zkqll64x4ksq7
 const factory = "terra14x9fr055x5hvr48hzy2t4q7kvjvfttsvxusa4xsdcy702mnzsvuqprer8r"
 const routerHash = "085456994918f9ca688e00955974869578c97b9e4f7b0f4d0287e30062d74e75"
 const factoryHash = "363b4859ac08d9acbf2387b864cf74d3f7954ac34b52acae9d9d71c6fdde1dd1"
-export { denoms }
-export type Asset = keyof typeof denoms
+export type Asset = { denom: string; symbol: string; decimals: number }
+type Market = {
+  chain: Chain
+  assets: Map<string, Asset>
+  pairs: Map<string, Set<string>>
+  height: bigint
+  hasRegistry: boolean
+}
 const max = (1n << 128n) - 1n
 export class SwapError extends Error {}
-export function units(value: string) {
-  if (typeof value !== "string" || !/^(0|[1-9]\d{0,32})(\.\d{1,6})?$/.test(value))
-    throw new SwapError("Enter an amount with up to six decimal places.")
+export function units(value: string, decimals = 6) {
+  if (
+    !Number.isInteger(decimals) ||
+    decimals < 0 ||
+    decimals > 30 ||
+    typeof value !== "string" ||
+    !/^(0|[1-9]\d{0,38})(\.\d{1,30})?$/.test(value)
+  )
+    throw new SwapError("Enter a positive decimal amount.")
   const [whole, part = ""] = value.split(".")
-  const n = BigInt(whole + part.padEnd(6, "0"))
+  if (part.length > decimals)
+    throw new SwapError("Use at most " + decimals + " decimal places.")
+  const n = BigInt(whole + part.padEnd(decimals, "0"))
   if (n <= 0n || n > max)
     throw new SwapError("Enter a positive amount within the token limit.")
   return n
@@ -37,12 +52,106 @@ function positive(value: unknown) {
     throw new SwapError("Invalid or zero output. Try a different amount.")
   return BigInt(value)
 }
-export function route(from: Asset, to: Asset) {
-  if (!Object.hasOwn(denoms, from) || !Object.hasOwn(denoms, to) || from === to)
-    throw new SwapError("Select two different supported tokens.")
-  const path: Asset[] =
-    from === "LUNA" || to === "LUNA" ? [from, to] : [from, "LUNA", to]
-  const native = (token: Asset) => ({ native_token: { denom: denoms[token] } })
+// Astroport enumerates all pools, including CW20s. This signer sends bank
+// coins only. A label alone can never create a market or pick a contract.
+export async function readMarket(
+  chain: Chain,
+  height: bigint,
+  query: (query: object) => Promise<string>,
+  directory: Directory,
+  signal: AbortSignal,
+  progress?: (n: number) => void,
+) {
+  const known = new Map<string, Asset>()
+  for (const [denom, t] of directory)
+    known.set(denom, { denom, symbol: t.symbol, decimals: t.decimals })
+  for (const [symbol, denom] of Object.entries(denoms))
+    known.set(denom, { denom, symbol, decimals: 6 })
+  const pairs = new Map<string, Set<string>>()
+  const cursors = new Set<string>()
+  function connect(a: string, b: string) {
+    if (!pairs.has(a)) pairs.set(a, new Set())
+    pairs.get(a)!.add(b)
+  }
+  let count = 0
+  let start_after: unknown
+  for (let page = 0; page < 100; page++) {
+    signal.throwIfAborted()
+    const rows = JSON.parse(await query({ pairs: { limit: 30, start_after } })).pairs
+    if (!Array.isArray(rows) || rows.length > 30) throw Error("Invalid pair page")
+    signal.throwIfAborted()
+    count += rows.length
+    progress?.(count)
+    if (!rows.length) {
+      if (!pairs.size) throw new SwapError("No supported bank token pairs found.")
+      const assets = new Map(
+        [...known]
+          .filter(([k]) => pairs.has(k))
+          .sort((a, b) => a[1].symbol.localeCompare(b[1].symbol)),
+      )
+      return { chain, height, assets, pairs, hasRegistry: directory.size > 0 }
+    }
+    for (const row of rows) {
+      const info = row?.asset_infos
+      if (!Array.isArray(info) || info.length !== 2) continue
+      const a = info[0]?.native_token?.denom,
+        b = info[1]?.native_token?.denom
+      if (a === b || !known.has(a) || !known.has(b)) continue
+      connect(a, b)
+      connect(b, a)
+    }
+    start_after = rows.at(-1)?.asset_infos
+    const key = JSON.stringify(start_after)
+    if (!Array.isArray(start_after) || key.length > 2048 || cursors.has(key))
+      throw Error("Invalid factory cursor")
+    cursors.add(key)
+  }
+  throw Error("Too many factory pages")
+}
+const cache = new Map<Chain, { market: Market; expires: number }>()
+export async function discover(
+  chain: Chain,
+  signal: AbortSignal,
+  refresh = false,
+  progress?: (n: number) => void,
+) {
+  const saved = cache.get(chain)
+  if (!refresh && saved && saved.expires > Date.now()) return saved.market
+  const [{ client, height }, directory] = await Promise.all([
+    exchange(chain, signal),
+    openRegistry(signal)
+      .then((s) => bankDirectory(s, chain, signal))
+      .catch(() => new Map()),
+  ])
+  const market = await readMarket(
+    chain,
+    height,
+    (q) => client.smartText(factory, q),
+    directory,
+    signal,
+    progress,
+  )
+  signal.throwIfAborted()
+  if (directory.size) cache.set(chain, { market, expires: Date.now() + 300000 })
+  return market
+}
+export function routes(m: Market, from: string) {
+  const neighbors = m.pairs.get(from)
+  const available = new Map<string, string[]>()
+  if (!neighbors) return available
+  for (const to of neighbors) available.set(to, [from, to])
+  for (const via of [denoms.LUNA, ...neighbors]) {
+    if (!neighbors.has(via)) continue
+    for (const to of m.pairs.get(via) ?? [])
+      if (to !== from && !available.has(to)) available.set(to, [from, via, to])
+  }
+  return available
+}
+export function route(m: Market, from: string, to: string) {
+  const ids = routes(m, from).get(to)
+  if (!ids) throw new SwapError("No supported Astroport route for this pair.")
+  const path = ids.map((id) => m.assets.get(id)!)
+  const native = (asset: Asset) => ({ native_token: { denom: asset.denom } })
   return {
     path,
     operations: path.slice(1).map((token, i) => ({
@@ -70,41 +179,7 @@ export function unavailable(chain: Chain, account: Account) {
       ? "Select a secp256k1 Terra account to swap."
       : "Select a Pledge account to swap."
 }
-export async function quoteSwap(
-  chain: Chain,
-  from: Asset,
-  to: Asset,
-  input: string,
-  bps: number,
-  signal: AbortSignal,
-) {
-  if (!Object.hasOwn(chains, chain)) throw new SwapError("Unsupported network.")
-  for (let attempt = 0; ; attempt++) {
-    signal.throwIfAborted()
-    try {
-      return await readQuote(chain, from, to, input, bps, signal)
-    } catch (e) {
-      signal.throwIfAborted()
-      if (
-        attempt >= 2 ||
-        e instanceof SwapError ||
-        (e instanceof RpcReadError && !e.retryable)
-      )
-        throw e
-      await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 400 : 1100))
-    }
-  }
-}
-async function readQuote(
-  chain: Chain,
-  from: Asset,
-  to: Asset,
-  input: string,
-  bps: number,
-  signal: AbortSignal,
-) {
-  const offer = units(input)
-  const { operations, path } = route(from, to)
+async function exchange(chain: Chain, signal: AbortSignal) {
   const network = chains[chain]
   async function request(path: string, tx?: string) {
     signal.throwIfAborted()
@@ -118,9 +193,6 @@ async function readQuote(
     return reply.result
   }
   const client = rpc({ id: network.id, rpc: balanceEndpoint(chain) }, signal, request)
-  const until = reviewRemaining()
-  const remaining = () =>
-    Math.min(until() - (reviewLifetime - 60000), signal.aborted ? 0 : 60000)
   const height =
     chain === "pledge-2"
       ? await client.pin(router, "4035", routerHash, registry.anchor, registry.hash)
@@ -133,6 +205,50 @@ async function readQuote(
   ])
   if (JSON.parse(config).astroport_factory !== factory)
     throw new SwapError("Unexpected Astroport factory. Cannot quote this route.")
+  return { client, network, request, height }
+}
+export async function quoteSwap(
+  market: Market,
+  source: string,
+  target: string,
+  input: string,
+  bps: number,
+  signal: AbortSignal,
+) {
+  if (!Object.hasOwn(chains, market.chain)) throw new SwapError("Unsupported network.")
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted()
+    try {
+      return await readQuote(market, source, target, input, bps, signal)
+    } catch (e) {
+      signal.throwIfAborted()
+      if (
+        attempt >= 2 ||
+        e instanceof SwapError ||
+        (e instanceof RpcReadError && !e.retryable)
+      )
+        throw e
+      await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 400 : 1100))
+    }
+  }
+}
+async function readQuote(
+  market: Market,
+  source: string,
+  target: string,
+  input: string,
+  bps: number,
+  signal: AbortSignal,
+) {
+  const chain = market.chain
+  const { operations, path } = route(market, source, target)
+  const from = path[0],
+    to = path.at(-1)!
+  const offer = units(input, from.decimals)
+  const until = reviewRemaining()
+  const remaining = () =>
+    Math.min(until() - (reviewLifetime - 60000), signal.aborted ? 0 : 60000)
+  const { client, network, request, height } = await exchange(chain, signal)
   const output = positive(
     JSON.parse(
       await client.smartText(router, {
@@ -155,20 +271,23 @@ async function readQuote(
     const address = account.address
     const bank = new Bank(client.transport)
     async function check(token: Asset, needed: bigint) {
-      const denom = denoms[token]
+      const denom = token.denom
       const { balance } = await bank.SpendableBalanceByDenom({ address, denom })
       if (balance && balance.denom !== denom) throw Error("Unexpected token.")
       if (!balance || balance.amount === "0" || positive(balance.amount) < needed)
         throw new SwapError(
           "Insufficient spendable " +
-            token +
-            (token === "LUNA" ? " including the network fee." : "."),
+            token.symbol +
+            (denom === denoms.LUNA ? " including the network fee." : "."),
         )
     }
     await Promise.all(
-      from === "LUNA"
+      source === denoms.LUNA
         ? [check(from, offer + fee)]
-        : [check(from, offer), check("LUNA", fee)],
+        : [
+            check(from, offer),
+            check({ denom: denoms.LUNA, symbol: "LUNA", decimals: 6 }, fee),
+          ],
     )
     const { info } = await new Auth(client.transport).AccountInfo({ address })
     if (!info || info.address !== address) throw Error("Invalid account.")
@@ -188,7 +307,7 @@ async function readQuote(
           to: address,
         },
       },
-      funds: [{ denom: denoms[from], amount: String(offer) }],
+      funds: [{ denom: from.denom, amount: String(offer) }],
     })
     return {
       address,

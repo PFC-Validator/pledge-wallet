@@ -43,7 +43,7 @@ const height = String(BigInt(registry.anchor) + 200n)
 const terra = process.argv.includes("--terra")
 const pq = !rehearsal && !terra
 const network = terra ? "phoenix-1" : registry.id
-let wrongLane = true
+let wrongLane = false
 let broken = false,
   funded = false,
   hash,
@@ -152,7 +152,7 @@ try {
           contractInfo: { codeId: input.address === router ? 4035n : 3108n },
         }
       } else {
-        assert.equal(input.address, router)
+        assert.ok([router, factory].includes(input.address))
         const query = JSON.parse(Buffer.from(input.queryData))
         if (query.simulate_swap_operations) {
           assert.equal(query.simulate_swap_operations.offer_amount, "1250000")
@@ -169,7 +169,27 @@ try {
         response = {
           data: Buffer.from(
             JSON.stringify(
-              query.config ? { astroport_factory: factory } : { amount: "40001" },
+              query.pairs
+                ? {
+                    pairs: query.pairs.start_after
+                      ? []
+                      : [
+                          {
+                            asset_infos: [
+                              { native_token: { denom: "uluna" } },
+                              {
+                                native_token: {
+                                  denom:
+                                    "ibc/2C962DAB9F57FE0921435426AE75196009FAA1981BF86991203C8411F8980FDB",
+                                },
+                              },
+                            ],
+                          },
+                        ],
+                  }
+                : query.config
+                  ? { astroport_factory: factory }
+                  : { amount: "40001" },
             ),
           ),
         }
@@ -200,6 +220,8 @@ try {
   await click("Remove My tokens")
   await click("Swap")
   const pay = page.getByLabel("You pay")
+  await pay.waitFor()
+  wrongLane = true
   await pay.fill("1.25")
   await click("Get quote")
   await page.getByRole("alert").filter({ hasText: "Could not verify" }).waitFor()
@@ -273,6 +295,10 @@ try {
   assert.equal(submissions, 1)
   await page.getByText(hash).waitFor()
   await click("Done")
+  assert.equal(
+    await page.getByLabel("Active chain").inputValue(),
+    terra ? "terra2" : "pledge-2",
+  )
   await click("Panels")
   await click("Remove Swap")
   assert.equal(await swap.count(), 0)

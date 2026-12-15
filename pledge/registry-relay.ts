@@ -62,7 +62,21 @@ export async function relay(path: string, tx?: string) {
 }
 // Only the wallet's governance panel submits a signed vote. Historical
 // queries are built here from a proposal ID and voter, never a supplied URL.
-export async function voteRelay(path: string, tx?: string) {
+function votingEndpoint(slug: string) {
+  if (slug !== "pledge-2" && slug !== "terra2") throw Error("Unsupported vote network.")
+  return balanceEndpoint(slug)
+}
+const terraReads = new Set([...reads].filter((path) => path.startsWith("/cosmos.")))
+export async function terraGovernance(path: string) {
+  if (
+    typeof path !== "string" ||
+    (path !== "/status" &&
+      (!path.startsWith("/abci_query?") || !allowed(path, false, terraReads)))
+  )
+    throw Error("Invalid governance query.")
+  return request(balanceEndpoint("terra2"), path)
+}
+export async function voteRelay(slug: string, path: string, tx?: string) {
   if (
     path !== "/" &&
     (typeof path !== "string" ||
@@ -70,9 +84,9 @@ export async function voteRelay(path: string, tx?: string) {
       tx !== undefined)
   )
     throw Error("Invalid vote request.")
-  return request(registry.rpc, path, tx, true)
+  return request(votingEndpoint(slug), path, tx, true)
 }
-export async function voteHistory(id: string, voter: string) {
+export async function voteHistory(slug: string, id: string, voter: string) {
   if (
     typeof id !== "string" ||
     !/^[1-9]\d{0,19}$/.test(id) ||
@@ -87,7 +101,7 @@ export async function voteHistory(id: string, voter: string) {
     per_page: "10",
     order_by: '"desc"',
   })
-  return request(registry.rpc, "/tx_search?" + q)
+  return request(votingEndpoint(slug), "/tx_search?" + q)
 }
 export async function swapRelay(slug: string, path: string, tx?: string) {
   if (
@@ -130,6 +144,56 @@ async function request(
     })
   }
   const response = await fetch(endpoint + path, options)
+  const data = await responseJSON(response, 1024 * 1024)
+  if (!data?.result) throw new RelayError("invalid")
+  return data.result
+}
+
+export async function directory() {
+  const response = await fetch("https://chains.cosmos.directory/", {
+    redirect: "error",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    signal: AbortSignal.timeout(12000),
+  })
+  const data = await responseJSON(response, 5 * 1024 * 1024)
+  if (!Array.isArray(data?.chains) || data.chains.length > 2000)
+    throw new RelayError("invalid")
+  return data.chains
+    .filter((r: unknown) => r && typeof r === "object")
+    .map(
+      ({
+        chain_name,
+        chain_id,
+        pretty_name,
+        bech32_prefix,
+        slip44,
+        denom,
+        decimals,
+        symbol,
+        network_type,
+        status,
+        proxy_status,
+        evm,
+        evm_chain_id,
+      }: Record<string, any>) => ({
+        chain_name,
+        chain_id,
+        pretty_name,
+        bech32_prefix,
+        slip44,
+        denom,
+        decimals,
+        symbol,
+        network_type,
+        status,
+        proxy_status: { rpc: proxy_status?.rpc },
+        evm,
+        evm_chain_id,
+      }),
+    )
+}
+async function responseJSON(response: Response, limit: number) {
   if (response.status === 429) throw new RelayError("limited")
   if (!response.ok || !response.body)
     throw new RelayError(response.status >= 500 ? "busy" : "http")
@@ -141,13 +205,11 @@ async function request(
     const { value, done } = await reader.read()
     if (done) break
     total += value.byteLength
-    if (total > 1024 * 1024) {
+    if (total > limit) {
       await reader.cancel()
       throw new RelayError("invalid")
     }
     text += decoder.decode(value, { stream: true })
   }
-  const data = JSON.parse(text + decoder.decode())
-  if (!data?.result) throw new RelayError("invalid")
-  return data.result
+  return JSON.parse(text + decoder.decode())
 }

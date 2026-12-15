@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react"
 import { ArrowDownUp, ChevronLeft, RefreshCw } from "lucide-react"
 import type { Account } from "./account.ts"
 import {
-  denoms,
+  discover,
+  routes,
   quoteSwap,
   router,
   unavailable,
@@ -11,30 +12,34 @@ import {
   type Asset,
   type Quote,
 } from "./astroport.ts"
+import { denoms } from "./bankAssets.ts"
 import { formatAmount } from "./balances.ts"
 import { chains, type Chain } from "./publicRegistry.ts"
 
-const amount = (n: bigint) => formatAmount(String(n), 6)
+const amount = (n: bigint, t?: Asset) => formatAmount(String(n), t?.decimals ?? 6)
 type Review = Awaited<ReturnType<Quote["review"]>>
 
 function Terms({ q }: { q: Quote }) {
-  const rate = (q.output * 100000000n) / q.offer
+  const rate =
+    (q.output * 10n ** BigInt(8 + q.from.decimals)) /
+    (q.offer * 10n ** BigInt(q.to.decimals))
   return (
     <>
       <div className="swapTerms">
         <div>
-          1 {q.from}{" "}
+          1 {q.from.symbol}{" "}
           <b>
-            {rate === 0n ? "< 0.00000001" : "≈ " + formatAmount(String(rate), 8)} {q.to}
+            {rate === 0n ? "< 0.00000001" : "≈ " + formatAmount(String(rate), 8)}{" "}
+            {q.to.symbol}
           </b>
         </div>
         <div>
-          Route <b>{q.path.join(" → ")}</b>
+          Route <b>{q.path.map((a) => a.symbol).join(" → ")}</b>
         </div>
         <div>
           Minimum received{" "}
           <strong>
-            {amount(q.min)} {q.to}
+            {amount(q.min, q.to)} {q.to.symbol}
           </strong>
         </div>
         <div>
@@ -46,9 +51,9 @@ function Terms({ q }: { q: Quote }) {
         <small>Astroport Router 2.0</small>
         <code>{router}</code>
         {q.path.map((asset) => (
-          <div key={asset}>
-            <small>{asset}</small>
-            <code>{denoms[asset]}</code>
+          <div key={asset.denom}>
+            <small>{asset.symbol}</small>
+            <code>{asset.denom}</code>
           </div>
         ))}
         <small>
@@ -58,10 +63,49 @@ function Terms({ q }: { q: Quote }) {
     </>
   )
 }
-export function SwapPanel({ account, back }: { account: Account; back: () => void }) {
-  const [chain, setChain] = useState<Chain>("pledge-2")
-  const [from, setFrom] = useState<Asset>("LUNA")
-  const [to, setTo] = useState<Asset>("USDC.n")
+export function SwapPanel({
+  account,
+  back,
+  chain,
+  setChain,
+}: {
+  account: Account
+  back: () => void
+  chain: Chain
+  setChain: (c: Chain) => void
+}) {
+  const [market, setMarket] = useState<Awaited<ReturnType<typeof discover>>>()
+  const [reload, refresh] = useState(0)
+  const [count, setCount] = useState(0)
+  const [failed, setFailed] = useState(false)
+  const [from, setFrom] = useState("")
+  const [to, setTo] = useState("")
+  useEffect(() => {
+    const task = new AbortController()
+    setMarket(undefined)
+    setFailed(false)
+    setCount(0)
+    discover(chain, task.signal, reload > 0, setCount).then(
+      (m) => {
+        if (task.signal.aborted) return
+        // Keep the chosen denominations only when this network supports the same route.
+        if (m.assets.has(from) && routes(m, from).has(to)) {
+          setMarket(m)
+          return
+        }
+        setInput("")
+        const source = m.assets.has(denoms.LUNA) ? denoms.LUNA : [...m.assets.keys()][0]
+        const targets = routes(m, source)
+        setFrom(source)
+        setTo(targets.has(denoms["USDC.n"]) ? denoms["USDC.n"] : [...targets.keys()][0])
+        setMarket(m)
+      },
+      () => {
+        if (!task.signal.aborted) setFailed(true)
+      },
+    )
+    return () => task.abort()
+  }, [chain, reload])
   const [input, setInput] = useState("")
   const [bps, setBps] = useState(50)
   const [q, setQuote] = useState<Quote>()
@@ -90,12 +134,13 @@ export function SwapPanel({ account, back }: { account: Account; back: () => voi
     setBusy("")
   }
   async function load() {
+    if (!market || market.chain !== chain) return
     reset()
     const task = new AbortController()
     current.current = task
     setBusy("Getting quote…")
     try {
-      const result = await quoteSwap(chain, from, to, input, bps, task.signal)
+      const result = await quoteSwap(market, from, to, input, bps, task.signal)
       if (!task.signal.aborted) {
         setSeconds(Math.ceil(result.remaining() / 1000))
         setQuote(result)
@@ -159,9 +204,16 @@ export function SwapPanel({ account, back }: { account: Account; back: () => voi
   }
   const network = chains[chain]
   const restriction = unavailable(chain, account)
-  const options = Object.keys(denoms).map((symbol) => (
-    <option key={symbol}>{symbol}</option>
-  ))
+  const assets = market?.chain === chain ? [...market.assets.values()] : []
+  const targets = market ? routes(market, from) : new Map()
+  const option = (a: Asset) => (
+    <option key={a.denom} value={a.denom}>
+      {a.symbol}
+      {assets.some((b) => b.symbol === a.symbol && b.denom !== a.denom)
+        ? " · " + a.denom
+        : ""}
+    </option>
+  )
   const time = q && (
     <small>{seconds ? "Quote expires in " + seconds + "s" : "Quote expired"}</small>
   )
@@ -196,13 +248,13 @@ export function SwapPanel({ account, back }: { account: Account; back: () => voi
             <div>
               Pay{" "}
               <b>
-                {amount(q.offer)} {q.from}
+                {amount(q.offer, q.from)} {q.from.symbol}
               </b>
             </div>
             <div>
               Estimated return{" "}
               <b>
-                {amount(q.output)} {q.to}
+                {amount(q.output, q.to)} {q.to.symbol}
               </b>
             </div>
             <div>
@@ -261,120 +313,160 @@ export function SwapPanel({ account, back }: { account: Account; back: () => voi
             {network.id} ·{" "}
             {chain === "terra2" ? "Mainnet · real funds" : "Rehearsal · test funds"}
           </small>
-          <div className="swapCard">
-            <div className="swapPair">
-              <div className="swapAsset">
-                <label htmlFor="pay">You pay</label>
-                <div>
-                  <input
-                    id="pay"
-                    inputMode="decimal"
-                    autoComplete="off"
-                    maxLength={40}
-                    value={input}
-                    placeholder="0.00"
-                    onChange={(e) => {
-                      reset()
-                      setInput(e.target.value)
-                    }}
-                  />
-                  <select
-                    aria-label="Pay token"
-                    value={from}
-                    onChange={(e) => {
-                      const next = e.target.value as Asset
-                      reset()
-                      setFrom(next)
-                      if (next === to) setTo(from)
-                      setInput("")
-                    }}
-                  >
-                    {options}
-                  </select>
+          {!assets.length ? (
+            <div className="swapCard">
+              {failed ? (
+                <>
+                  <p role="alert">Could not load Astroport pools on {network.name}.</p>
+                  <button onClick={() => refresh((n) => n + 1)}>Try again</button>
+                </>
+              ) : (
+                <p role="status">
+                  Loading Astroport pools on {network.name}…
+                  {count > 0 && <small>{count} pools checked</small>}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="swapCard">
+              {!market?.hasRegistry && (
+                <small>
+                  Token registry unavailable. Showing pools with built-in labels only.
+                </small>
+              )}
+              <div className="swapPair">
+                <div className="swapAsset">
+                  <label htmlFor="pay">You pay</label>
+                  <div>
+                    <input
+                      id="pay"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      maxLength={70}
+                      value={input}
+                      placeholder="0.00"
+                      onChange={(e) => {
+                        reset()
+                        setInput(e.target.value)
+                      }}
+                    />
+                    <select
+                      aria-label="Pay token"
+                      value={from}
+                      onChange={(e) => {
+                        const next = e.target.value
+                        reset()
+                        setFrom(next)
+                        const available = routes(market!, next)
+                        if (!available.has(to))
+                          setTo(available.has(from) ? from : [...available.keys()][0])
+                        setInput("")
+                      }}
+                    >
+                      {assets.map(option)}
+                    </select>
+                  </div>
+                </div>
+                <button
+                  className="reverseSwap"
+                  aria-label="Reverse tokens"
+                  onClick={reverse}
+                >
+                  <ArrowDownUp />
+                </button>
+                <div className="swapAsset">
+                  <label htmlFor="receive">Estimated return</label>
+                  <div>
+                    <output id="receive">{q ? amount(q.output, q.to) : "—"}</output>
+                    <select
+                      aria-label="Receive token"
+                      value={to}
+                      onChange={(e) => {
+                        const next = e.target.value
+                        if (next === from) reverse()
+                        else {
+                          reset()
+                          setTo(next)
+                        }
+                      }}
+                    >
+                      {assets.filter((a) => targets.has(a.denom)).map(option)}
+                    </select>
+                  </div>
                 </div>
               </div>
-              <button
-                className="reverseSwap"
-                aria-label="Reverse tokens"
-                onClick={reverse}
-              >
-                <ArrowDownUp />
-              </button>
-              <div className="swapAsset">
-                <label htmlFor="receive">Estimated return</label>
-                <div>
-                  <output id="receive">{q ? amount(q.output) : "—"}</output>
-                  <select
-                    aria-label="Receive token"
-                    value={to}
-                    onChange={(e) => {
-                      const next = e.target.value as Asset
-                      if (next === from) reverse()
-                      else {
-                        reset()
-                        setTo(next)
-                      }
-                    }}
-                  >
-                    {options}
-                  </select>
-                </div>
+              <label className="row">
+                Max slippage
+                <select
+                  value={bps}
+                  onChange={(e) => {
+                    reset()
+                    setBps(Number(e.target.value))
+                  }}
+                >
+                  {[10, 50, 100].map((v) => (
+                    <option key={v} value={v}>
+                      {v / 100}%
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {q && (
+                <>
+                  <Terms q={q} />
+                  <div className="row">
+                    {time}
+                    <button className="sub" onClick={load} disabled={!!busy}>
+                      <RefreshCw />
+                      Refresh quote
+                    </button>
+                  </div>
+                </>
+              )}
+              {error && <p role="alert">{error}</p>}
+              {restriction && <small>{restriction}</small>}
+              {q && seconds > 0 && !restriction ? (
+                <>
+                  <small>
+                    Check the minimum against an independent price. Review shares your
+                    address with the network RPC.
+                  </small>
+                  <button disabled={!!busy} onClick={() => inspect(q)}>
+                    {busy || "Review swap"}
+                  </button>
+                </>
+              ) : (
+                (!q || seconds <= 0) && (
+                  <>
+                    <button disabled={!input || !!busy} onClick={load}>
+                      {busy || "Get quote"}
+                    </button>
+                    <small>
+                      Quotes send the token pair and amount to the {network.name} RPC.
+                      No account address is needed.
+                    </small>
+                  </>
+                )
+              )}
+              <div className="row">
+                <small>
+                  {assets.length} bank tokens · Block {String(market?.height)}
+                </small>
+                <button
+                  className="sub"
+                  aria-label="Refresh pools"
+                  disabled={!!busy}
+                  onClick={() => {
+                    reset()
+                    setInput("")
+                    refresh((n) => n + 1)
+                  }}
+                >
+                  <RefreshCw />
+                </button>
               </div>
             </div>
-            <label className="row">
-              Max slippage
-              <select
-                value={bps}
-                onChange={(e) => {
-                  reset()
-                  setBps(Number(e.target.value))
-                }}
-              >
-                {[10, 50, 100].map((v) => (
-                  <option key={v} value={v}>
-                    {v / 100}%
-                  </option>
-                ))}
-              </select>
-            </label>
-            {q && (
-              <>
-                <Terms q={q} />
-                <div className="row">
-                  {time}
-                  <button className="sub" onClick={load} disabled={!!busy}>
-                    <RefreshCw />
-                    Refresh quote
-                  </button>
-                </div>
-              </>
-            )}
-            {error && <p role="alert">{error}</p>}
-            {restriction && <small>{restriction}</small>}
-            {q && seconds > 0 && !restriction ? (
-              <>
-                <small>
-                  Check the minimum against an independent price. Review shares your
-                  address with the network RPC.
-                </small>
-                <button disabled={!!busy} onClick={() => inspect(q)}>
-                  {busy || "Review swap"}
-                </button>
-              </>
-            ) : (
-              (!q || seconds <= 0) && (
-                <>
-                  <button disabled={!input || !!busy} onClick={load}>
-                    {busy || "Get quote"}
-                  </button>
-                  <small>
-                    Quotes send the token pair and amount to the {network.name} RPC. No
-                    account address is needed.
-                  </small>
-                </>
-              )
-            )}
-          </div>
+          )}
         </>
       )}
     </section>

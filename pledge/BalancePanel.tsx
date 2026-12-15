@@ -15,7 +15,8 @@ import { RpcReadError } from "./registry-rpc.ts"
 import { balanceEndpoint } from "./balance-route.ts"
 
 import { tokens, type Token } from "./tokenStore.ts"
-import { Logo } from "./LocalTokens"
+import { ChainPicker } from "./ChainPicker"
+import { LocalTokens, Logo } from "./LocalTokens"
 import { logos } from "./bankLogos.ts"
 import type { Session } from "./publicRegistry.ts"
 import { bankDirectory, bankMetadata, type Directory } from "./bankMetadata.ts"
@@ -38,11 +39,13 @@ function CoinLogo({ coin }: { coin: Coin }) {
   )
 }
 function BankCoin({
+  add,
   coin,
   amount,
   denom,
   checking,
 }: {
+  add: () => void
   checking?: boolean
   coin: Coin
   amount: string
@@ -73,7 +76,15 @@ function BankCoin({
         ) : (
           <>
             <b>{checking ? "Checking token…" : "Unlisted token"}</b>
-            {!checking && <small>Add it in My tokens to see the amount.</small>}
+            {!checking && (
+              <>
+                <strong>{amount} base units</strong>
+                <code>{denom}</code>
+                <button className="sub addDetails" onClick={add}>
+                  Add details
+                </button>
+              </>
+            )}
           </>
         )}
         {notice && <small role="status">{notice}</small>}
@@ -115,13 +126,18 @@ function read() {
   }
 }
 
+export function bankProfiles() {
+  return [...defaults, ...(read()?.custom ?? []).map(profile)]
+}
 function Amount({
+  add,
   chain,
   address,
   session,
   loadingMenu,
   local,
 }: {
+  add: (denom: string) => void
   chain: Profile
   address: string
   session?: Session
@@ -203,6 +219,7 @@ function Amount({
             ([denom, amount]) =>
               denom !== n.denom && (
                 <BankCoin
+                  add={() => add(denom)}
                   checking={checking}
                   key={denom}
                   coin={bankMetadata(chain, denom, local, assets)}
@@ -251,6 +268,8 @@ const fields = [
 ] as const
 
 export function Balances({
+  focus,
+  setFocus,
   account,
   session,
   loadingMenu,
@@ -258,6 +277,8 @@ export function Balances({
   editing = false,
   manage,
 }: {
+  focus: string
+  setFocus: (slug: string) => void
   account: Account
   session?: Session
   loadingMenu?: boolean
@@ -300,6 +321,12 @@ export function Balances({
       active = false
     }
   }, [account.address, editing, refresh])
+  const [adding, setAdding] = useState<{
+    chain: string
+    denom: string
+    account: string
+  }>()
+  const [preset, choose] = useState<ChainFields | null>()
   const [edit, setEdit] = useState<number>()
   useEffect(() => {
     const sync = (e: StorageEvent) => {
@@ -316,8 +343,11 @@ export function Balances({
     try {
       localStorage.setItem(store, JSON.stringify(checked(next)))
       setPrefs(next)
+      if (![...defaults, ...next.custom].some((c) => c.slug === focus))
+        setFocus("pledge-2")
       setEdit(undefined)
       setError("")
+      return true
     } catch (e) {
       setError(
         e instanceof DOMException ? "Chain storage unavailable." : (e as Error).message,
@@ -336,31 +366,71 @@ export function Balances({
     )
   const { enabled, custom } = prefs
   const all = [...defaults, ...custom.map(profile)]
-  const selected = all.filter((c) => enabled.includes(c.slug))
-  const available = selected.filter((c) => balanceAddress(account, c))
+  const shown = all
+    .filter((c) => c.slug === focus || enabled.includes(c.slug) || c.network.custom)
+    .sort((a, b) => Number(b.slug === focus) - Number(a.slug === focus))
   const alert = error && <p role="alert">{error}</p>
+  const addingHere = adding?.account === account.address ? adding : undefined
   if (!editing)
     return (
-      <section className="balances">
-        <div className="row">
-          <h3>Spendable balances</h3>
-          <button className="sub" onClick={manage}>
-            <Settings2 />
-            Manage chains
-          </button>
-        </div>
-        {available.length ? (
-          <>
-            {available.map((c) => (
+      <>
+        {addingHere && (
+          <LocalTokens
+            signer={account}
+            online={false}
+            back={() => setAdding(undefined)}
+            preset={{
+              ...addingHere,
+              onSave: (t) => {
+                setLocal((prev) => [...prev, t])
+                setAdding(undefined)
+              },
+            }}
+          />
+        )}
+        <section className="balances" hidden={!!addingHere}>
+          <div className="row">
+            <h3>Spendable balances</h3>
+            <button className="sub" onClick={manage}>
+              <Settings2 />
+              Manage chains
+            </button>
+          </div>
+          {shown.map((c) => {
+            const on = enabled.includes(c.slug)
+            const address = balanceAddress(account, c)
+            if (!on || !address)
+              return (
+                <div className="inactiveChain" key={c.slug}>
+                  <b>{c.network.name}</b>
+                  <small>
+                    {!on
+                      ? "Off · Enable in Manage chains"
+                      : c.slug === "pledge-2"
+                        ? "Select a Pledge account."
+                        : "Select a secp256k1 account with coin type " +
+                          c.network.coin +
+                          "."}
+                  </small>
+                </div>
+              )
+            return (
               <Amount
                 key={c.slug + "-" + refresh + "-" + account.address}
                 local={local}
                 chain={c}
                 session={session}
                 loadingMenu={loadingMenu}
-                address={balanceAddress(account, c)!}
+                address={address}
+                add={(denom) =>
+                  setAdding({ account: account.address, chain: c.network.id, denom })
+                }
               />
-            ))}
+            )
+          })}
+          {shown.some(
+            (c) => enabled.includes(c.slug) && balanceAddress(account, c),
+          ) && (
             <button
               className="sub"
               onClick={() => {
@@ -370,15 +440,9 @@ export function Balances({
             >
               <RefreshCw /> Refresh balances
             </button>
-          </>
-        ) : (
-          <small>
-            {selected.length
-              ? "No enabled chain matches this key and address path."
-              : "Choose chains to check balances for this account."}
-          </small>
-        )}
-      </section>
+          )}
+        </section>
+      </>
     )
   const prior = edit == null ? undefined : custom[edit]
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -397,8 +461,10 @@ export function Balances({
     }
     const next = custom.slice()
     next[edit!] = item
-    // A changed endpoint must be explicitly enabled again.
-    save({ custom: next, enabled: enabled.filter((s) => s !== prior?.slug) })
+    const active = enabled.filter((s) => s !== prior?.slug)
+    if ((e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "enable")
+      active.push(item.slug)
+    if (save({ custom: next, enabled: active })) setFocus(item.slug)
   }
   return (
     <section className="balances settings">
@@ -410,7 +476,8 @@ export function Balances({
           className="sub"
           onClick={() => {
             setError("")
-            if (edit !== undefined) setEdit(undefined)
+            if (edit !== undefined && !prior && preset !== undefined) choose(undefined)
+            else if (edit !== undefined) setEdit(undefined)
             else manage()
           }}
         >
@@ -418,11 +485,14 @@ export function Balances({
           Back
         </button>
       </div>
-      {edit !== undefined ? (
+      {edit !== undefined && !prior && preset === undefined ? (
+        <ChainPicker saved={custom} choose={choose} />
+      ) : edit !== undefined ? (
         <form onSubmit={submit}>
           <small>
             Non-EVM Cosmos chains only. Reads use https://rpc.cosmos.directory/ followed
-            by the directory name. Saving leaves the chain off until you enable it.
+            by the directory name. Enabling shares your IP and compatible accounts’
+            public addresses with the RPC.
           </small>
           {fields.map(([key, label, example]) => {
             const numeric = key === "coin" || key === "decimals"
@@ -432,7 +502,7 @@ export function Balances({
                 <input
                   name={key}
                   placeholder={example}
-                  defaultValue={prior?.[key]}
+                  defaultValue={prior?.[key] ?? preset?.[key]}
                   required
                   type={numeric ? "number" : "text"}
                   min={numeric ? 0 : undefined}
@@ -447,7 +517,10 @@ export function Balances({
             )
           })}
           {alert}
-          <button>Save chain</button>
+          <button value="enable">Save and enable</button>
+          <button className="secondary" value="off">
+            Save only
+          </button>
           {prior && (
             <button
               type="button"
@@ -508,7 +581,13 @@ export function Balances({
             )
           })}
           {alert}
-          <button className="secondary" onClick={() => setEdit(custom.length)}>
+          <button
+            className="secondary"
+            onClick={() => {
+              choose(undefined)
+              setEdit(custom.length)
+            }}
+          >
             Add chain
           </button>
           <button onClick={manage}>Done</button>

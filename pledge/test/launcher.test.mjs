@@ -144,7 +144,7 @@ test("release worker sends approved Pledge-2 swaps only to the pinned RPC and ke
   ])
 })
 
-test("Vote and history messages only use the wallet window and pinned Pledge RPC", async (t) => {
+test("Vote and history messages only use the wallet window and the selected Pledge or Terra RPC", async (t) => {
   const { message } = await launcher(t)
   const internal = { ...sender, url: "chrome-extension://wallet/wallet.html" }
   const sent = []
@@ -155,9 +155,14 @@ test("Vote and history messages only use the wallet window and pinned Pledge RPC
   const dispatch = (q) =>
     new Promise((resolve) => assert.equal(message(q, internal, resolve), true))
   const voter = "terra1" + "a".repeat(38)
-  const history = { kind: "vote-history", voter, proposal: "42" }
-  const vote = { kind: "vote", path: "/", tx: "AQID" }
-  for (const q of [history, vote]) {
+  const history = { kind: "vote-history", slug: "pledge-2", voter, proposal: "42" }
+  const vote = { kind: "vote", slug: "pledge-2", path: "/", tx: "AQID" }
+  for (const q of [
+    history,
+    vote,
+    { kind: "directory" },
+    { kind: "terra-governance", path: "/status" },
+  ]) {
     for (const from of [
       sender,
       { ...internal, frameId: 1 },
@@ -166,6 +171,8 @@ test("Vote and history messages only use the wallet window and pinned Pledge RPC
       assert.equal(message(q, from, assert.fail), undefined)
   }
   for (const q of [
+    { ...vote, slug: undefined },
+    { ...history, slug: "osmosis" },
     { ...history, proposal: "1.5" },
     { ...history, voter: "invalid" },
     { ...vote, path: "/status" },
@@ -184,4 +191,7 @@ test("Vote and history messages only use the wallet window and pinned Pledge RPC
   )
   assert.equal(sent[1].url.href, "https://rpc.pledge-v2.pfc.zone/")
   assert.equal(sent[1].method, "POST")
+  for (const q of [history, vote]) await dispatch({ ...q, slug: "terra2" })
+  assert.equal(sent[2].url.pathname, "/terra2/tx_search")
+  assert.equal(sent[3].url.href, "https://rpc.cosmos.directory/terra2/")
 })

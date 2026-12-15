@@ -84,6 +84,23 @@ try {
   assert.equal(await page.locator(".amount").count(), 0)
   await click("Manage chains")
   await click("Add chain")
+  if (live) {
+    await page.getByLabel("Search chains").fill("osmosis")
+    await page.getByRole("button", { name: /Osmosis.*osmosis-1/i }).click()
+    for (const [key, value] of Object.entries({
+      coin: "118",
+      denom: "uosmo",
+      prefix: "osmo",
+      symbol: "OSMO",
+      id: "osmosis-1",
+      slug: "osmosis",
+      decimals: "6",
+      name: "Osmosis",
+    }))
+      assert.equal(await page.locator('[name="' + key + '"]').inputValue(), value)
+    await click("Back")
+  }
+  await click("Enter manually")
   for (const [f, v] of Object.entries({
     name: "Osmosis",
     id: "osmosis-1",
@@ -95,8 +112,13 @@ try {
     decimals: "6",
   }))
     await fill(f, v)
-  await click("Save chain")
-  await page.getByLabel("Osmosis").check()
+  await click("Save and enable")
+  assert.ok(await page.getByLabel("Osmosis").isChecked())
+  await click("Done")
+  await page.locator(".balances").getByText("Osmosis", { exact: true }).waitFor()
+  assert.equal(await page.getByLabel("Active chain").inputValue(), "osmosis")
+  assert.equal(await page.getByRole("button", { name: "Swap", exact: true }).count(), 0)
+  await click("Manage chains")
   await click("Edit chain")
   await click("Remove chain")
   assert.equal(await page.getByLabel("Osmosis").count(), 0)
@@ -203,7 +225,23 @@ try {
     await pledge.getByText("123.4567 LocalUSDC").waitFor()
     await pledge.locator(".bankCoin canvas").waitFor()
     await pledge.getByText("Unlisted token").waitFor()
-    assert.doesNotMatch(await pledge.innerText(), /base units|ibc\/|1234567|245|utest/)
+    assert.doesNotMatch(await pledge.innerText(), /ibc\/|1234567/)
+    await pledge.getByText("245 base units").waitFor()
+    await pledge.getByText("utest", { exact: true }).waitFor()
+    await pledge.getByRole("button", { name: "Add details" }).click()
+    for (const [key, value] of Object.entries({ chain: registry.id, denom: "utest" })) {
+      const input = page.locator('.tokenManager [name="' + key + '"]')
+      assert.equal(await input.inputValue(), value)
+      assert.equal(await input.isEditable(), false)
+    }
+    for (const [key, val] of Object.entries({
+      name: "Example",
+      symbol: "TEST",
+      decimals: "2",
+    }))
+      await fill(key, val)
+    await click("Save locally")
+    await pledge.getByText("2.45 TEST").waitFor()
     await pledge.getByRole("button", { name: "Copy denom for LocalUSDC" }).waitFor()
     const terra = page.locator(".amount").filter({ hasText: "phoenix-1" })
     await terra.locator("summary").click()

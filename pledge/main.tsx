@@ -130,6 +130,8 @@ function AccountPanel({
 }) {
   const account = book?.active
   const [homeTab, setHomeTab] = useState<Tab>()
+  const [focus, setFocus] = useState("pledge-2")
+  const actionChain = focus === "pledge-2" || focus === "terra2" ? focus : undefined
   const [proposalId, setProposalId] = useState("")
   const [panels, updatePanels] = useState(() => (inExtension ? savedPanels() : []))
   const [notice, setNotice] = useState("")
@@ -345,6 +347,8 @@ function AccountPanel({
               {notice && <p role="status">{notice}</p>}
               {inExtension && visible && (
                 <HomeTabs
+                  focus={focus}
+                  setFocus={setFocus}
                   selection={homeTab}
                   setSelection={setHomeTab}
                   viewProposal={(id) => {
@@ -400,14 +404,31 @@ function AccountPanel({
               </small>
             </>
           ))}
-        {panel === "vote" && account && inExtension && visible && (
-          <Voting id={proposalId} account={account} back={home} />
+        {panel === "vote" && account && inExtension && visible && actionChain && (
+          <Voting
+            chain={actionChain}
+            key={actionChain + proposalId}
+            id={proposalId}
+            account={account}
+            back={home}
+          />
         )}
-        {panel === "swap" && account && inExtension && visible && (
-          <SwapPanel account={account} back={home} />
+        {panel === "swap" && account && inExtension && visible && actionChain && (
+          <SwapPanel
+            chain={actionChain}
+            setChain={setFocus}
+            account={account}
+            back={home}
+          />
         )}
         {panel === "chains" && account && (
-          <Balances account={account} editing manage={home} />
+          <Balances
+            focus={focus}
+            setFocus={setFocus}
+            account={account}
+            editing
+            manage={home}
+          />
         )}
         {panel === "protect" && account && (
           <form onSubmit={submit} className="vault">

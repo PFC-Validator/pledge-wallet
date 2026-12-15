@@ -51,7 +51,7 @@ const app = spawn(
 )
 let ws
 const deadline = AbortSignal.timeout(
-  process.env.PLEDGE_TEST_RPC === "1" ? 90000 : 45000,
+  process.env.PLEDGE_TEST_RPC === "1" ? 180000 : 45000,
 )
 try {
   const url = await new Promise((ok, fail) => {
@@ -210,12 +210,13 @@ try {
       "Pledge-2 verified registry asset",
     )
     await click("Swap")
-    await wait(() => ui("!!document.querySelector('#pay')"), "swap amount")
+    await wait(() => ui("!!document.querySelector('#pay')"), "swap amount", 600)
     await ui(
       `(()=>{const el=document.querySelector('#pay');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'1');el.dispatchEvent(new Event("input",{bubbles:true}));return true})()`,
     )
     for (const chain of ["Pledge-2", "Terra"]) {
       await click(chain)
+      await wait(() => ui("!!document.querySelector('#pay')"), chain + " pools", 600)
       await click("Get quote")
       // A live quote can take several RPC round trips and two read retries.
       await wait(

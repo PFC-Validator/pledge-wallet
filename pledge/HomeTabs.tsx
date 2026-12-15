@@ -4,7 +4,7 @@ import { Plus, SlidersHorizontal, RefreshCw } from "lucide-react"
 import type { Account } from "./account.ts"
 import { openRegistry, type Session } from "./publicRegistry.ts"
 import { bundledTabs, parseTabs, tabLabels, type Tab } from "./walletTabs.ts"
-import { Balances } from "./BalancePanel"
+import { Balances, bankProfiles } from "./BalancePanel"
 
 // Only installed wallet components are available here. Local panels cannot
 // be selected or configured by a remote wallet menu.
@@ -28,6 +28,8 @@ export function savedPanels(): LocalPanel[] {
 }
 
 export function HomeTabs({
+  focus,
+  setFocus,
   viewProposal,
   selection,
   setSelection,
@@ -37,6 +39,8 @@ export function HomeTabs({
   account,
   manage,
 }: {
+  focus: string
+  setFocus: (s: string) => void
   viewProposal: (id: string) => void
   selection?: Tab
   setSelection: (tab: Tab) => void
@@ -84,12 +88,37 @@ export function HomeTabs({
     void sync()
     return () => controller.abort()
   }, [attempt])
-  const { tabs, revision, height } = live ?? bundledTabs
+  const { tabs: menu, revision, height } = live ?? bundledTabs
+  const actions = focus === "pledge-2" || focus === "terra2"
+  const tabs: Tab[] = !actions
+    ? ["bank.v1"]
+    : focus === "terra2"
+      ? ["bank.v1", "gov.v1"]
+      : menu
+  const profiles = bankProfiles()
+  const active = profiles.find((c) => c.slug === focus)
+  useEffect(() => {
+    if (!active) setFocus("pledge-2")
+  }, [active, setFocus])
   const selected = selection && tabs.includes(selection) ? selection : tabs[0]
   return (
     <section className="homeTabs">
       <div className="row">
-        <strong>Pledge-2</strong>
+        <select
+          className="activeChain"
+          aria-label="Active chain"
+          value={focus}
+          onChange={(e) => {
+            setEditing(false)
+            setFocus(e.target.value)
+          }}
+        >
+          {profiles.map((c) => (
+            <option key={c.slug} value={c.slug}>
+              {c.network.name}
+            </option>
+          ))}
+        </select>
         <button
           className="sub"
           disabled={loading}
@@ -102,7 +131,15 @@ export function HomeTabs({
           <RefreshCw />
         </button>
       </div>
-      <div className="tabs" role="group" aria-label="Pledge-2 wallet tabs">
+      <small className="chainContext">
+        {active?.network.id} ·{" "}
+        {focus === "terra2"
+          ? "Mainnet · real funds"
+          : focus === "pledge-2"
+            ? "Rehearsal · test funds"
+            : "Balances only"}
+      </small>
+      <div className="tabs" role="group" aria-label="Wallet tabs">
         {tabs.map((tab) => (
           <button
             key={tab}
@@ -116,7 +153,7 @@ export function HomeTabs({
           </button>
         ))}
         {installed
-          .filter((key) => panels.includes(key))
+          .filter((key) => panels.includes(key) && (actions || key !== "swap"))
           .map((key) => (
             <button key={key} onClick={() => open(key)}>
               {options[key].label}
@@ -153,6 +190,8 @@ export function HomeTabs({
         </section>
       ) : selected === "bank.v1" ? (
         <Balances
+          focus={focus}
+          setFocus={setFocus}
           account={account}
           manage={manage}
           session={live?.session}
@@ -160,8 +199,12 @@ export function HomeTabs({
           refreshMenu={() => retry((n) => n + 1)}
         />
       ) : selected === "gov.v1" ? (
-        live ? (
-          <ProposalList session={live.session} open={viewProposal} />
+        live || focus === "terra2" ? (
+          <ProposalList
+            key={focus + attempt}
+            session={focus === "terra2" ? undefined : live?.session}
+            open={viewProposal}
+          />
         ) : (
           <small>
             {loading
@@ -182,7 +225,7 @@ export function HomeTabs({
       )}
       <div className="row panelLinks">
         <small>
-          {live ? "Registry" : "Saved registry"} · Block {height}
+          Pledge-2 · {live ? "Registry" : "Saved registry"} · Block {height}
         </small>
         {!editing && (
           <button className="sub" onClick={() => setEditing(true)}>

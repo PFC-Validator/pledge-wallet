@@ -57,7 +57,7 @@ export function parseTabs(wallet: unknown) {
 }
 
 export async function governance(
-  session: Session,
+  session: Pick<Session, "transport">,
   recent = false,
   key: Uint8Array = new Uint8Array(),
 ) {

@@ -202,7 +202,14 @@ test("abort prevents a retry and rate limits do not trigger extra requests", asy
   assert.equal(calls, 2)
 })
 
-import { minimum, route, units, unavailable, quoteSwap } from "../astroport.ts"
+import {
+  readMarket,
+  minimum,
+  route,
+  units,
+  unavailable,
+  quoteSwap,
+} from "../astroport.ts"
 import { swapRelay } from "../registry-relay.ts"
 test("Astroport amounts preserve six decimal places and a positive, rounded-up minimum", () => {
   assert.equal(units("9007199254740993.000001"), 9007199254740993000001n)
@@ -224,22 +231,70 @@ test("Astroport amounts preserve six decimal places and a positive, rounded-up m
   for (const bps of [0, 150, 10000, NaN]) assert.throws(() => minimum(40000n, bps))
   assert.throws(() => minimum(0n, 50))
 })
-test("Astroport routes stay within installed assets and the selected network", async () => {
-  assert.deepEqual(route("stLUNA", "LUNA").path, ["stLUNA", "LUNA"])
-  const r = route("ASTRO", "USDC.n")
-  assert.deepEqual(r.path, ["ASTRO", "LUNA", "USDC.n"])
-  assert.equal(r.operations[0].astro_swap.ask_asset_info.native_token.denom, "uluna")
-  assert.deepEqual(
-    r.operations[1].astro_swap.offer_asset_info,
-    r.operations[0].astro_swap.ask_asset_info,
+test("Astroport follows factory pages and exact bank denominations", async () => {
+  const inj = "ibc/E8481AD838C31D4FC12A504B10F9B4E2F830F8818D2735C2FFC707579B5FA60B"
+  const known = new Map([
+    [inj, { symbol: "USDC.inj", decimals: 6 }],
+    ["utest", { symbol: "TEST", decimals: 18 }],
+  ])
+  const signal = new AbortController().signal
+  const pair = (a, b) => ({
+    asset_infos: [a, b].map((denom) => ({ native_token: { denom } })),
+  })
+  const pages = [
+    [pair("uluna", inj)],
+    [
+      pair("uluna", "utest"),
+      pair("uluna", "unlisted"),
+      {
+        asset_infos: [
+          { token: { contract_addr: "cw20" } },
+          { native_token: { denom: inj } },
+        ],
+      },
+    ],
+    [],
+  ]
+  let last
+  const market = await readMarket(
+    "terra2",
+    1n,
+    async ({ pairs }) => {
+      assert.deepEqual(pairs.start_after, last)
+      const rows = pages.shift()
+      last = rows.at(-1)?.asset_infos
+      return JSON.stringify({ pairs: rows })
+    },
+    known,
+    signal,
   )
-  assert.throws(() => route("LUNA", "LUNA"))
-  assert.throws(() => route("LUNA", "MYTOKEN"))
+  assert.equal(market.assets.size, 3)
+  assert.equal(
+    route(market, "uluna", inj).operations[0].astro_swap.ask_asset_info.native_token
+      .denom,
+    inj,
+  )
+  assert.deepEqual(
+    route(market, "utest", inj).path.map((a) => a.symbol),
+    ["TEST", "LUNA", "USDC.inj"],
+  )
+  assert.equal(units("0.000000000000000001", 18), 1n)
+  assert.throws(() => units("1.1", 0))
+  for (const target of ["unlisted", "uluna", "USDC.inj"])
+    assert.throws(() => route(market, "uluna", target))
+  await assert.rejects(
+    readMarket(
+      "terra2",
+      1n,
+      async () => JSON.stringify({ pairs: [pair("uluna", inj)] }),
+      known,
+      signal,
+    ),
+    /cursor/,
+  )
   assert.ok(unavailable("terra2", { address: "terra1", algo: "ml_dsa_65" }))
   assert.ok(unavailable("terra2", { address: "cosmos1", hub: true, algo: "secp256k1" }))
-  await assert.rejects(
-    quoteSwap("terra2", "ASTRO", "LUNA", "1", 50, AbortSignal.abort()),
-  )
+  await assert.rejects(quoteSwap(market, inj, "uluna", "1", 50, AbortSignal.abort()))
   await assert.rejects(swapRelay("other", "/status"))
   await assert.rejects(swapRelay("terra2", "/status", "payload"))
   await assert.rejects(swapRelay("terra2", "/broadcast_tx_commit"))
@@ -421,4 +476,52 @@ test("Bank drops basic, stale and wrong-chain rows, and rejects repeated cursors
   }
   assert.equal((await withImage(logos[0][1])).icon, 0)
   assert.equal((await withImage("0".repeat(64))).icon, -1)
+})
+
+import { directoryProfiles } from "../chainDirectory.ts"
+test("Directory prefills only supported live networks, ignoring RPC URLs and duplicate profiles", () => {
+  const row = {
+    chain_name: "osmosis",
+    chain_id: "osmosis-1",
+    pretty_name: "Osmosis",
+    bech32_prefix: "osmo",
+    slip44: 118,
+    denom: "uosmo",
+    decimals: 6,
+    symbol: "OSMO",
+    network_type: "mainnet",
+    status: "live",
+    proxy_status: { rpc: true },
+    rpc: "https://example.org",
+  }
+  const [profile] = directoryProfiles([null, row])
+  assert.deepEqual(profile, {
+    name: "Osmosis",
+    id: "osmosis-1",
+    slug: "osmosis",
+    prefix: "osmo",
+    coin: 118,
+    denom: "uosmo",
+    symbol: "OSMO",
+    decimals: 6,
+  })
+  assert.deepEqual(
+    directoryProfiles([
+      row,
+      row,
+      { ...row, chain_name: "alternate" },
+      { ...row, chain_id: "other-1" },
+    ]),
+    [profile],
+  )
+  for (const change of [
+    { evm: true },
+    { slip44: 60 },
+    { network_type: "testnet" },
+    { status: "killed" },
+    { proxy_status: { rpc: false } },
+    { chain_id: "phoenix-1" },
+    { decimals: 99 },
+  ])
+    assert.deepEqual(directoryProfiles([{ ...row, ...change }]), [])
 })

@@ -30,8 +30,9 @@ const ctx = await chromium.launchPersistentContext("", {
 ctx.setDefaultTimeout(9500)
 
 const height = String(BigInt(registry.anchor) + 100n)
-const pq = !process.argv.includes("--legacy")
-const network = registry.id
+const terra = process.argv.includes("--terra")
+const pq = !terra && !process.argv.includes("--legacy")
+const network = terra ? "phoenix-1" : registry.id
 let hash,
   submissions = 0,
   privateQueries = 0,
@@ -59,7 +60,9 @@ try {
   const click = (name) => page.getByRole("button", { name, exact: true }).click()
   let address
 
-  await page.exposeFunction("fakeGov", ({ kind, path, tx, proposal, voter }) => {
+  await page.exposeFunction("fakeGov", ({ kind, slug, path, tx, proposal, voter }) => {
+    if (kind === "vote" || kind === "vote-history")
+      assert.equal(slug, terra ? "terra2" : "pledge-2")
     if (kind === "vote-history") {
       assert.equal(proposal, "42")
       assert.equal(voter, address)
@@ -89,8 +92,8 @@ try {
         },
       }
     }
-    if (!["registry", "vote"].includes(kind)) return { error: true }
-    const id = network
+    if (!["registry", "terra-governance", "vote"].includes(kind)) return { error: true }
+    const id = kind === "registry" ? registry.id : network
     if (path === "/status")
       return {
         result: {
@@ -240,6 +243,7 @@ try {
   await recoverTestWallet(page, false, false, pq ? "ML-DSA-65 · Terra 330" : undefined)
   address = await page.locator(".wallet .address").textContent()
 
+  if (terra) await page.getByLabel("Active chain").selectOption("terra2")
   await click("Governance")
   await page.locator(".proposalRow").click()
   const panel = page.locator(".govPanel")
@@ -255,14 +259,19 @@ try {
   await click("Review vote")
   await panel.getByText("Abstain 25% · No 75%").waitFor()
   await panel.getByText(/replaces your entire/).waitFor()
-  const sign = page.getByRole("button", { name: "Sign and vote on Pledge-2" })
+  if (terra) await panel.getByText(/Terra mainnet uses real funds/).waitFor()
+  const sign = page.getByRole("button", {
+    name: "Sign and vote on " + (terra ? "Terra" : "Pledge-2"),
+  })
   assert.ok(await sign.isDisabled())
   assert.equal(submissions, 0)
   await click("Cancel")
   await click("Review vote")
   await panel.getByRole("checkbox").check()
   await sign.click()
-  await panel.getByText(/Confirmed on Pledge-2/).waitFor()
+  await panel
+    .getByText(terra ? /Confirmed on Terra/ : /Confirmed on Pledge-2/)
+    .waitFor()
   assert.equal(submissions, 1)
   await panel.getByText(hash).waitFor()
 

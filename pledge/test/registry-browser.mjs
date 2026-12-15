@@ -45,6 +45,7 @@ try {
   const click = (name) => page.getByRole("button", { name, exact: true }).click()
   await page.setViewportSize({ width: 360, height: 760 })
   await page.clock.install()
+  let rpcTimeOffset = 0
   await page.evaluate(() => {
     const send = chrome.runtime.sendMessage.bind(chrome.runtime)
     chrome.runtime.sendMessage = (m) =>
@@ -66,7 +67,7 @@ try {
         sync_info: {
           latest_block_height: height,
           catching_up: false,
-          latest_block_time: new Date().toISOString(),
+          latest_block_time: new Date(Date.now() + rpcTimeOffset).toISOString(),
         },
       }
     if (path === "/block?height=" + p.anchor)
@@ -207,7 +208,9 @@ try {
   const name = "Sign and publish on Pledge-2"
   assert.equal(broadcasts, 0)
   if (rehearsal) {
+    // Keep the simulated RPC head fresh when the browser advances past review expiry.
     await page.clock.fastForward(120001)
+    rpcTimeOffset = 120001
     await page.getByText(/Review expired/).waitFor()
     assert.equal(broadcasts, 0)
     await click("Review submission")

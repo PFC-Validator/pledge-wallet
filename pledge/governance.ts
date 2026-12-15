@@ -2,9 +2,11 @@ import { QueryClientImpl as Gov } from "cosmjs-types/cosmos/gov/v1/query"
 import { QueryClientImpl as Bank } from "cosmjs-types/cosmos/bank/v1beta1/query"
 import type { TallyResult, WeightedVoteOption } from "cosmjs-types/cosmos/gov/v1/gov"
 import type { Account } from "./account.ts"
-import { openRegistry, type Session } from "./publicRegistry.ts"
+import { QueryClientImpl as Auth } from "cosmjs-types/cosmos/auth/v1beta1/query"
+import { balanceEndpoint } from "./balance-route.ts"
+import { chains, type Chain, openRegistry, type Session } from "./publicRegistry.ts"
 import { parseTabs } from "./walletTabs.ts"
-import { MissingVote } from "./registry-rpc.ts"
+import { rpc, MissingVote } from "./registry-rpc.ts"
 import { votes } from "./transaction.ts"
 import { reviewRemaining } from "./reviewTime.ts"
 import { voteTx, submitTx } from "./contractTx.ts"
@@ -104,7 +106,7 @@ export function historicalVote(
     }
   }
 }
-async function currentVote(s: Session, id: string, voter: string) {
+async function currentVote(s: Pick<Session, "transport">, id: string, voter: string) {
   try {
     const { vote } = await new Gov(s.transport).Vote({ proposalId: BigInt(id), voter })
     if (!vote || String(vote.proposalId) !== id || vote.voter !== voter)
@@ -121,6 +123,7 @@ export async function accountVote(p: Proposal, address: string) {
     return (await currentVote(p.session, p.id, address)) ?? "No direct vote"
   const reply = await chrome.runtime.sendMessage({
     kind: "vote-history",
+    slug: p.chain,
     proposal: p.id,
     voter: address,
   })
@@ -129,11 +132,33 @@ export async function accountVote(p: Proposal, address: string) {
   return label ? label + " (indexed)" : "No indexed vote found"
 }
 
-export async function proposal(id: string, signal: AbortSignal) {
-  if (!validId(id)) throw Error("Invalid proposal number.")
+export async function governanceSession(chain: Chain, signal: AbortSignal) {
+  if (chain === "terra2") {
+    const client = rpc(
+      { id: chains.terra2.id, rpc: balanceEndpoint(chain) },
+      signal,
+      async (path) => {
+        signal.throwIfAborted()
+        const response = await chrome.runtime.sendMessage({
+          kind: "terra-governance",
+          path,
+        })
+        if (!response?.result) throw Error("Terra governance unavailable.")
+        return response.result
+      },
+    )
+    const height = await client.head()
+    return { height, transport: client.transport, auth: new Auth(client.transport) }
+  }
+  if (chain !== "pledge-2") throw Error("Unsupported network.")
   const session = await openRegistry(signal)
   if (!parseTabs(session.wallet).tabs.includes("gov.v1"))
     throw Error("Governance unavailable.")
+  return session
+}
+export async function proposal(chain: Chain, id: string, signal: AbortSignal) {
+  if (!validId(id)) throw Error("Invalid proposal number.")
+  const session = await governanceSession(chain, signal)
   const gov = new Gov(session.transport)
   const { proposal: p } = await gov.Proposal({ proposalId: BigInt(id) })
   if (!p || p.id !== BigInt(id) || !statuses[p.status] || p.status < 1)
@@ -149,6 +174,7 @@ export async function proposal(id: string, signal: AbortSignal) {
       ? (await gov.TallyResult({ proposalId: p.id })).tally
       : p.finalTallyResult
   return {
+    chain,
     id,
     session,
     title,
@@ -166,6 +192,7 @@ export async function prepareVote(
   signal: AbortSignal,
 ) {
   if (
+    (view.chain === "terra2" && account.algo !== "secp256k1") ||
     view.status !== 2 ||
     view.end <= Date.now() ||
     !Object.hasOwn(votes, choice) ||
@@ -173,8 +200,8 @@ export async function prepareVote(
     account.custom ||
     !account.address.startsWith("terra1")
   )
-    throw new VoteError("A voting proposal and a Pledge account are required.")
-  const p = await proposal(view.id, signal)
+    throw new VoteError("A voting proposal and a compatible account are required.")
+  const p = await proposal(view.chain, view.id, signal)
   if (
     p.status !== 2 ||
     p.end !== view.end ||
@@ -191,7 +218,9 @@ export async function prepareVote(
     new Bank(s.transport).SpendableBalanceByDenom({ address, denom: "uluna" }),
   ])
   if (!info || info.address !== address)
-    throw new VoteError("Could not confirm this account on Pledge-2.")
+    throw new VoteError(
+      "Could not confirm this account on " + chains[p.chain].name + ".",
+    )
   if (
     !balance ||
     balance.denom !== "uluna" ||
@@ -209,6 +238,7 @@ export async function prepareVote(
     { info, gas, fee, timeoutHeight: s.height + 25n, remaining },
     BigInt(p.id),
     votes[choice],
+    p.chain,
   )
   return {
     choice,
@@ -228,11 +258,16 @@ export async function prepareVote(
       signed,
       signal,
       async (path, tx) => {
-        const response = await chrome.runtime.sendMessage({ kind: "vote", path, tx })
+        const response = await chrome.runtime.sendMessage({
+          kind: "vote",
+          slug: p.chain,
+          path,
+          tx,
+        })
         if (!response?.result) throw Error("Unknown vote result.")
         return response.result
       },
-      "Pledge-2",
+      chains[p.chain].name,
       (height) => {
         confirmed = height
       },
