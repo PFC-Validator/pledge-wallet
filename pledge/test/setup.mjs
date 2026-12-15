@@ -1,5 +1,18 @@
 import assert from "node:assert/strict"
 
+// Exercise a visibility change without depending on headless window management.
+async function hideDocument(page) {
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true })
+    try {
+      document.dispatchEvent(new Event("visibilitychange"))
+    } finally {
+      delete document.hidden
+    }
+    document.dispatchEvent(new Event("visibilitychange"))
+  })
+}
+
 // Only used in disposable Playwright profiles. Keep the generated test words inside
 // the test page, out of test logs, screenshots, locator selectors and downloaded files.
 export async function createTestWallet(page, legacy = false, checkRecovery = false) {
@@ -38,6 +51,9 @@ export async function createTestWallet(page, legacy = false, checkRecovery = fal
     await click("Hide words")
     assert.equal(await page.locator("ol.wordGrid").count(), 0)
     await click("Show words")
+    await hideDocument(page)
+    await page.locator("ol.wordGrid").waitFor({ state: "detached" })
+    await click("Show words")
     await click("I’ve written down the words")
     assert.equal(await page.locator("ol.wordGrid").count(), 0)
     await page.evaluate((words) => {
@@ -48,6 +64,11 @@ export async function createTestWallet(page, legacy = false, checkRecovery = fal
           .click()
       }
     }, answers)
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")))
+    await page.getByRole("heading", { name: "Word check paused" }).waitFor()
+    assert.equal(await page.locator(".setup .wordGrid").count(), 0)
+    await click("Resume word check")
+    assert.equal(await page.locator('fieldset button[aria-pressed="true"]').count(), 2)
     await click("Open wallet")
     await page.locator(".wallet .address").waitFor({ state: "attached" })
     if (checkRecovery) {
@@ -73,6 +94,11 @@ export async function recoverTestWallet(page, connecting = false) {
   const phrase = page.getByLabel("Seed phrase", { exact: true })
   assert.equal(await phrase.getAttribute("type"), "password")
   await phrase.fill("too few words")
+  await click("Show words")
+  assert.equal(await phrase.getAttribute("type"), "text")
+  await hideDocument(page)
+  await page.getByRole("button", { name: "Show words", exact: true }).waitFor()
+  assert.equal(await phrase.getAttribute("type"), "password")
   await click("Find addresses")
   await page.getByText("Enter 12 or 24 words.").waitFor()
   const { entropyToMnemonic } = await import("@scure/bip39")

@@ -33,7 +33,9 @@ type Request = DirectRequest & {
   info?: unknown
   amino: string
 }
+const requestLifetime = 120_000
 type Prompt = {
+  remaining: () => number
   network: Network
   method: Request["method"]
   chainId: string
@@ -62,11 +64,12 @@ function keyOf(account: Account) {
   }
 }
 
-export function useConnections(account?: Account) {
+export function useConnections(account?: Account, expireIfIdle?: () => boolean) {
   const current = useRef(account)
   const pending = useRef<Prompt | undefined>(undefined)
   const grants = useRef(new Map<Port, Set<string>>())
   const [prompt, setPrompt] = useState<Prompt>()
+  const [expiredOrigin, setExpiredOrigin] = useState("")
   const [sites, setSites] = useState<SiteGrant[]>([])
   function refresh() {
     setSites(listGrants(grants.current))
@@ -97,6 +100,14 @@ export function useConnections(account?: Account) {
     if (!inExtension) return
     let active = true
     let tabId: number | undefined
+    function expireRequest() {
+      const request = pending.current
+      if (request && request.remaining() <= 0) request.decide(false)
+    }
+    // Backgrounded popup timers may be suspended until after a device wakes.
+    window.addEventListener("focus", expireRequest)
+    window.addEventListener("pageshow", expireRequest)
+    document.addEventListener("visibilitychange", expireRequest)
     function attach(port: Port) {
       const sender = port.sender
       const origin = senderOrigin(sender, chrome.runtime.id)
@@ -117,6 +128,8 @@ export function useConnections(account?: Account) {
           if (!closed && !postToPort(port, { id: req.id, result, error })) close()
         }
         try {
+          if (expireIfIdle?.()) return send(undefined, "Wallet locked. Connect again.")
+          expireRequest()
           const id = req.chainId
           const account = current.current
           if (req.method === "disable") {
@@ -161,8 +174,12 @@ export function useConnections(account?: Account) {
           }
           if (pending.current) throw Error("Another wallet request is awaiting review.")
           const approval = review ?? message
-          const expires = Date.now() + 120000
+          // Wall time includes sleep. Monotonic time keeps a clock change from extending a review.
+          const expires = Date.now() + requestLifetime
+          const deadline = performance.now() + requestLifetime
           const next: Prompt = {
+            remaining: () =>
+              Math.min(expires - Date.now(), deadline - performance.now()),
             network,
             method: req.method,
             chainId: req.chainId,
@@ -178,10 +195,16 @@ export function useConnections(account?: Account) {
               clearTimeout(timer)
               pending.current = undefined
               setPrompt(undefined)
-              if (!accept || closed || Date.now() >= expires) {
+              if (next.remaining() <= 0) {
+                setExpiredOrigin(origin)
+                return send(undefined, "Request expired.")
+              }
+              if (!accept || closed) {
                 send(undefined, options?.reason || "Request rejected.")
                 return
               }
+              if (expireIfIdle?.())
+                return send(undefined, "Wallet locked. Connect again.")
               if (adding) {
                 suggested.set(id, network)
                 send()
@@ -212,9 +235,10 @@ export function useConnections(account?: Account) {
           }
           const timer = setTimeout(
             () => next.decide(false, { reason: "Request expired." }),
-            120000,
+            requestLifetime,
           )
           pending.current = next
+          setExpiredOrigin("")
           setPrompt(next)
           window.scrollTo(0, 0)
           void chrome.windows
@@ -233,10 +257,43 @@ export function useConnections(account?: Account) {
     })
     return () => {
       active = false
+      window.removeEventListener("focus", expireRequest)
+      window.removeEventListener("pageshow", expireRequest)
+      document.removeEventListener("visibilitychange", expireRequest)
       chrome.runtime.onConnect.removeListener(attach)
     }
-  }, [])
-  return { prompt, sites, disconnect, disconnectSite }
+  }, [expireIfIdle])
+  useEffect(() => {
+    if (!expiredOrigin) return
+    const timer = window.setTimeout(() => setExpiredOrigin(""), 12000)
+    return () => clearTimeout(timer)
+  }, [expiredOrigin])
+  return { prompt, sites, disconnect, disconnectSite, expiredOrigin }
+}
+
+function RequestClock({ prompt }: { prompt: Prompt }) {
+  const secondsLeft = () => Math.max(0, Math.ceil(prompt.remaining() / 1000))
+  const [seconds, setSeconds] = useState(secondsLeft)
+  useLayoutEffect(() => {
+    function update() {
+      const next = secondsLeft()
+      if (next === 0) prompt.decide(false)
+      else setSeconds(next)
+    }
+    update()
+    const timer = setInterval(update, 1000)
+    return () => clearInterval(timer)
+  }, [prompt])
+  return (
+    <span
+      className="request-clock"
+      role="timer"
+      aria-label={`Request expires in ${seconds} ${seconds === 1 ? "second" : "seconds"}`}
+      data-urgent={seconds <= 30}
+    >
+      Expires in {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+    </span>
+  )
 }
 
 function describe(c: Network["stakeCurrency"]) {
@@ -244,7 +301,12 @@ function describe(c: Network["stakeCurrency"]) {
 }
 
 export function Approval({ prompt, account }: { prompt: Prompt; account?: Account }) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  useLayoutEffect(() => {
+    heading.current?.focus({ preventScroll: true })
+  }, [prompt])
   const d = prompt.review?.draft
+  const hostStart = prompt.origin.indexOf("//") + 2
   const terra = prompt.chainId === terraChain
   const { network, message } = prompt
   // Confirmation belongs to this exact review, even if the next payload is identical.
@@ -275,26 +337,25 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
   }
   return (
     <section className="tx approval" aria-label="Website request">
-      <div>
-        <small>
-          {message
-            ? "OFF-CHAIN MESSAGE · ADR-36"
-            : adding
-              ? "CHAIN SUGGESTION"
-              : d
-                ? "SIGNING REQUEST"
-                : "CONNECTION REQUEST"}
-        </small>
-        <h2>
-          {message
-            ? "Review message"
-            : adding
-              ? "Add network for this page?"
-              : d
-                ? "Review transaction"
-                : "Connect to site?"}
-        </h2>
-        <strong className="origin">{prompt.origin}</strong>
+      <h2 ref={heading} tabIndex={-1}>
+        {message
+          ? "Review message"
+          : adding
+            ? "Add network for this page?"
+            : d
+              ? "Review transaction"
+              : "Connect to site?"}
+      </h2>
+      <div className="request-context" data-long={prompt.origin.length > 100}>
+        <div className="request-meta">
+          <span>Request from</span>
+          <RequestClock prompt={prompt} />
+        </div>
+        <strong className="origin" dir="ltr">
+          {prompt.origin.slice(0, hostStart)}
+          <wbr />
+          {prompt.origin.slice(hostStart)}
+        </strong>
       </div>
       {network.custom && (
         <p className="warning">
@@ -321,6 +382,10 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
       ) : message && signer ? (
         <>
           <dl>
+            <div>
+              <dt>Format</dt>
+              <dd>Off-chain message · ADR-36</dd>
+            </div>
             <div>
               <dt>Requested chain</dt>
               <dd>
@@ -399,7 +464,7 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
               ["Account number", d.accountNumber],
               ["Sequence", d.sequence],
             ].map(([label, value]) => (
-              <div key={label}>
+              <div key={label} data-field={label}>
                 <dt>{label}</dt>
                 <dd dir="auto">{value}</dd>
               </div>
@@ -441,11 +506,11 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
               <SignerRows signer={signer} />
             </dl>
           ) : account ? null : (
-            <p>Create or restore an account below to continue.</p>
+            <p>Unlock, create or restore a wallet below to continue.</p>
           )}
         </>
       )}
-      <div className="row">
+      <div className="row decision">
         <button className="secondary" onClick={() => prompt.decide(false)}>
           Reject
         </button>

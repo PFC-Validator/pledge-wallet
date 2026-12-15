@@ -43,6 +43,7 @@ try {
   const popup = waitPopup()
   await request("Connect wallet")
   const wallet = await popup
+  await wallet.clock.install()
   const approve = (name) => wallet.getByRole("button", { name, exact: true }).click()
   await wallet.getByText(origin, { exact: true }).waitFor()
   const winInfo = await wallet.evaluate(async () => {
@@ -167,8 +168,26 @@ try {
     MsgVote.decode(TxBody.decode(switchedTx.bodyBytes).messages[0].value).voter,
     switched.address,
   )
-  wallet.once("dialog", (dialog) => dialog.accept())
-  await approve("Lock wallet")
+  if (legacy) {
+    await wallet.clock.fastForward(14 * 60_000 + 1000)
+    const warning = wallet.getByText(/Wallet locks in under a minute/)
+    await warning.waitFor()
+    await wallet.getByRole("button", { name: "Receive", exact: true }).click()
+    await warning.waitFor({ state: "hidden" })
+    await approve("Close QR code")
+    await wallet.clock.fastForward(14 * 60_000 + 1000)
+    await warning.waitFor()
+    await site.evaluate((id) => window.keplr.getKey(id), chain)
+    await request("Request signature")
+    await wallet.getByText("Pledge Wallet demo").waitFor()
+    await wallet.clock.fastForward(60_000)
+    await wallet.getByText(/Wallet locked after 15 minutes/).waitFor()
+    assert.equal(await wallet.locator(".approval").count(), 0)
+    assert.equal(await wallet.locator(".wallet .address").count(), 0)
+  } else {
+    wallet.once("dialog", (dialog) => dialog.accept())
+    await approve("Lock wallet")
+  }
   await site.getByText("Wallet changed. Reconnect to continue.").waitFor()
   await assert.rejects(
     site.evaluate((id) => window.keplr.getKey(id), chain),

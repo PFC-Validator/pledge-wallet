@@ -43,11 +43,15 @@ function makeQuiz(words: string[]) {
 
 function WordCheck({
   words,
+  visible,
+  setVisible,
   confirm,
   back,
   busy,
 }: {
   words: string[]
+  visible: boolean
+  setVisible: (visible: boolean) => void
   confirm: () => void
   back: () => void
   busy: boolean
@@ -55,6 +59,20 @@ function WordCheck({
   const [{ questions, options }] = useState(() => makeQuiz(words))
   const [answers, setAnswers] = useState(["", ""])
   const [incorrect, setIncorrect] = useState(false)
+  // Retain the questions and answers in this component while removing all
+  // phrase choices from the rendered page until the user chooses to resume.
+  if (!visible)
+    return (
+      <>
+        <h2>Word check paused</h2>
+        <p role="status">
+          Your choices are hidden. Resume when your screen is private.
+        </p>
+        <button disabled={busy} onClick={() => setVisible(true)}>
+          <Eye /> Resume word check
+        </button>
+      </>
+    )
   return (
     <>
       <h2>Check your seed phrase</h2>
@@ -92,7 +110,10 @@ function WordCheck({
       >
         Open wallet
       </button>
-      <button className="secondary" disabled={busy} onClick={back}>
+      <button className="secondary" onClick={() => setVisible(false)}>
+        <EyeOff /> Hide choices
+      </button>
+      <button className="sub" disabled={busy} onClick={back}>
         Review words again
       </button>
     </>
@@ -162,9 +183,9 @@ export function PhraseSetup({
     candidates.current = []
   }
   useEffect(() => {
-    const hide = () => {
-      setShow(false)
-      setStage((current) => (current === "quiz" ? "words" : current))
+    const hide = () => setShow(false)
+    function visibilityChanged() {
+      if (document.hidden) hide()
     }
     function leave() {
       active.current = false
@@ -172,11 +193,13 @@ export function PhraseSetup({
       cancel()
     }
     window.addEventListener("blur", hide)
+    document.addEventListener("visibilitychange", visibilityChanged)
     window.addEventListener("pagehide", leave)
     return () => {
       active.current = false
       clear()
       window.removeEventListener("blur", hide)
+      document.removeEventListener("visibilitychange", visibilityChanged)
       window.removeEventListener("pagehide", leave)
     }
   }, [])
@@ -324,13 +347,7 @@ export function PhraseSetup({
             {show ? <EyeOff /> : <Eye />}
             {show ? "Hide words" : "Show words"}
           </button>
-          <button
-            disabled={!show}
-            onClick={() => {
-              setShow(false)
-              setStage("quiz")
-            }}
-          >
+          <button disabled={!show} onClick={() => setStage("quiz")}>
             I’ve written down the words
           </button>
         </>
@@ -338,6 +355,8 @@ export function PhraseSetup({
       {stage === "quiz" && (
         <WordCheck
           words={phrase.current.split(" ")}
+          visible={show}
+          setVisible={setShow}
           busy={busy}
           back={() => {
             setShow(true)

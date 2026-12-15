@@ -18,6 +18,8 @@ npm ci --ignore-scripts
 npm run build
 ```
 
+Both builds package a fixed set of extension files. Each build checks the manifest version, extension policy, page script dependencies and output bytes. If the build reports an unexpected file in the output directory, inspect it and rebuild in a clean directory. The build leaves unexpected files untouched.
+
 By default the build leaves Pledge signing disabled. Enable it only after the chain operator has confirmed a unique production chain ID and the deployment enforces it. Set `PLEDGE_CHAIN_ID` for the build. A string alone cannot establish network uniqueness.
 
 For the shared test network, run `npm run build:rehearsal` in `pledge/`. This creates separate outputs in `dist/rehearsal/`. The rehearsal extension also runs on local HTTP demo pages. Use the rehearsal outputs for the Pledge demo and manual signing walkthrough below.
@@ -28,13 +30,15 @@ For the shared test network, run `npm run build:rehearsal` in `pledge/`. This cr
 2. Select `pledge/dist/extension` from the build above. The source directory `pledge/extension` does not include the bundled signer.
 3. Chrome opens the wallet on first install. Pin **Pledge Wallet** from Chrome's Extensions menu. The toolbar button and site requests open or focus a compact wallet window. If you already loaded an older build, save your encrypted backup, reload the extension at `chrome://extensions` and refresh the site.
 
-The popup holds the unlocked wallets in memory. Closing, locking or refreshing it locks every wallet. The standalone page has a separate session.
+The popup holds unlocked wallets in memory. **Save your collection before stepping away.** The wallet locks after 15 minutes without input inside the wallet, with a warning during the last minute. A website request or a change of focus does not reset the timer. Locking closes every wallet, rejects pending requests and disconnects sites. Unsaved changes are lost. The standalone page has its own timer. Closing or refreshing either window also locks its wallets.
 
 ### Create or recover an account
 
 - **Create test account** defaults to ML-DSA-65, Terra 330, index 0 and 24 words. You can choose legacy secp256k1, the legacy Terra 118 path or 12 words. Choosing Cosmos Hub sets secp256k1 and coin type 118. Choose **Generate and show seed phrase** on a private screen. Write down the numbered words in order, the key type and the path. Confirm two randomly selected positions as in Station. You can review the words again during setup only.
 - **Recover from seed phrase** takes 12 or 24 English BIP39 words and checks the checksum. Enter the original wallet index and any original BIP39 passphrase. The latter is separate from a backup file password. As in Station, compare the Terra path `m/44'/330'/0'/0/index` with the legacy Terra and Cosmos Hub path `m/44'/118'/0'/0/index`. For an existing Station software wallet, look for **secp256k1** and match the full address. The same words also give separate ML-DSA-65 addresses. Selecting one does not transfer funds. Pledge Wallet makes no balance queries.
 - **Save encrypted backup** creates an optional password-protected file for the selected account only. Use **Restore from file** to unlock it. The file does not contain the phrase or restore sibling accounts. Earlier Pledge Wallet files remain usable. Those keys were created without a mnemonic, so keep the original files and passwords.
+
+When you switch away, the wallet hides the generated words, conceals any visible recovery input and pauses a word check. Return to a private screen before choosing **Show words** or **Resume word check**.
 
 Enter words only in the wallet. A requesting website receives the public account details after connection approval and can request individual signatures. It has no seed phrase API.
 
@@ -91,7 +95,7 @@ const [account] = await signer.getAccounts()
 const { signed, signature } = await signer.signDirect(account.address, signDoc)
 ```
 
-The [demo source](pledge/demo.ts) builds a vote using [buildSignDoc](pledge/transaction.ts). A page can also call `getKey(chainId)`, `getOfflineSigner(chainId)`, `signDirect(chainId, address, signDoc)` and `disable(chainId)`. Connection approval is separate for each page and chain and lasts until navigation, disconnect, lock or wallet closure. The provider also supports `ping()`, `experimentalSuggestChain`, `getChainInfoWithoutEndpoints`, `getChainInfosWithoutEndpoints`, and the `keplr_keystorechange` event. Concurrent connection requests for the same chain share a prompt. Each signing prompt expires after two minutes. Review the chain ID, signer address, key type, derivation path and exact memo. The wallet labels site-suggested networks separately from built-in ones.
+The [demo source](pledge/demo.ts) builds a vote using [buildSignDoc](pledge/transaction.ts). A page can also call `getKey(chainId)`, `getOfflineSigner(chainId)`, `signDirect(chainId, address, signDoc)` and `disable(chainId)`. Connection approval is separate for each page and chain and lasts until navigation, disconnect, lock or wallet closure. The provider also supports `ping()`, `experimentalSuggestChain`, `getChainInfoWithoutEndpoints`, `getChainInfosWithoutEndpoints`, and the `keplr_keystorechange` event. Concurrent connection requests for the same chain share a prompt. Each website request that needs approval has a two-minute countdown beside the requesting origin. The timer turns amber in the final 30 seconds. If it expires, start a fresh request from the site. Review the chain ID, signer address, key type, derivation path and exact memo. The wallet labels site-suggested networks separately from built-in ones.
 
 Under **Connected sites**, choose **Disconnect** beside an origin and chain to revoke that permission across all open pages on the same origin. During transaction or message review, **Reject and disconnect this site** also cancels the pending request and revokes that chain permission across all tabs for the site. **Reject** alone leaves the connection open. Other chains and sites stay connected. **Disconnect all** clears all grants. The extension accepts up to 32 outstanding requests per page, including requests waiting for the popup to open. A site that receives a signature can broadcast it.
 

@@ -1,7 +1,8 @@
 import { build } from "esbuild"
 import { createHash } from "node:crypto"
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises"
-import { resolve } from "node:path"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { basename, resolve } from "node:path"
+import { checkPublicBundles, staticAssets, writeExtension } from "./packaging.mjs"
 
 const rehearsal = process.argv.includes("--rehearsal")
 const id = rehearsal ? "pledgeway-rehearsal-1" : (process.env.PLEDGE_CHAIN_ID ?? "")
@@ -71,32 +72,49 @@ ${notices.join("\n").replaceAll("--", "- -")}
 )
 
 // Manifest V3 loads the same signer as a packaged script. No localhost dependency.
-await cp("extension", out + "/extension", { recursive: true })
 const manifest = JSON.parse(await readFile("extension/manifest.json", "utf8"))
 if (rehearsal) manifest.name += " (Rehearsal)"
 else for (const script of manifest.content_scripts) script.matches = ["https://*/*"]
-await Promise.all([
-  writeFile(out + "/extension/manifest.json", JSON.stringify(manifest, null, 2)),
-  build({
-    // Retain the classic service worker's top-level toolbar listener.
-    entryPoints: ["extension/launcher.js"],
-    format: "esm",
+
+const directory = out + "/extension"
+async function scripts(entryPoints, format) {
+  const bundle = await build({
+    entryPoints,
+    format,
     bundle: true,
     define,
     target: "es2022",
-    outdir: out + "/extension",
-  }),
-  build({
-    entryPoints: ["extension/provider.js", "extension/bridge.js"],
-    bundle: true,
-    define,
-    target: "es2022",
-    outdir: out + "/extension",
-  }),
-  writeFile(out + "/extension/wallet.js", result.outputFiles[0].contents),
-  writeFile(out + "/extension/wallet.css", css),
-  writeFile(out + "/extension/NOTICE.txt", notices.join("\n")),
+    outdir: directory,
+    write: false,
+    metafile: true,
+  })
+  checkPublicBundles(bundle.metafile)
+  return Object.fromEntries(
+    bundle.outputFiles.map((f) => [basename(f.path), f.contents]),
+  )
+}
+
+const [launcher, page, assets] = await Promise.all([
+  // Retain the classic service worker's top-level toolbar listener.
+  scripts(["extension/launcher.js"], "esm"),
+  scripts(["extension/provider.js", "extension/bridge.js"], "iife"),
+  Promise.all(
+    staticAssets.map(async (file) => [file, await readFile("extension/" + file)]),
+  ),
 ])
+await writeExtension(
+  directory,
+  {
+    ...Object.fromEntries(assets),
+    ...launcher,
+    ...page,
+    "manifest.json": JSON.stringify(manifest, null, 2),
+    "wallet.js": result.outputFiles[0].contents,
+    "wallet.css": css,
+    "NOTICE.txt": notices.join("\n"),
+  },
+  rehearsal,
+)
 
 if (rehearsal)
   await build({

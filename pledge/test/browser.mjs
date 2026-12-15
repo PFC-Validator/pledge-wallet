@@ -92,13 +92,11 @@ try {
   assert.ok(!backup.toString().includes(password))
   await click("Lock wallet")
   await click("Restore from file")
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles({
-      name: "wallet.json",
-      mimeType: "application/json",
-      buffer: backup,
-    })
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "wallet.json",
+    mimeType: "application/json",
+    buffer: backup,
+  })
   await fill("password", password)
   await click("Unlock account")
   assert.equal(await address(), original)
@@ -156,10 +154,18 @@ try {
   if (extension) await click("Wallet")
   await click("Lock wallet")
   assert.equal(await page.locator(".address").count(), 0)
+  await page.clock.install()
   await recoverTestWallet(page)
   assert.equal(await address(), expected["16/secp256k1/m/44'/118'/0'/0/0"])
   if (!legacy) await testCollection(page, extension)
-  else await click("Lock wallet")
+  else {
+    await page.clock.fastForward(14 * 60_000 + 1000)
+    await page.getByText(/Wallet locks in under a minute/).waitFor()
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")))
+    await page.clock.fastForward(60_000)
+    await page.getByText(/Wallet locked after 15 minutes/).waitFor()
+    assert.equal(await page.locator(".wallet .address").count(), 0)
+  }
   assert.deepEqual(
     await page.evaluate(() => [localStorage.length, sessionStorage.length]),
     [0, 0],

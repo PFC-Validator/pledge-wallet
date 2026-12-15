@@ -20,6 +20,9 @@ try {
     context.pages().find(isWallet) ??
     (await context.waitForEvent("page", { predicate: isWallet }))
   const click = (name) => wallet.getByRole("button", { name, exact: true }).click()
+  await wallet.clock.install()
+  await wallet.setViewportSize({ width: 375, height: 720 })
+  await wallet.emulateMedia({ reducedMotion: "reduce" })
   await recoverTestWallet(wallet)
   const page = await context.newPage()
   await page.route("**/*", (route) =>
@@ -49,6 +52,19 @@ try {
     })
   }, id)
   await wallet.getByText("https://example.invalid", { exact: true }).waitFor()
+  const countdown = wallet.getByRole("timer", { name: /Request expires in/ })
+  assert.match(await countdown.innerText(), /^Expires in (2:00|1:5[0-9])$/)
+  assert.ok(
+    await wallet
+      .locator(".approval h2")
+      .evaluate((el) => document.activeElement === el),
+  )
+  await wallet.keyboard.press("Tab")
+  assert.ok(
+    await wallet
+      .getByRole("button", { name: "Reject", exact: true })
+      .evaluate((el) => document.activeElement === el),
+  )
   await click("Add network")
   await proposed
   await assert.rejects(
@@ -174,6 +190,21 @@ try {
     { id, address },
   )
   await approval.getByText("/wA=", { exact: true }).waitFor()
+  await wallet.setViewportSize({ width: 320, height: 660 })
+  assert.ok(
+    await wallet.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  )
+  await wallet.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await approval.locator(".origin").waitFor()
+  assert.ok(
+    await approval
+      .locator(".origin")
+      .evaluate((el) => {
+        const rect = el.getBoundingClientRect()
+        return rect.top >= 0 && rect.bottom <= innerHeight
+      }),
+  )
+  await wallet.setViewportSize({ width: 375, height: 720 })
   const sign = approval.getByRole("button", { name: "Sign message", exact: true })
   const confirm = approval.getByRole("checkbox", {
     name: /I checked the exact message/,
@@ -226,6 +257,36 @@ try {
   await approval.getByText("Review message", { exact: true }).waitFor()
   await click("Reject")
   await rejected
+  // Reaching a deadline during sleep must discard the pending request on wake.
+  const expired = assert.rejects(
+    page.evaluate(
+      ({ id, address }) =>
+        window.keplr.signArbitrary(id, address, "Time-limited review"),
+      { id, address },
+    ),
+    /Request expired/,
+  )
+  await approval.getByText("Review message", { exact: true }).waitFor()
+  assert.equal(
+    await sign.evaluate((button) => button === document.activeElement),
+    false,
+  )
+  await wallet.clock.fastForward(95_000)
+  await approval.locator('[role="timer"][data-urgent="true"]').waitFor()
+  assert.match(await countdown.innerText(), /^Expires in 0:[12][0-9]$/)
+  // Set wall time without advancing JS timers to emulate a suspended tab.
+  await wallet.clock.setSystemTime(
+    new Date(await wallet.evaluate(() => Date.now() + 30_000)),
+  )
+  await wallet.evaluate(() => window.dispatchEvent(new Event("focus")))
+  await expired
+  await approval.waitFor({ state: "hidden" })
+  await wallet
+    .getByRole("status")
+    .filter({ hasText: /expired/ })
+    .waitFor()
+  assert.equal(await verify(text, proof), true)
+
   // Connected sites must reconnect after an account change.
   const second = await context.newPage()
   await second.route("**/*", (route) =>

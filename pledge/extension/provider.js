@@ -1,3 +1,4 @@
+import { version } from "../package.json"
 import { maxMessageBytes, messageDoc } from "../adr36.ts"
 import {
   builtins,
@@ -276,7 +277,7 @@ import {
   // Pledge always retains the supplied fee and memo and never skips user approval.
   let defaultOptions = { sign: {} }
   const provider = Object.freeze({
-    version: "0.5.4",
+    version,
     get defaultOptions() {
       return defaultOptions
     },

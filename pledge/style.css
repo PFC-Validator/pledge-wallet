@@ -7,11 +7,12 @@
     BlinkMacSystemFont,
     "Segoe UI",
     sans-serif;
-  color: #162f2d;
-  background: #f4f6f3;
-  --muted: #57706b;
-  --line: #dce4df;
-  --green: #116553;
+  color: var(--ink);
+  background: #f6f5f0;
+  --ink: #191d3c;
+  --muted: #555a70;
+  --line: #dcdee8;
+  --accent: #3545d7;
 }
 body,
 h1,
@@ -21,6 +22,20 @@ p,
 dl,
 dd {
   margin: 0;
+}
+main {
+  padding-top: 20px;
+}
+main.compact,
+body:has(.compact) header > div {
+  max-width: 480px;
+}
+main.compact .layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+::selection {
+  background: #ccd2ff;
+  color: var(--ink);
 }
 header {
   background: white;
@@ -51,7 +66,7 @@ header > div,
   justify-content: space-between;
 }
 header > div {
-  height: 76px;
+  height: 68px;
 }
 h1 {
   font-size: 21px;
@@ -75,8 +90,9 @@ svg {
 }
 .network {
   overflow-wrap: anywhere;
-  margin: 30px 0 20px;
-  gap: 14px;
+  margin: 0 0 16px;
+  flex-wrap: wrap;
+  gap: 4px 14px;
 }
 .network b {
   font-size: 20px;
@@ -86,7 +102,7 @@ svg {
   font-size: 13px;
   color: var(--muted);
   padding-left: 14px;
-  border-left: 1px solid #c6d3ce;
+  border-left: 1px solid #c8c9d6;
 }
 .layout {
   display: grid;
@@ -101,39 +117,40 @@ svg {
 .actions {
   background: white;
   border: 1px solid var(--line);
-  box-shadow: 0 3px 8px #31493806;
+  min-width: 0;
 }
 .wallet {
-  border-radius: 21px 21px 0 0;
+  border-radius: 16px;
   position: relative;
   isolation: isolate;
-  background: linear-gradient(120deg, #103b36, #0d594a);
+  background: #1d245f;
   color: white;
   padding: 26px;
   overflow: hidden;
-  min-height: 203px;
+  min-height: 196px;
 }
 .art {
   position: absolute;
   z-index: -1;
-  width: 120%;
-  height: auto;
-  top: 10%;
-  right: -13%;
-  color: #81efb937;
-  mask-image: linear-gradient(110deg, transparent 25%, #000);
+  width: 280px;
+  height: 280px;
+  top: -62px;
+  right: -97px;
+  color: #aab6ff;
+  mask-image: linear-gradient(90deg, transparent 8%, #000 77%);
+  opacity: 0.54;
 }
 .walletTop {
   font-size: 14px;
   font-weight: 550;
-  color: #ceeee3;
+  color: #dce2ff;
   margin-bottom: 34px;
 }
 .walletTop code {
   font-size: 12px;
   background: #ffffff14;
   border: 1px solid #ffffff2b;
-  color: #c1f5b9;
+  color: #f0f1ff;
   padding: 4px 9px;
   border-radius: 7px;
 }
@@ -141,25 +158,28 @@ svg {
   margin-bottom: 7px;
 }
 .wallet p {
-  color: #def3ea;
-  max-width: 260px;
+  color: #e9eaff;
+  max-width: 72%;
   font-size: 14px;
 }
 .address {
   overflow-wrap: anywhere;
   display: block;
   font-size: 15px;
+  text-wrap: balance;
 }
 .wallet .row {
   margin-top: 14px;
 }
 .wallet .sub {
-  color: #ddffed;
+  color: #ffffff;
 }
 .actions {
-  border-top: none;
-  padding: 22px 24px;
-  border-radius: 0 0 21px 21px;
+  padding: 12px 0;
+  margin-top: 8px;
+  border: none;
+  background: transparent;
+  border-radius: 14px;
   display: grid;
   gap: 10px;
 }
@@ -170,26 +190,26 @@ svg {
 }
 .note {
   align-items: flex-start;
-  margin: 23px 13px;
+  margin: 12px 0;
   gap: 11px;
   font-size: 13px;
 }
 .note svg {
   width: 20px;
   height: 20px;
-  color: var(--green);
+  color: var(--accent);
 }
 .note p {
   margin-top: 4px;
 }
 .tx {
   display: grid;
-  gap: 21px;
+  gap: 18px;
   padding: 28px 32px 31px;
-  border-radius: 21px;
+  border-radius: 14px;
 }
 h2 {
-  font-size: 23px;
+  font-size: 24px;
   letter-spacing: -0.65px;
   line-height: 1.25;
 }
@@ -197,7 +217,7 @@ h2 {
   display: flex;
   padding: 4px;
   gap: 4px;
-  background: #f0f4f1;
+  background: #efeff7;
   border-radius: 12px;
 }
 button,
@@ -207,7 +227,7 @@ select {
   font: inherit;
   color: inherit;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: 9px;
   min-width: 0;
 }
 button {
@@ -217,26 +237,26 @@ button {
   justify-content: center;
   min-height: 45px;
   padding: 8px 15px;
-  background: var(--green);
+  background: var(--accent);
   color: white;
 }
 button:hover:not(:disabled) {
   filter: brightness(0.93);
 }
 button:disabled {
-  background: #dce7e1;
-  color: #567169;
+  background: #e4e4ee;
+  color: #595e76;
   cursor: default;
 }
 button.secondary {
   background: white;
-  color: var(--green);
-  border-color: #cadbd2;
+  color: var(--accent);
+  border-color: #cbd0e2;
 }
 button.sub {
   padding: 3px 0;
   background: transparent;
-  color: var(--green);
+  color: var(--accent);
   min-height: 30px;
   font-size: 13px;
 }
@@ -253,8 +273,8 @@ button.sub {
 }
 .tabs button[aria-pressed="true"] {
   background: white;
-  color: var(--green);
-  box-shadow: 0 1px 4px #1e403621;
+  color: var(--accent);
+  box-shadow: 0 1px 4px #1d245f24;
 }
 form {
   display: grid;
@@ -263,7 +283,7 @@ form {
 label {
   display: grid;
   gap: 6px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   min-width: 0;
 }
@@ -276,10 +296,10 @@ textarea {
   font-size: 15px;
   font-weight: 400;
   padding: 9px 12px;
-  border-color: #cedad3;
+  border-color: #b5b9cc;
 }
 input::placeholder {
-  color: #81918c;
+  color: #666c7f;
 }
 .field {
   position: relative;
@@ -309,7 +329,7 @@ small {
   font-size: 13px;
 }
 :focus-visible {
-  outline: 3px solid #42be95;
+  outline: 3px solid #3545d7;
   outline-offset: 2px;
 }
 [role="alert"],
@@ -338,6 +358,7 @@ dt {
 }
 dd {
   text-align: right;
+  min-width: 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   font-weight: 550;
@@ -351,7 +372,7 @@ footer {
   text-align: center;
   color: var(--muted);
   font-size: 12px;
-  padding: 26px 8px;
+  padding: 18px 8px;
 }
 footer span {
   font-variant-numeric: tabular-nums;
@@ -364,7 +385,7 @@ footer span {
   }
   main,
   header > div {
-    width: min(100% - 28px, 540px);
+    width: min(100% - 32px, 540px);
   }
   header > div {
     height: 64px;
@@ -382,7 +403,7 @@ footer span {
     gap: 5px;
   }
   .network {
-    margin: 22px 3px 14px;
+    margin: 0 0 14px;
   }
   .wallet {
     min-height: 0;
@@ -391,7 +412,6 @@ footer span {
   .walletTop {
     margin-bottom: 22px;
   }
-  .actions,
   .tx {
     padding: 18px;
   }
@@ -399,7 +419,7 @@ footer span {
     gap: 17px;
   }
   .note {
-    margin: 18px 5px;
+    margin: 10px 0;
   }
   .tabs button {
     font-size: 13px;
@@ -444,28 +464,93 @@ footer span {
   display: block;
   overflow-wrap: anywhere;
   margin: 8px 0;
-  color: var(--green);
+  color: var(--accent);
 }
 .approval {
   margin-bottom: 14px;
   gap: 12px;
 }
-.approval small {
-  font-size: 11px;
-  letter-spacing: 1.2px;
-  font-weight: 650;
-}
 .approval h2 {
-  margin: 4px 0 8px;
+  font-size: 22px;
+  outline: none;
+}
+.request-context {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  margin-inline: -4px;
+  padding: 12px 14px;
+  color: #fff;
+  background: #1d245f;
+  border-radius: 10px;
+}
+.request-context[data-long="true"] {
+  position: static;
+}
+.request-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 5px 14px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  color: #dce2ff;
+  font-weight: 500;
+  font-size: 13px;
+}
+.request-clock {
+  font-variant-numeric: tabular-nums;
+}
+.request-clock[data-urgent="true"] {
+  color: #ffcf77;
+  font-weight: 700;
 }
 .origin {
-  border-radius: 10px;
-  background: #e8f6ef;
-  padding: 10px 12px;
-  font-size: 16px;
+  margin: 2px 0 0;
+  color: white;
+  line-height: 1.3;
+  font-size: 18px;
+  text-wrap: balance;
 }
 .approval dl > div {
-  padding: 6px 0;
+  padding: 7px 0;
+  gap: 10px;
+}
+.approval dl > div:has(.address),
+.approval [data-field="Recipient"],
+.approval [data-field="Validator"] {
+  display: grid;
+  gap: 3px;
+}
+.approval dl > div:has(.address) dd,
+.approval [data-field="Recipient"] dd,
+.approval [data-field="Validator"] dd {
+  text-align: start;
+  font-family: ui-monospace, monospace;
+}
+.approval .address {
+  max-width: 32ch;
+}
+.approval [data-field="Amount"] dd,
+.approval [data-field="Action"] dd,
+.approval [data-field="Fee"] dd {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.approval .decision {
+  border-top: 1px dashed #bfc2d3;
+  margin-top: 3px;
+  padding-top: 14px;
+}
+.approval > * {
+  min-width: 0;
+}
+.approval :is(button, input, summary) {
+  scroll-margin-top: 130px;
+}
+@media (max-height: 450px) {
+  .request-context {
+    position: static;
+  }
 }
 .tx dd code {
   font-size: 13px;
@@ -479,8 +564,8 @@ footer span {
   display: block;
   margin: 8px 0;
   padding: 12px;
-  background: #f1f5f4;
-  color: #163b31;
+  background: #f1f2fb;
+  color: var(--ink);
   border-radius: 8px;
   overflow-wrap: anywhere;
   font-size: 13px;
@@ -511,7 +596,7 @@ footer span {
     height: 48px;
   }
   body:has(.approval) .network {
-    margin: 10px 3px;
+    margin: 0 2px 10px;
   }
   body:has(.approval) .network b {
     font-size: 16px;
@@ -521,11 +606,10 @@ footer span {
     padding: 14px 16px;
   }
   .approval dl > div {
-    padding: 4px 0;
+    padding: 5px 0;
   }
   .approval .origin {
-    margin-bottom: 0;
-    padding: 7px 10px;
+    font-size: 16px;
   }
   .approval .warning {
     padding: 9px;
@@ -536,7 +620,7 @@ footer span {
 }
 .path {
   display: block;
-  color: #ceeee3;
+  color: #dce2ff;
   margin-top: 6px;
 }
 .setup {
@@ -563,7 +647,7 @@ footer span {
 .setup details summary {
   cursor: pointer;
   font-size: 14px;
-  color: var(--green);
+  color: var(--accent);
 }
 .setup details label {
   margin: 8px 0;
@@ -580,8 +664,8 @@ footer span {
 .wordGrid button {
   border-radius: 8px;
   padding: 6px;
-  background: #edf4ef;
-  color: #143b31;
+  background: #f0f1fa;
+  color: var(--ink);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -594,7 +678,7 @@ footer span {
   font-size: 11px;
 }
 .wordGrid button[aria-pressed="true"] {
-  background: var(--green);
+  background: var(--accent);
   color: white;
 }
 button.candidate {
@@ -608,17 +692,17 @@ button.candidate code {
   overflow-wrap: anywhere;
   font-size: 14px;
   font-weight: 400;
-  color: #193f34;
+  color: var(--ink);
 }
 button.candidate:hover {
-  border-color: var(--green);
+  border-color: var(--accent);
 }
 @media (max-width: 480px) {
   body:has(.setup) header > div {
     height: 48px;
   }
   body:has(.setup) .network {
-    margin: 10px 3px;
+    margin: 0 2px 10px;
   }
   .setup.tx {
     padding: 14px;
@@ -657,16 +741,16 @@ button.candidate:hover {
   grid-template-columns: minmax(0, 1fr) auto;
   text-align: left;
   padding: 11px;
-  background: #f5f7f5;
-  color: #365954;
+  background: #f7f7fb;
+  color: #3a4156;
   font-size: 13px;
   font-weight: 400;
-  border-radius: 10px;
+  border-radius: 9px;
 }
 .accountRow[aria-pressed="true"] {
-  background: #e5f6ed;
-  color: #125643;
-  border-color: #9eceb6;
+  background: #eef0ff;
+  color: #2431a7;
+  border-color: #8994fa;
 }
 .accountRow code,
 .accountPreview code {
@@ -699,5 +783,146 @@ button.candidate:hover {
   flex: none;
   width: 18px;
   height: 18px;
-  accent-color: var(--green);
+  accent-color: var(--accent);
+}
+
+.wallet.locked {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 24px;
+  min-height: 212px;
+}
+.wallet.locked .walletTop {
+  margin-bottom: auto;
+  padding-bottom: 30px;
+}
+.wallet.locked h2 {
+  max-width: 76%;
+  font-size: 27px;
+  line-height: 1.1;
+  letter-spacing: -0.8px;
+}
+.wallet:not(.locked) .art {
+  opacity: 0.26;
+}
+.wallet .sub {
+  min-height: 36px;
+}
+.wallet .sub:focus-visible {
+  outline-color: #fff;
+}
+.wallet .walletTop span {
+  font-size: 13px;
+}
+.wallet .path,
+code {
+  font-family: ui-monospace, "SFMono-Regular", monospace;
+}
+.wallet .address {
+  max-width: 32ch;
+  line-height: 1.45;
+}
+.actions[data-panel="home"] {
+  gap: 6px;
+}
+.actions[data-panel="home"] button:not(.sub) {
+  justify-content: flex-start;
+  font-size: 15px;
+  gap: 13px;
+  padding: 13px 16px;
+  min-height: 52px;
+}
+.actions[data-panel="home"] button.secondary {
+  background: transparent;
+  color: var(--ink);
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.actions[data-panel="home"] button.secondary:hover {
+  background: #e9eaf5;
+}
+.actions .next {
+  margin-left: auto;
+}
+.actions[data-panel="home"] .secondary svg {
+  color: var(--accent);
+}
+.actions[data-panel="home"] button.sub {
+  min-height: 40px;
+}
+.actions[data-panel="home"] small {
+  text-align: center;
+}
+.actions form {
+  padding: 2px;
+}
+.note {
+  padding: 14px;
+  background: #fff1d8;
+  color: #67440c;
+  border-radius: 10px;
+}
+.note svg,
+.note p {
+  color: inherit;
+}
+.idle-notice {
+  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 12px;
+  border-radius: 9px;
+  background: #e9ebff;
+  color: var(--ink);
+}
+.idle-notice[role="alert"] {
+  background: #ffebc2;
+  color: #633f08;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+main:has(.idle-notice[role="alert"]) .request-context {
+  position: static;
+}
+main:has(.approval) .wallet.locked {
+  min-height: 0;
+  padding: 14px;
+}
+main:has(.approval) .wallet.locked :is(.walletTop, p) {
+  display: none;
+}
+main:has(.approval) .wallet.locked h2 {
+  font-size: 18px;
+  margin: 0;
+}
+button:active:not(:disabled) {
+  filter: brightness(0.88);
+}
+button:disabled {
+  cursor: not-allowed;
+}
+input[type="checkbox"] {
+  min-height: 18px;
+}
+@media (max-width: 360px) {
+  .signing-mode svg {
+    display: none;
+  }
+  h1 {
+    font-size: 16px;
+  }
+  .wallet.locked h2 {
+    font-size: 24px;
+  }
+  .network {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
 }

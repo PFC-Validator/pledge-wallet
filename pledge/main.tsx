@@ -1,3 +1,4 @@
+import { idleMinutes, useIdleLock } from "./idle"
 import { SignerRows, MemoRow } from "./ReviewRows.tsx"
 import { builtins, rehearsalId } from "./networks.ts"
 import { useState, useEffect, useRef, type FormEvent, type ReactNode } from "react"
@@ -19,7 +20,8 @@ import {
   ShieldCheck,
   Vote,
   Layers,
-  WifiOff,
+  HardDrive,
+  ChevronRight,
   ChevronLeft,
 } from "lucide-react"
 import useTimeout from "../src/utils/hooks/useTimeout"
@@ -128,7 +130,8 @@ function AccountPanel({
       if (account) {
         if (password !== data.get("confirm")) throw Error("Passwords do not match.")
         const file = await account.backup(password)
-        download("pledge-" + account.address.slice(-8) + ".json", file)
+        if (active.current)
+          download("pledge-" + account.address.slice(-8) + ".json", file)
       } else {
         const file = data.get("file") as File
         if (file?.size > maxBackupSize) throw Error("Choose a Pledge Wallet backup.")
@@ -147,27 +150,34 @@ function AccountPanel({
   }
   return (
     <aside>
-      <section className="wallet">
-        <svg aria-hidden="true" className="art" viewBox="0 0 400 210" fill="none">
-          {Array.from({ length: 30 }, (_, i) => (
-            <path
+      <section className={account ? "wallet" : "wallet locked"}>
+        <svg className="art" viewBox="-145 -145 290 290" aria-hidden="true">
+          {Array.from({ length: 60 }, (_, i) => (
+            <ellipse
               key={i}
-              d={`M-40 ${142 + i * 3} Q105 ${242 + i * 4} 216 ${106 + i * 4} T460 ${32 + i * 5}`}
+              cx={20}
+              cy={0}
+              rx={115}
+              ry={54}
+              transform={`rotate(${i * 6})`}
+              fill="none"
               stroke="currentColor"
-              strokeWidth=".9"
+              strokeWidth={0.9}
             />
           ))}
         </svg>
         <div className="walletTop">
           <span>
-            <KeyRound />
-            Account
+            {account ? <KeyRound /> : <LockKeyhole />}
+            {account ? "Active account" : "Locked"}
           </span>
-          <code>{account?.label ?? "Local"}</code>
+          {account && <code>{account.label}</code>}
         </div>
         {account ? (
           <>
-            <h2>{title}</h2>
+            <h2>
+              <bdi>{title}</bdi>
+            </h2>
             {account.custom ? (
               <p>Connect a dApp to see your chain address.</p>
             ) : (
@@ -189,31 +199,38 @@ function AccountPanel({
           </>
         ) : (
           <>
-            <h2>Set up your wallet</h2>
+            <h2>{saved ? "Unlock your wallets" : "Set up your wallet"}</h2>
             <p>
-              Create a test account or recover one with a seed phrase or encrypted
-              backup.
+              {saved
+                ? "Use your password to open the encrypted copy on this device."
+                : "Create a new account or bring an existing one to this device."}
             </p>
           </>
         )}
       </section>
-      <section className="actions">
+      <section className="actions" data-panel={panel}>
         {panel === "home" &&
           (!account ? (
             <>
               {saved && (
                 <button onClick={() => setPanel("saved")}>
                   <KeyRound />
-                  Unlock saved wallets
+                  Unlock saved wallets{" "}
+                  <ArrowRight className="next" aria-hidden="true" />
                 </button>
               )}
-              <button disabled={busy} onClick={() => setup("create")}>
+              <button
+                className={saved ? "secondary" : undefined}
+                disabled={busy}
+                onClick={() => setup("create")}
+              >
                 <Plus />
-                Create test account
+                Create test account <ArrowRight className="next" aria-hidden="true" />
               </button>
               <button className="secondary" onClick={() => setup("recover")}>
                 <KeyRound />
-                Recover from seed phrase
+                Recover from seed phrase{" "}
+                <ChevronRight className="next" aria-hidden="true" />
               </button>
               <button
                 className="secondary"
@@ -221,26 +238,28 @@ function AccountPanel({
                 onClick={() => setPanel("restore")}
               >
                 <FileKey2 />
-                Restore from file
+                Restore from file <ChevronRight className="next" aria-hidden="true" />
               </button>
             </>
           ) : (
             <>
               <button onClick={manage}>
                 <Layers />
-                Wallets
+                Wallets <ChevronRight className="next" aria-hidden="true" />
               </button>
               <button className="secondary" onClick={() => setPanel("backup")}>
                 <Download />
-                Save encrypted backup
+                Save encrypted backup{" "}
+                <ChevronRight className="next" aria-hidden="true" />
               </button>
               <button className="sub" onClick={lock}>
                 <LockKeyhole />
                 Lock wallet
               </button>
               <small>
+                Auto-lock after {idleMinutes} minutes of inactivity.{" "}
                 {account.path
-                  ? "Lock closes all wallets. Use Wallets → Save all wallets to keep your collection."
+                  ? "Choose Wallets → Save all wallets to keep your collection."
                   : "Keep your backup file and password. This earlier account has no recovery phrase."}
               </small>
             </>
@@ -329,12 +348,11 @@ function AccountPanel({
       <div className="note">
         <ShieldCheck />
         <div>
-          <strong>Rehearsal accounts only</strong>
+          <strong>Use test accounts only</strong>
           <p>
-            Keep validator consensus keys out of this wallet. Signing happens in this
-            window.{" "}
+            Keep funded accounts and validator keys out.{" "}
             {inExtension
-              ? "Connected sites can submit approved transactions."
+              ? "Sites can submit approved transactions."
               : "No transaction is sent."}
           </p>
         </div>
@@ -593,7 +611,15 @@ function Wallet() {
   const group = book?.groups.find((g) => g.accounts.includes(book.active))
   const [setup, setSetup] = useState<SetupMode>()
   const [session, setSession] = useState(0)
-  const { prompt, sites, disconnect, disconnectSite } = useConnections(account)
+  const [timedOut, setTimedOut] = useState(false)
+  const { warning, expireIfIdle } = useIdleLock(!!book, () => {
+    change()
+    setTimedOut(true)
+  })
+  const { prompt, sites, disconnect, disconnectSite, expiredOrigin } = useConnections(
+    account,
+    expireIfIdle,
+  )
   const hub = (account?.hub || account?.custom) && !prompt && !setup && !manage
   const manual = !!chainId && !account?.hub && !account?.custom
   const cosmosCoin =
@@ -603,6 +629,7 @@ function Wallet() {
   const terraRequest = prompt?.chainId === terraChain
   const [compose, setCompose] = useState(false)
   function change(next?: Collection) {
+    setTimedOut(false)
     if (!next && book) lockAll(book)
     setSetup(undefined)
     setManage(false)
@@ -628,26 +655,27 @@ function Wallet() {
       <header>
         <div>
           <h1>
-            <svg viewBox="0 0 36 36" aria-hidden="true">
-              <rect width="36" height="36" rx="11" fill="#104f46" />
+            <svg aria-hidden="true" viewBox="0 0 64 64">
+              <rect width="64" height="64" rx="14" fill="#3545d7" />
               <path
-                d="M10 28V10L19 6L28 10V20L19 24L14 22V15L19 13L23 15V17L19 19"
-                stroke="#bcf6bd"
-                fill="none"
-                strokeWidth="3"
-                strokeLinejoin="round"
+                fill="#fffdf2"
+                fillRule="evenodd"
+                d="M16 12H42L52 22V32L42 42H28V47L16 55ZM28 22V32H42V22Z"
               />
+              <path fill="#a4b4ff" d="M42 12L52 22V32H42Z" />
+              <path fill="#c9d2ff" d="M28 32H42L52 22V32L42 42H28Z" />
+              <path fill="#dbe0ff" d="M16 12L28 22V32L16 44Z" />
             </svg>
             Pledge Wallet
           </h1>
-          <span>
-            <WifiOff />
-            {account?.label ?? "Local signing"}
+          <span className="signing-mode">
+            <HardDrive aria-hidden="true" />
+            Local signing
           </span>
         </div>
       </header>
-      <main>
-        <div className="network">
+      <main className={inExtension || !manual ? "compact" : undefined}>
+        <div className="network" hidden={!prompt && !chainId && !hub}>
           <b>
             {hub
               ? account?.custom
@@ -670,6 +698,31 @@ function Wallet() {
                 (chainId || (inExtension ? "Connect a dApp" : "Account management")))}
           </code>
         </div>
+        {expiredOrigin && !setup && !manage && !timedOut && (
+          <div className="idle-notice" role="status">
+            <span>
+              The request from <bdi>{expiredOrigin}</bdi> expired. Start again from the
+              site.
+            </span>
+          </div>
+        )}
+        {warning && (
+          <div className="idle-notice" role="alert">
+            <LockKeyhole aria-hidden="true" />
+            <span>
+              Wallet locks in under a minute. Use the wallet to stay unlocked.
+            </span>
+          </div>
+        )}
+        {timedOut && !setup && !account && (
+          <div className="idle-notice" role="status">
+            <LockKeyhole aria-hidden="true" />
+            <span>
+              Wallet locked after {idleMinutes} minutes of inactivity. All sites
+              disconnected.
+            </span>
+          </div>
+        )}
         {setup && (
           <PhraseSetup
             terra={terraRequest}
@@ -770,7 +823,7 @@ function Wallet() {
           </div>
         </div>
         <footer>
-          Built from Station · Cosmos signing · <span>v{version}</span>
+          Pledge Wallet · <span>v{version}</span>
         </footer>
       </main>
     </>
