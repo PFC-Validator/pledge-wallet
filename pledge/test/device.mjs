@@ -114,6 +114,21 @@ try {
   assert.ok(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   )
+  if (live) {
+    await page
+      .locator(".amount .bankNative")
+      .filter({ hasText: "Registry" })
+      .last()
+      .waitFor({ state: "attached" })
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll(".amount .bankNative").length === 2 &&
+        [...document.querySelectorAll(".amount .bankNative")].every((el) =>
+          el.textContent.includes("Registry"),
+        ),
+    )
+    assert.equal(await page.locator(".amount .assetLogo").count(), 2)
+  }
   if (!live) {
     await page.locator(".amount summary").filter({ hasText: "Terra" }).click()
     await page.evaluate(() => {
@@ -187,8 +202,9 @@ try {
     await pledge.locator("summary").click()
     await pledge.getByText("123.4567 LocalUSDC").waitFor()
     await pledge.locator(".bankCoin canvas").waitFor()
-    await pledge.getByText(denom).waitFor()
-    await pledge.getByText("245").waitFor()
+    await pledge.getByText("Unlisted token").waitFor()
+    assert.doesNotMatch(await pledge.innerText(), /base units|ibc\/|1234567|245|utest/)
+    await pledge.getByRole("button", { name: "Copy denom for LocalUSDC" }).waitFor()
     const terra = page.locator(".amount").filter({ hasText: "phoenix-1" })
     await terra.locator("summary").click()
     await terra.getByText("1.234567 USDC.n").waitFor()

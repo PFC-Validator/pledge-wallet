@@ -317,3 +317,108 @@ test("Personal votes require complete weights and matching indexed events", () =
   assert.equal(historicalVote({ txs }, "5", "a", 6n), "Abstain")
   assert.equal(historicalVote({ txs }, "5", "c", 6n), undefined)
 })
+
+import { bankDirectory, bankMetadata } from "../bankMetadata.ts"
+import { logos } from "../bankLogos.ts"
+
+const assetBase = "ibc/" + "D".repeat(64)
+const fixture = {
+  trust: "verified",
+  approval: { publisher: "publisher", revision: 3, verified_by: "maintainer" },
+  entry: {
+    subject: { chain_name: "terra2", kind: "asset", id: assetBase },
+    publisher: "publisher",
+    revision: 3,
+    document: Buffer.from(
+      JSON.stringify({
+        name: "Test dollar",
+        symbol: "DOLLAR",
+        base: assetBase,
+        display: "display",
+        denom_units: [
+          { denom: assetBase, exponent: 0 },
+          { denom: "display", exponent: 18 },
+        ],
+        logo_URIs: {
+          png: "https://raw.githubusercontent.com/cosmos/chain-registry/master/_non-cosmos/ethereum/images/usdc.png",
+        },
+      }),
+    ).toString("base64"),
+  },
+}
+test("Bank resolves verified metadata across empty pages without querying personal holdings", async () => {
+  const calls = []
+  const query = async (q) => {
+    calls.push(q)
+    return JSON.stringify(
+      calls.length === 1
+        ? { listings: [], next: "YQ==" }
+        : { listings: [fixture], next: null },
+    )
+  }
+  const directory = await bankDirectory(
+    { query },
+    "terra2",
+    new AbortController().signal,
+  )
+  assert.equal(calls.length, 2)
+  for (const [index, request] of calls.entries())
+    assert.deepEqual(request, {
+      listings: {
+        chain_name: "terra2",
+        kind: "asset",
+        limit: 30,
+        trust_all: false,
+        start_after: index ? "YQ==" : undefined,
+      },
+    })
+  const coin = bankMetadata(defaults[1], assetBase, [], directory)
+  assert.equal(coin.name, "Test dollar")
+  assert.equal(coin.symbol, "DOLLAR")
+  assert.equal(coin.source, "Registry")
+  assert.equal(
+    formatAmount("1000000000000000001", coin.decimals),
+    "1.000000000000000001",
+  )
+  assert.equal(logos[coin.icon][0], "_non-cosmos/ethereum/images/usdc.png")
+  const local = {
+    chain: "phoenix-1",
+    denom: assetBase,
+    name: "My dollar",
+    symbol: "MINE",
+    decimals: 4,
+  }
+  const override = bankMetadata(defaults[1], assetBase, [local], directory)
+  assert.equal(override.symbol, "MINE")
+  assert.equal(override.decimals, 4)
+  assert.equal(override.icon, coin.icon)
+  assert.equal(bankMetadata(defaults[0], assetBase, [local]), undefined)
+  assert.equal(bankMetadata(defaults[1], "uother", [local], directory), undefined)
+})
+test("Bank drops basic, stale and wrong-chain rows, and rejects repeated cursors", async () => {
+  const load = async (listings, next = null) =>
+    bankDirectory(
+      { query: async () => JSON.stringify({ listings, next }) },
+      "terra2",
+      new AbortController().signal,
+    )
+  const basic = { ...fixture, trust: "basic", approval: null }
+  const stale = { ...fixture, approval: { ...fixture.approval, revision: 2 } }
+  const other = {
+    ...fixture,
+    entry: {
+      ...fixture.entry,
+      subject: { ...fixture.entry.subject, chain_name: "pledge-2" },
+    },
+  }
+  assert.equal((await load([basic, stale, other, null])).size, 0)
+  await assert.rejects(load([fixture, fixture]), /Duplicate/)
+  await assert.rejects(load([], "YQ=="), /Repeated/)
+  const withImage = async (sha256) => {
+    const image = { uri: "ipfs://example", sha256 }
+    const rows = await load([{ ...fixture, entry: { ...fixture.entry, image } }])
+    return bankMetadata(defaults[1], assetBase, [], rows)
+  }
+  assert.equal((await withImage(logos[0][1])).icon, 0)
+  assert.equal((await withImage("0".repeat(64))).icon, -1)
+})

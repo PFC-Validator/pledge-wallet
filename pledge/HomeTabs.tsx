@@ -149,7 +149,13 @@ export function HomeTabs({
           )}
         </section>
       ) : selected === "bank.v1" ? (
-        <Balances account={account} manage={manage} />
+        <Balances
+          account={account}
+          manage={manage}
+          session={live?.session}
+          loadingMenu={loading}
+          refreshMenu={() => retry((n) => n + 1)}
+        />
       ) : selected === "gov.v1" ? (
         live ? (
           <ProposalList session={live.session} open={viewProposal} />

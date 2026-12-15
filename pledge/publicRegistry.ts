@@ -54,11 +54,16 @@ export function imageRef(uri: string, sha256: string) {
     )
   return { uri, sha256: sha256.toLowerCase() }
 }
-export function parsePage(raw: string, chain: Chain, all: boolean) {
+export function parsePage(
+  raw: string,
+  chain: Chain,
+  all: boolean,
+  limit: 10 | 30 = 10,
+) {
   const { listings, next } = JSON.parse(raw)
   if (
     !Array.isArray(listings) ||
-    listings.length > 10 ||
+    listings.length > limit ||
     !(
       next === null ||
       (typeof next === "string" &&
@@ -68,8 +73,9 @@ export function parsePage(raw: string, chain: Chain, all: boolean) {
   )
     throw Error(invalid)
   let skipped = 0
-  const rows = listings.flatMap(({ trust, entry, approval }) => {
+  const rows = listings.flatMap((listing) => {
     try {
+      const { trust, entry, approval } = listing
       const { subject, publisher, revision, image } = entry
       if (
         subject.chain_name !== chain ||
@@ -99,8 +105,13 @@ export function parsePage(raw: string, chain: Chain, all: boolean) {
         )
       )
         throw Error(invalid)
+      const png =
+        doc.logo_URIs?.png ??
+        (Array.isArray(doc.images) &&
+          doc.images.find((item: { png?: string }) => item?.png)?.png)
       return [
         {
+          png: typeof png === "string" && png.length <= 512 ? png : undefined,
           name: text(doc.name),
           symbol: text(doc.symbol, 40),
           denom: text(doc.base, 512),

@@ -59,6 +59,11 @@ const notices = await Promise.all(
     ].map((name) => "node_modules/" + name),
   ].map(async (dir) => dir + "\n" + (await readFile(dir + "/LICENSE", "utf8"))),
 )
+notices.push(
+  "Token icons: Cosmos Chain Registry contributors, resized and packed as WebP thumbnails. " +
+    "https://github.com/cosmos/chain-registry/tree/e9e9013ad0a1cc7cd9f1d2c85da9079324c9f4cf " +
+    "CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ . Project marks belong to their respective owners.",
+)
 const js = result.outputFiles[0].text.replace(/<\/script/gi, "<\\/script")
 const css = await readFile("style.css", "utf8")
 const hash = (value) =>

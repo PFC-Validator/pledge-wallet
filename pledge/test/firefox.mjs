@@ -202,6 +202,13 @@ try {
       () => ui("document.querySelector('.amount strong')?.innerText.endsWith(' LUNA')"),
       "Pledge-2 spendable balance",
     )
+    await wait(
+      () =>
+        ui(
+          "document.querySelector('.amount .bankNative')?.textContent.includes('Registry') && !!document.querySelector('.amount .assetLogo')",
+        ),
+      "Pledge-2 verified registry asset",
+    )
     await click("Add panel")
     await click("Add Swap")
     await click("Swap")

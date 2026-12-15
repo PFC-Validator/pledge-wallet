@@ -100,7 +100,7 @@ Browsing exposes the client IP to the RPC. A submission lookup also exposes the 
 
 The menu selects bundled readers in contract order. A tab cannot provide code, signing rights or a destination. The saved menu is labeled and contains no balance data. Chain preferences are local, unencrypted profile data. Enabled balance queries send compatible public addresses to the pinned Pledge-2 RPC or a Cosmos Directory route. A device user must opt in per chain. RPCs can associate the addresses with one another and with a client IP. The relay restricts those queries to status, the Pledge checkpoint and spendable bank balances. Balance readings are display data and never authorize transactions.
 
-Bank shows locally saved labels, decimals and icons only for matching account, chain ID and bank denomination. It keeps the raw units and denom visible. Local names and images convey no proof of token identity and cannot supply signing metadata or swap routes.
+Bank shows locally saved labels, decimals and icons only for matching account, chain ID and bank denomination. For Pledge-2 and Terra it also queries verified registry pages at the menu block, without sending account addresses or held denominations in those queries. It ignores basic records and approvals for other revisions. Unsupported assets keep a generic icon and the copy action provides the exact denomination. The display hides raw units. The extension resolves recognized image references only to its packaged thumbnails and never requests an image from a publisher. Registry metadata and local edits can misrepresent an amount or issuer. Local names and images convey no proof of token identity and cannot supply signing metadata or swap routes.
 
 ## Governance panel
 

@@ -1,5 +1,5 @@
 import { useState, useEffect, type FormEvent } from "react"
-import { ChevronLeft, RefreshCw, Settings2 } from "lucide-react"
+import { ChevronLeft, RefreshCw, Settings2, Copy } from "lucide-react"
 import type { Account } from "./account.ts"
 import {
   balanceAddress,
@@ -16,43 +16,76 @@ import { balanceEndpoint } from "./balance-route.ts"
 
 import { tokens, type Token } from "./tokenStore.ts"
 import { Logo } from "./LocalTokens"
-import { denoms } from "./bankAssets.ts"
+import { logos } from "./bankLogos.ts"
+import type { Session } from "./publicRegistry.ts"
+import { bankDirectory, bankMetadata, type Directory } from "./bankMetadata.ts"
 
+type Coin = ReturnType<typeof bankMetadata>
+function CoinLogo({ coin }: { coin: Coin }) {
+  if (coin?.pixels || !coin || coin.icon < 0) return <Logo pixels={coin?.pixels} />
+  return (
+    <svg
+      className="assetLogo"
+      aria-hidden="true"
+      viewBox={[(coin.icon % 8) * 40, Math.floor(coin.icon / 8) * 40, 40, 40].join(" ")}
+    >
+      <image
+        href="asset-icons.webp"
+        width="320"
+        height={Math.ceil(logos.length / 8) * 40}
+      />
+    </svg>
+  )
+}
 function BankCoin({
-  chain,
-  denom,
+  coin,
   amount,
-  local,
+  denom,
+  checking,
 }: {
-  chain: Profile
-  denom: string
+  checking?: boolean
+  coin: Coin
   amount: string
-  local: Token[]
+  denom: string
 }) {
-  const { network, slug } = chain
-  const token = local.find((t) => t.chain === network.id && t.denom === denom)
-  const symbol =
-    slug === "pledge-2" || slug === "terra2"
-      ? Object.entries(denoms).find(([, d]) => d === denom)?.[0]
-      : undefined
-  const label = token?.symbol ?? symbol
-  if (!label)
-    return (
-      <div>
-        <b>{amount}</b> base units<code>{denom}</code>
-      </div>
-    )
+  const [notice, setNotice] = useState("")
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(denom)
+      setNotice("Denom copied")
+    } catch {
+      setNotice("Copy unavailable")
+    }
+  }
   return (
     <div className="bankCoin">
+      <CoinLogo coin={coin} />
       <div>
-        {token?.pixels && <Logo pixels={token.pixels} />}
-        <b>
-          {formatAmount(amount, token?.decimals ?? 6)} <bdi>{label}</bdi>
-        </b>
-        {token && <small>Local</small>}
+        {coin ? (
+          <>
+            <b>
+              {formatAmount(amount, coin.decimals)} <bdi>{coin.symbol}</bdi>
+            </b>
+            <small>
+              <bdi>{coin.name}</bdi> · {coin.source}
+            </small>
+          </>
+        ) : (
+          <>
+            <b>{checking ? "Checking token…" : "Unlisted token"}</b>
+            {!checking && <small>Add it in My tokens to see the amount.</small>}
+          </>
+        )}
+        {notice && <small role="status">{notice}</small>}
       </div>
-      <small>{amount} base units</small>
-      <code>{denom}</code>
+      <button
+        className="sub"
+        aria-label={"Copy denom for " + (coin?.symbol ?? "unlisted token")}
+        title="Copy denom"
+        onClick={copy}
+      >
+        <Copy />
+      </button>
     </div>
   )
 }
@@ -85,16 +118,39 @@ function read() {
 function Amount({
   chain,
   address,
+  session,
+  loadingMenu,
   local,
 }: {
   chain: Profile
   address: string
+  session?: Session
+  loadingMenu?: boolean
   local: Token[]
 }) {
   const [result, setResult] = useState<Awaited<ReturnType<typeof spendable>>>()
   const [failed, setFailed] = useState("")
   const [attempt, retry] = useState(0)
   const { network: n, slug } = chain
+  const [metadata, setMetadata] = useState<{ session: Session; assets?: Directory }>()
+  const supported = slug === "pledge-2" || slug === "terra2"
+  useEffect(() => {
+    if (!session || (slug !== "pledge-2" && slug !== "terra2")) return
+    const task = new AbortController()
+    bankDirectory(session, slug, task.signal).then(
+      (assets) => {
+        if (!task.signal.aborted) setMetadata({ session, assets })
+      },
+      () => {
+        if (!task.signal.aborted) setMetadata({ session })
+      },
+    )
+    return () => task.abort()
+  }, [slug, session])
+  const data = metadata?.session === session ? metadata : undefined
+  const assets = data?.assets
+  const checking = supported && (loadingMenu || (!!session && !data))
+  const native = bankMetadata(chain, n.denom, local, assets)!
   useEffect(() => {
     const abort = new AbortController()
     setFailed("")
@@ -124,43 +180,54 @@ function Amount({
   return (
     <details className="amount">
       <summary>
-        <span>{n.name}</span>
+        <span className="bankNetwork">
+          <CoinLogo coin={native} />
+          {n.name}
+        </span>
         <strong>
           {failed
             ? "Unavailable"
             : result
-              ? result.main + " " + n.stakeCurrency.coinDenom
+              ? formatAmount(result.coins.get(n.denom) ?? "0", native.decimals) +
+                " " +
+                native.symbol
               : "Checking…"}
         </strong>
       </summary>
-      <small>
-        {n.id} · {balanceEndpoint(slug)}
-      </small>
-      <code>{address}</code>
       {result && (
         <>
-          <small>
-            Block {result.height} · {n.denom}
+          <small className="bankNative">
+            <bdi>{native.name}</bdi> · {native.source}
           </small>
-          {result.coins.size > Number(result.coins.has(n.denom)) && (
-            <small>Other spendable assets</small>
-          )}
           {[...result.coins].map(
             ([denom, amount]) =>
               denom !== n.denom && (
                 <BankCoin
+                  checking={checking}
                   key={denom}
-                  chain={chain}
+                  coin={bankMetadata(chain, denom, local, assets)}
                   denom={denom}
                   amount={amount}
-                  local={local}
                 />
               ),
           )}
+          {supported && !assets && (
+            <small>
+              {checking
+                ? "Checking token names…"
+                : "Registry unavailable. Using saved and built-in labels."}
+            </small>
+          )}
+          <small className="bankHeight">
+            {n.id} · Block {result.height}
+          </small>
         </>
       )}
       {failed && (
         <>
+          <small>
+            {n.id} · {balanceEndpoint(slug)}
+          </small>
           <small role="status">{failed}</small>
           <button className="sub" onClick={() => retry((n) => n + 1)}>
             <RefreshCw />
@@ -185,10 +252,16 @@ const fields = [
 
 export function Balances({
   account,
+  session,
+  loadingMenu,
+  refreshMenu,
   editing = false,
   manage,
 }: {
   account: Account
+  session?: Session
+  loadingMenu?: boolean
+  refreshMenu?: () => void
   editing?: boolean
   manage: () => void
 }) {
@@ -207,6 +280,9 @@ export function Balances({
             rows.filter(
               (t) =>
                 t.account === account.address &&
+                typeof t.name === "string" &&
+                t.name.length <= 64 &&
+                !/[\p{Cc}\p{Cf}]/u.test(t.name) &&
                 typeof t.symbol === "string" &&
                 /^[A-Za-z0-9][A-Za-z0-9._+-]{0,19}$/.test(t.symbol) &&
                 Number.isInteger(t.decimals) &&
@@ -280,10 +356,18 @@ export function Balances({
                 key={c.slug + "-" + refresh + "-" + account.address}
                 local={local}
                 chain={c}
+                session={session}
+                loadingMenu={loadingMenu}
                 address={balanceAddress(account, c)!}
               />
             ))}
-            <button className="sub" onClick={() => setRefresh((n) => n + 1)}>
+            <button
+              className="sub"
+              onClick={() => {
+                refreshMenu?.()
+                setRefresh((n) => n + 1)
+              }}
+            >
               <RefreshCw /> Refresh balances
             </button>
           </>

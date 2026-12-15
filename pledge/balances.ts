@@ -181,17 +181,19 @@ async function readBalances(
     for (const { denom, amount } of response.balances) {
       if (!/^[A-Za-z][A-Za-z0-9/:._-]{2,127}$/.test(denom) || coins.has(denom))
         throw Error("Unexpected denomination.")
-      coins.set(
-        denom,
-        formatAmount(
-          amount,
-          denom === network.denom ? network.stakeCurrency.coinDecimals : 0,
-        ),
-      )
+      // Keep atomic units intact until display metadata has been resolved.
+      coins.set(denom, formatAmount(amount, 0))
     }
     key = response.pagination?.nextKey ?? new Uint8Array()
     if (!key.length)
-      return { height: String(height), coins, main: coins.get(network.denom) ?? "0" }
+      return {
+        height: String(height),
+        coins,
+        main: formatAmount(
+          coins.get(network.denom) ?? "0",
+          network.stakeCurrency.coinDecimals,
+        ),
+      }
     if (key.length > 1024) break
   }
   throw new RpcReadError(

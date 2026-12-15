@@ -52,6 +52,7 @@ test("package output excludes unlisted files and refuses stale artifacts before 
   const contents = Object.fromEntries(
     [
       "wallet.html",
+      "asset-icons.webp",
       "icon16.png",
       "icon32.png",
       "icon48.png",
