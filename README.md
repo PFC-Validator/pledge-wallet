@@ -40,6 +40,10 @@ On Pledge-2 use a Pledge ML-DSA-65 or secp256k1 account with test funds. Terra r
 
 Choose **Bridge** beside Swap, or **Bridge via Skip** in the chain dropdown. Use **Panels** or **Add panel** to remove or restore the tab. The dropdown stays available. **From** changes the active network. Signing requires a secp256k1 account on the source network. All bridge routes use real funds. Pledge-2 has no supported Skip route.
 
+Skip routes with a swap include a **0.50% affiliate fee**. Skip allocates 0.38% to PFC and 0.12% to Skip. The contract calculates each share on the swap minimum, rounding down in the output token. The quote already accounts for the fee. Slippage, network and bridge costs are separate. Transfers without a swap and direct Astroport swaps carry no affiliate fee.
+
+The review shows both recipients. PFC receives fees on the swap chain, either Terra (`terra1hr7svdp2rga9vf3ry95sx7g5wyspgwmg94qac8`) or Osmosis (`osmo1cfwegal63c4ff0qga42e933t6sepn9sp25gkjd`). The wallet rejects a different split or destination.
+
 | Source | Send | Destination | Receive |
 | --- | --- | --- | --- |
 | Terra | ATOM | Cosmos Hub | ATOM |

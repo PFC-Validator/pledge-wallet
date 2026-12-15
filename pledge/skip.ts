@@ -90,6 +90,44 @@ function bridgeRpc(slug: Source, signal: AbortSignal) {
   )
 }
 
+// Skip splits the requested 50 bps in the unsigned swap template. Require
+// both exact payees on the execution chain, including inside IBC hooks.
+const affiliateBps = 50n
+const pfcBps = 38n
+const skipBps = affiliateBps - pfcBps
+function affiliatePlan(osmosis: boolean) {
+  return osmosis
+    ? {
+        chain: sources.osmosis.id,
+        pfc: "osmo1cfwegal63c4ff0qga42e933t6sepn9sp25gkjd",
+        skip: "osmo12hlrw5jhguewsu9mmxhf0rce74fntwcdhvsarq",
+      }
+    : {
+        chain: sources.terra2.id,
+        pfc: "terra1hr7svdp2rga9vf3ry95sx7g5wyspgwmg94qac8",
+        skip: "terra12hlrw5jhguewsu9mmxhf0rce74fntwcdenedhj",
+      }
+}
+export function bridgePlan(source: Source, coin: Coin, d: Destination) {
+  const origin = originAssets[source][coin]
+  const cctp = d.domain !== undefined
+  const forward = source === "cosmoshub" && (cctp || d.id === "noble-1")
+  const remote = forward || (d.id === "osmosis-1" && coin !== "OSMO")
+  const via =
+    source === "terra2"
+      ? channelDenom[d.channel]
+      : source === "cosmoshub"
+        ? "uatom"
+        : d.id === "phoenix-1"
+          ? osmoLuna
+          : d.id === "cosmoshub-4"
+            ? terraAssets.ATOM
+            : osmoUsdc
+  const swap = remote || origin !== via
+  const osmoSwap = remote || source === "osmosis"
+  return { cctp, forward, remote, via, swap, osmoSwap }
+}
+
 // Accept a single source transaction with one IBC leg or the fixed
 // Hub → Osmosis → Noble path. Quotes cannot
 // add extra calls, arbitrary forwarding, affiliates or another signer.
@@ -118,21 +156,7 @@ export function parseBridge(
   )
   const out = positive(r.amount_out)
   check(r.estimated_amount_out === r.amount_out)
-  const cctp = d.domain !== undefined
-  const forward = source === "cosmoshub" && (cctp || d.id === "noble-1")
-  const remote = forward || (d.id === "osmosis-1" && coin !== "OSMO")
-  const via =
-    source === "terra2"
-      ? channelDenom[d.channel]
-      : source === "cosmoshub"
-        ? "uatom"
-        : d.id === "phoenix-1"
-          ? osmoLuna
-          : d.id === "cosmoshub-4"
-            ? terraAssets.ATOM
-            : osmoUsdc
-  const swap = remote || origin !== via
-  const osmoSwap = remote || source === "osmosis"
+  const { cctp, forward, remote, via, swap, osmoSwap } = bridgePlan(source, coin, d)
   const remoteIn = source === "cosmoshub" ? terraAssets.ATOM : osmoLuna
   const ids = [
     network.id,
@@ -205,7 +229,8 @@ export function parseBridge(
     )
   }
   if (swap) {
-    const op = r.operations[kinds.indexOf("swap")].swap.swap_in
+    const operation = r.operations[kinds.indexOf("swap")].swap
+    const op = operation.swap_in
     check(
       op?.swap_venue?.name === venue &&
         op.swap_venue.chain_id === (remote ? sources.osmosis.id : network.id) &&
@@ -233,6 +258,12 @@ export function parseBridge(
       prev = h.denom_out
     }
     check(prev === (forward ? osmoUsdc : remote ? d.denom : t.denom_in))
+    // Skip quotes output net of its rounded-up affiliate estimate. Do
+    // not deduct it again from the delivery amount or the swap minimum.
+    const estimate = operation.estimated_affiliate_fee
+    check(typeof estimate === "string" && estimate.endsWith(prev))
+    const quoted = positive(estimate.slice(0, -prev.length))
+    check(quoted === ((gross + quoted) * affiliateBps + 9999n) / 10000n)
   }
   let relayFee = 0n
   if (cctp) {
@@ -264,6 +295,14 @@ export function parseBridge(
   } else check(r.estimated_fees?.length === 0 && out === gross)
   const minimum = swap ? (gross * 995n + 999n) / 1000n : gross
   check(minimum > gross - out)
+  // Skip's entry point rounds each recipient down against min_asset.
+  const affiliate = swap
+    ? {
+        ...affiliatePlan(osmoSwap),
+        pfcAmount: (minimum * pfcBps) / 10000n,
+        skipAmount: (minimum * skipBps) / 10000n,
+      }
+    : undefined
   const gas = swap && !remote ? 4000000n : 1000000n
   const fee = gas / (source === "osmosis" ? 10n : 40n)
   return {
@@ -276,6 +315,7 @@ export function parseBridge(
     amount,
     out,
     minimum,
+    affiliate,
     gross,
     relayFee,
     remote,
@@ -300,7 +340,7 @@ export async function bridgeQuote(
   check(targets[source].includes(d) && coinsFor(source, d).includes(coin))
   const amount = units(input)
   const deadline = reviewRemaining()
-  const remote = d.id === "osmosis-1" && coin !== "OSMO"
+  const { swap, osmoSwap } = bridgePlan(source, coin, d)
   const reply = await api("fungible/route", signal, {
     source_asset_chain_id: network.id,
     source_asset_denom: originAssets[source][coin],
@@ -309,9 +349,10 @@ export async function bridgeQuote(
     amount_in: String(amount),
     allow_multi_tx: false,
     allow_unsafe: false,
-    allow_swaps: true,
+    allow_swaps: swap,
+    ...(swap && { cumulative_affiliate_fee_bps: String(affiliateBps) }),
     swap_venues: [
-      remote || source !== "terra2"
+      osmoSwap || source !== "terra2"
         ? { name: osmoVenue, chain_id: sources.osmosis.id }
         : { name: terraVenue, chain_id: network.id },
     ],
@@ -388,6 +429,7 @@ export function verifiedMessage(
   const channel = q.d.channel
   // Rebuild every signed field. Only accept Skip's matching template.
   const timeout = BigInt(Math.floor(Date.now() / 1000) + 600) * 1000000000n
+  const payees = affiliatePlan(q.remote || q.source === "osmosis")
   const swap = (post: object, stamp: number) => ({
     swap_and_action: {
       user_swap: {
@@ -398,7 +440,10 @@ export function verifiedMessage(
       },
       timeout_timestamp: stamp,
       post_swap_action: post,
-      affiliates: [],
+      affiliates: [
+        { address: payees.pfc, basis_points_fee: String(pfcBps) },
+        { address: payees.skip, basis_points_fee: String(skipBps) },
+      ],
     },
   })
   const memo = q.d.domain !== undefined ? orbiterMemo(q, address) : undefined
@@ -557,7 +602,15 @@ export async function bridgeTemplate(
     ),
     slippage_tolerance_percent: "0.5",
     timeout_seconds: "600",
-    chain_ids_to_affiliates: {},
+    chain_ids_to_affiliates: q.affiliate
+      ? {
+          [q.affiliate.chain]: {
+            affiliates: [
+              { address: q.affiliate.pfc, basis_points_fee: String(affiliateBps) },
+            ],
+          },
+        }
+      : {},
   })
   return verifiedMessage(q, sender, target, reply)
 }

@@ -8,7 +8,7 @@ import {
   recipient,
   terraAssets,
 } from "../bridgeNetworks.ts"
-import { parseBridge, verifiedMessage } from "../skip.ts"
+import { bridgeQuote, bridgeTemplate, parseBridge, verifiedMessage } from "../skip.ts"
 import { skipRelay, bridgeRead } from "../registry-relay.ts"
 
 const base = destinations.find((d) => d.id === "8453")
@@ -95,6 +95,7 @@ test("Terra to Base exact USDC route binds the recipient, relay fee, domain and 
   }
   const parse = (r) => parseBridge(r, coin, base, BigInt(amount))
   const q = parse(route)
+  assert.equal(q.affiliate, undefined)
   for (const changes of [
     { txs_required: 2 },
     { warning: {} },
@@ -192,6 +193,7 @@ test("Terra to Base exact USDC route binds the recipient, relay fee, domain and 
         amount_in: amount,
         amount_out: amount,
         swap: {
+          estimated_affiliate_fee: "502513" + osmoUsdc,
           swap_in: {
             swap_venue: { name: "osmosis-poolmanager", chain_id: osm },
             swap_amount_in: amount,
@@ -215,6 +217,20 @@ test("Terra to Base exact USDC route binds the recipient, relay fee, domain and 
   const parseForward = () =>
     parseBridge(forwarded, "ATOM", fromHub, BigInt(amount), "cosmoshub")
   const fq = parseForward()
+  assert.equal(fq.affiliate.chain, osm)
+  assert.equal(fq.affiliate.pfcAmount, 378100n)
+  assert.equal(fq.affiliate.skipAmount, 119400n)
+  const swap = forwarded.operations[1].swap
+  for (const estimate of [
+    undefined,
+    "1" + osmoUsdc,
+    "502513uatom",
+    "502514" + osmoUsdc,
+  ]) {
+    swap.estimated_affiliate_fee = estimate
+    assert.throws(parseForward)
+  }
+  swap.estimated_affiliate_fee = "502513" + osmoUsdc
   const stamp = (Date.now() + 600000) * 1e6
   const info = {
     source_channel: "channel-750",
@@ -236,7 +252,16 @@ test("Terra to Base exact USDC route binds the recipient, relay fee, domain and 
           min_asset: { native: { denom: osmoUsdc, amount: "99500000" } },
           timeout_timestamp: stamp,
           post_swap_action: { ibc_transfer: { ibc_info: info } },
-          affiliates: [],
+          affiliates: [
+            {
+              address: "osmo1cfwegal63c4ff0qga42e933t6sepn9sp25gkjd",
+              basis_points_fee: "38",
+            },
+            {
+              address: "osmo12hlrw5jhguewsu9mmxhf0rce74fntwcdhvsarq",
+              basis_points_fee: "12",
+            },
+          ],
         },
       },
     },
@@ -268,6 +293,20 @@ test("Terra to Base exact USDC route binds the recipient, relay fee, domain and 
     })
   assert.equal(checked().transfer.sourceChannel, "channel-141")
   assert.throws(() => checked("0x" + "18".repeat(20)))
+  const action = hook.wasm.msg.swap_and_action
+  const [pfc, skip] = action.affiliates
+  for (const wrong of [
+    [],
+    [pfc, skip, pfc],
+    [pfc, { ...skip, address: entry }],
+    [{ ...pfc, address: recovery }, skip],
+    [{ ...pfc, basis_points_fee: "39" }, skip],
+    [{ ...pfc, basis_points_fee: "50" }],
+  ]) {
+    action.affiliates = wrong
+    assert.throws(() => checked())
+  }
+  action.affiliates = [pfc, skip]
   info.recover_address = entry
   assert.throws(() => checked())
   forwarded.operations[2].transfer.channel = "channel-1"
@@ -286,4 +325,172 @@ test("Skip relay only accepts configured calls and checks source", async () => {
   await assert.rejects(skipRelay("other", {}))
   await assert.rejects(bridgeRead("osmosis", "/"))
   await assert.rejects(bridgeRead("pledge-2", "/status"))
+})
+
+test("Terra requests 50 bps only with a swap and verifies both recipients before signing", async () => {
+  const d = destinations.find((d) => d.id === "noble-1")
+  const signal = new AbortController().signal
+  const sender = "terra1qurswpc8qurswpc8qurswpc8qurswpc8qurswpc84ha6zp"
+  const address = "noble1h7al2ky08phtcuwk9tyljcynr3kj2ac7w5jt5a"
+  const pfc = "terra1hr7svdp2rga9vf3ry95sx7g5wyspgwmg94qac8"
+  const skip = "terra12hlrw5jhguewsu9mmxhf0rce74fntwcdenedhj"
+  const denom = terraAssets["USDC.n"]
+  const pool = "terra1dnssvse0fqw4d4gqc8kvchfud5r6e8cr7w9cdpervhl2pgr2eecquujpg6"
+  const hops = [{ pool, denom_in: "uluna", denom_out: denom }]
+  const affiliates = [
+    { address: pfc, basis_points_fee: "38" },
+    { address: skip, basis_points_fee: "12" },
+  ]
+  const original = globalThis.chrome
+  try {
+    for (const swap of [true, false]) {
+      const net = swap ? "995000" : "1000000"
+      const minimum = "990025"
+      const chain = "phoenix-1"
+      const requests = []
+      globalThis.chrome = {
+        runtime: {
+          sendMessage: async ({ path, data }) => {
+            requests.push({ path, data })
+            if (path === "fungible/route")
+              return {
+                result: {
+                  ...data,
+                  amount_out: net,
+                  estimated_amount_out: net,
+                  does_swap: swap,
+                  txs_required: 1,
+                  estimated_fees: [],
+                  chain_ids: [chain, d.id],
+                  required_chain_addresses: [chain, d.id],
+                  operations: [
+                    ...(swap
+                      ? [
+                          {
+                            tx_index: 0,
+                            amount_in: data.amount_in,
+                            amount_out: net,
+                            swap: {
+                              estimated_affiliate_fee: "5000" + denom,
+                              swap_in: {
+                                swap_venue: {
+                                  name: "terra-astroport",
+                                  chain_id: chain,
+                                },
+                                swap_amount_in: data.amount_in,
+                                estimated_amount_out: net,
+                                swap_operations: hops,
+                              },
+                            },
+                          },
+                        ]
+                      : []),
+                    {
+                      tx_index: 0,
+                      amount_in: net,
+                      amount_out: net,
+                      transfer: {
+                        port: "transfer",
+                        channel: d.channel,
+                        bridge_id: "IBC",
+                        from_chain_id: chain,
+                        to_chain_id: d.id,
+                        denom_in: denom,
+                        denom_out: d.denom,
+                      },
+                    },
+                  ],
+                },
+              }
+            assert.equal(path, "fungible/msgs")
+            const timeout_timestamp = (Date.now() + 600000) * 1e6
+            const token = { denom: data.source_asset_denom, amount: data.amount_in }
+            const msg = swap
+              ? {
+                  sender,
+                  contract:
+                    "terra13jfx06k2zpajtxymdgq2r6mrezzx3ngrhzfe24gdh9mqs8x67lmspee8lp",
+                  funds: [token],
+                  msg: {
+                    swap_and_action: {
+                      user_swap: {
+                        swap_exact_asset_in: {
+                          swap_venue_name: "terra-astroport",
+                          operations: hops,
+                        },
+                      },
+                      min_asset: { native: { denom, amount: minimum } },
+                      timeout_timestamp,
+                      affiliates,
+                      post_swap_action: {
+                        ibc_transfer: {
+                          ibc_info: {
+                            source_channel: d.channel,
+                            receiver: address,
+                            recover_address: sender,
+                            memo: "",
+                          },
+                        },
+                      },
+                    },
+                  },
+                }
+              : {
+                  sender,
+                  receiver: address,
+                  token,
+                  source_port: "transfer",
+                  source_channel: d.channel,
+                  timeout_timestamp,
+                  memo: "",
+                }
+            return {
+              result: {
+                txs: [
+                  {
+                    cosmos_tx: {
+                      chain_id: chain,
+                      signer_address: sender,
+                      msgs: [
+                        {
+                          msg_type_url: swap
+                            ? "/cosmwasm.wasm.v1.MsgExecuteContract"
+                            : "/ibc.applications.transfer.v1.MsgTransfer",
+                          msg: JSON.stringify(msg),
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            }
+          },
+        },
+      }
+      const q = await bridgeQuote(swap ? "LUNA" : "USDC.n", d, "1", signal)
+      const template = () => bridgeTemplate(q, sender, address, signal)
+      const result = await template()
+      assert.equal(
+        requests[0].data.cumulative_affiliate_fee_bps,
+        swap ? "50" : undefined,
+      )
+      assert.deepEqual(
+        requests[1].data.chain_ids_to_affiliates,
+        swap
+          ? { [chain]: { affiliates: [{ address: pfc, basis_points_fee: "50" }] } }
+          : {},
+      )
+      assert.equal(String(q.out), net)
+      if (swap) {
+        assert.equal(q.affiliate.pfcAmount, 3762n)
+        assert.equal(q.affiliate.skipAmount, 1188n)
+        assert.deepEqual(result.message.swap_and_action.affiliates, affiliates)
+        affiliates[0].address = sender
+        await assert.rejects(template)
+      } else assert.equal(result.transfer.memo, "")
+    }
+  } finally {
+    if (original === undefined) delete globalThis.chrome
+    else globalThis.chrome = original
+  }
 })

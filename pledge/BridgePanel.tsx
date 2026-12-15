@@ -17,6 +17,7 @@ import {
 } from "./bridgeNetworks.ts"
 import {
   bridgeQuote,
+  bridgePlan,
   bridgeSigner,
   reviewBridge,
   bridgeStatus,
@@ -208,6 +209,8 @@ function Contacts({
 }
 const amount = (value: bigint) => formatAmount(String(value), 6)
 function Terms({ q }: { q: BridgeQuote }) {
+  const unit = q.d.domain !== undefined ? "USDC.n" : q.d.symbol
+  const fee = q.affiliate
   return (
     <>
       <div className="swapTerms">
@@ -225,15 +228,23 @@ function Terms({ q }: { q: BridgeQuote }) {
         </div>
         {q.swap && (
           <div>
-            Swap minimum · 0.5%{" "}
+            Swap minimum{" "}
             <b>
-              {amount(q.minimum)} {q.d.domain !== undefined ? "USDC.n" : q.d.symbol}
+              {amount(q.minimum)} {unit}
+            </b>
+          </div>
+        )}
+        {fee && (
+          <div>
+            Affiliate fee · 0.50%{" "}
+            <b>
+              {amount(fee.pfcAmount + fee.skipAmount)} {unit}
             </b>
           </div>
         )}
         {q.relayFee > 0n && (
           <div>
-            Est. deductions <b>{amount(q.gross - q.out)} USDC</b>
+            Est. bridge costs <b>{amount(q.gross - q.out)} USDC</b>
           </div>
         )}
         <div>
@@ -243,6 +254,12 @@ function Terms({ q }: { q: BridgeQuote }) {
           </b>
         </div>
       </div>
+      {fee && (
+        <small>
+          The swap minimum includes 0.5% slippage and is net of the affiliate fee (PFC
+          0.38%, Skip 0.12%).
+        </small>
+      )}
       <small>
         {q.ids.join(" → ")} · IBC {q.d.channel}
         {q.forward ? " → channel-750" : ""}
@@ -257,6 +274,18 @@ function Terms({ q }: { q: BridgeQuote }) {
       )}
       <details>
         <summary>Route and token details</summary>
+        {fee && (
+          <>
+            <small>
+              PFC · {amount(fee.pfcAmount)} {unit} on {fee.chain}
+            </small>
+            <code>{fee.pfc}</code>
+            <small>
+              Skip · {amount(fee.skipAmount)} {unit} on {fee.chain}
+            </small>
+            <code>{fee.skip}</code>
+          </>
+        )}
         <code>{q.origin}</code>
         {q.hops.map((h, i) => (
           <code key={i}>
@@ -619,6 +648,13 @@ export function BridgePanel({
               </>
             ) : (
               <>
+                {!q && (
+                  <small>
+                    {bridgePlan(source, coin, d).swap
+                      ? "Swap fee 0.50% · PFC 0.38% and Skip 0.12%. Network and bridge costs are separate."
+                      : "No affiliate fee on this transfer."}
+                  </small>
+                )}
                 <button disabled={!input || !!busy} onClick={() => run("quote")}>
                   {busy || (q ? "Refresh route" : "Get route")}
                 </button>
