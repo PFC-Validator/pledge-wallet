@@ -174,6 +174,16 @@ try {
     { id, address },
   )
   await approval.getByText("/wA=", { exact: true }).waitFor()
+  const sign = approval.getByRole("button", { name: "Sign message", exact: true })
+  const confirm = approval.getByRole("checkbox", {
+    name: /I checked the exact message/,
+  })
+  assert.ok(await sign.isDisabled())
+  await confirm.check()
+  assert.ok(await sign.isEnabled())
+  await confirm.uncheck()
+  assert.ok(await sign.isDisabled())
+  await confirm.check()
   await click("Sign message")
   assert.equal(
     await page.evaluate(
@@ -183,6 +193,29 @@ try {
     ),
     true,
   )
+  // Both entry points apply the same confirmation to the same bytes.
+  const hidden = "Login\u202e!"
+  const withControl = structuredClone(adr)
+  withControl.msgs[0].value.data = Buffer.from(hidden).toString("base64")
+  for (const useAmino of [false, true]) {
+    const denied = assert.rejects(
+      page.evaluate(
+        ({ id, address, hidden, withControl, useAmino }) =>
+          useAmino
+            ? window.keplr.signAmino(id, address, withControl)
+            : window.keplr.signArbitrary(id, address, hidden),
+        { id, address, hidden, withControl, useAmino },
+      ),
+      /rejected/,
+    )
+    await approval.getByText('"Login\\u{202e}!"', { exact: true }).waitFor()
+    assert.equal(await confirm.isChecked(), false)
+    assert.ok(await sign.isDisabled())
+    await confirm.check()
+    assert.ok(await sign.isEnabled())
+    await click("Reject")
+    await denied
+  }
   const rejected = assert.rejects(
     page.evaluate(
       ({ id, address, text }) => window.keplr.signArbitrary(id, address, text),
@@ -216,6 +249,23 @@ try {
   const hub = page.evaluate(() => window.keplr.enable("cosmoshub-4"))
   await click("Connect")
   await hub
+  const revoke = assert.rejects(
+    page.evaluate(async () => {
+      const id = "cosmoshub-4"
+      const key = await window.keplr.getKey(id)
+      return window.keplr.signArbitrary(id, key.bech32Address, "Disconnect me")
+    }),
+    /rejected/,
+  )
+  await click("Reject and disconnect this site on cosmoshub-4")
+  await revoke
+  await assert.rejects(
+    page.evaluate(() => window.keplr.getKey("cosmoshub-4")),
+    /enable/,
+  )
+  const again = page.evaluate(() => window.keplr.enable("cosmoshub-4"))
+  await click("Connect")
+  await again
   await click("Disconnect https://example.invalid on cosmoshub-4")
   await assert.rejects(
     page.evaluate(() => window.keplr.getKey("cosmoshub-4")),

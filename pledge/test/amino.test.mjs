@@ -156,6 +156,52 @@ test("ADR-36 shows controls, preserves exact bytes and distinguishes binary data
   assert.throws(() => inspect(Buffer.alloc(8193)))
 })
 
+test("ADR-36 highlights binary, blank, invisible and control content for confirmation", () => {
+  const inspect = (input) =>
+    reviewMessage(
+      account,
+      requestFor(message(Buffer.from(input).toString("base64"))),
+      network,
+    )
+  assert.equal(inspect("Login\nnonce = 42\t👋").warning, undefined)
+  assert.equal(inspect("\\u{202e}").warning, undefined)
+  assert.match(inspect(" \t\n").warning, /whitespace/)
+  assert.match(inspect([255, 0]).warning, /binary/)
+  for (const c of [
+    "\u202e",
+    "\u200b",
+    "\u00a0",
+    "\u034f",
+    "\u2028",
+    "\u2029",
+    "\u0000",
+  ]) {
+    const view = inspect("a" + c + "b")
+    assert.match(view.warning, /hidden/)
+    assert.ok(!view.text.includes(c))
+    assert.equal(view.data, Buffer.from("a" + c + "b").toString("base64"))
+  }
+})
+
+test("ADR-36 confirmation is required before signing and scoped to one review", () => {
+  let calls = 0
+  const signer = {
+    ...account,
+    sign() {
+      calls++
+      return Uint8Array.of(1)
+    },
+  }
+  const request = requestFor(message("/wA="))
+  const first = reviewMessage(signer, request, network)
+  const second = reviewMessage(signer, request, network)
+  assert.throws(() => second.approve(), /Confirm/)
+  assert.throws(() => second.approve(first.confirmation), /Confirm/)
+  assert.equal(calls, 0)
+  assert.equal(second.approve(second.confirmation).signature, "AQ==")
+  assert.equal(calls, 1)
+})
+
 test("ADR-36 requires a single exact zero-fee document scoped to the selected account", () => {
   for (const change of [
     (d) => (d.account_number = "1"),

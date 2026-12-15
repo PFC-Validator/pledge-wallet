@@ -174,19 +174,29 @@ function parseMessage(account: Account, request: AminoRequest, network: Network)
   return { payload, data: value.data, bytes }
 }
 
-function readableText(payload: Uint8Array) {
+function displayMessage(payload: Uint8Array) {
+  let decoded: string
   try {
-    const decoded = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-      payload,
-    )
-    // Quote the boundaries and expose invisible formatting and direction controls.
-    return JSON.stringify(decoded).replace(
-      /[\p{Cf}\p{Cc}\p{Zl}\p{Zp}]/gu,
-      (c) => "\\u{" + c.codePointAt(0)!.toString(16) + "}",
-    )
+    decoded = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(payload)
   } catch {
-    return undefined
+    return {
+      text: undefined,
+      warning: "This is binary data. Check the Base64 bytes against a trusted source.",
+    }
   }
+  // Preserve ordinary line breaks and tabs as JSON escapes. Mark other controls
+  // and invisible formatting explicitly, including non-ASCII space separators.
+  const hidden = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Zl}\p{Zp}\p{Zs}]/u
+  const unusual = [...decoded].some((c) => !" \t\r\n".includes(c) && hidden.test(c))
+  const text = JSON.stringify(decoded).replace(/./gsu, (c) =>
+    c !== " " && hidden.test(c) ? "\\u{" + c.codePointAt(0)!.toString(16) + "}" : c,
+  )
+  const warning = unusual
+    ? "This message contains hidden or special characters. Check the escaped characters before signing."
+    : !decoded.trim()
+      ? "This message contains only whitespace."
+      : undefined
+  return { text, warning }
 }
 
 export function reviewMessage(
@@ -195,11 +205,19 @@ export function reviewMessage(
   network: Network,
 ) {
   const { payload, data, bytes } = parseMessage(account, request, network)
+  const { text, warning } = displayMessage(payload)
+  const confirmation = warning ? Symbol("ADR-36 message confirmation") : undefined
   return {
-    text: readableText(payload),
+    text,
+    warning,
+    confirmation,
     data,
     length: payload.length,
-    approve: () => signature(account, bytes),
+    approve: (acknowledged?: symbol) => {
+      if (confirmation && acknowledged !== confirmation)
+        throw Error("Confirm the exact message before signing.")
+      return signature(account, bytes)
+    },
   }
 }
 

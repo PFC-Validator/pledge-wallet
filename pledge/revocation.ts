@@ -40,7 +40,7 @@ export function listGrants(grants: Map<Port, Set<string>>) {
 // One row represents all open pages on this origin with this chain grant.
 export function revokeSite(
   grants: Map<Port, Set<string>>,
-  { origin, chainId }: SiteGrant,
+  { origin, chainId }: Pick<SiteGrant, "origin" | "chainId">,
   pending?: { origin: string; chainId: string; decide: (accept: boolean) => void },
 ) {
   const removed: Port[] = []

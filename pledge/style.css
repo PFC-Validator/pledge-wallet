@@ -491,6 +491,12 @@ footer span {
 .approval .warning bdi {
   overflow-wrap: anywhere;
 }
+.approval .sub {
+  overflow-wrap: anywhere;
+}
+.approval .confirm-message {
+  font-size: 14px;
+}
 .approval .row button {
   flex: 1;
 }
@@ -682,12 +688,15 @@ button.candidate:hover {
 .manager .group h3 {
   min-width: 0;
 }
+.approval .confirm-message,
 .manager .remember {
   display: flex;
   align-items: center;
   gap: 8px;
 }
+.confirm-message input,
 .remember input {
+  flex: none;
   width: 18px;
   height: 18px;
   accent-color: var(--green);

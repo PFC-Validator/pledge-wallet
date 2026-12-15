@@ -41,7 +41,11 @@ type Prompt = {
   port: Port
   review?: ReturnType<typeof reviewDirect>
   message?: ReturnType<typeof reviewMessage>
-  decide: (accept: boolean, reason?: string) => void
+  rejectAndDisconnect: () => void
+  decide: (
+    accept: boolean,
+    options?: { reason?: string; confirmation?: symbol },
+  ) => void
 }
 
 function keyOf(account: Account) {
@@ -67,7 +71,7 @@ export function useConnections(account?: Account) {
   function refresh() {
     setSites(listGrants(grants.current))
   }
-  function disconnectSite(site: SiteGrant) {
+  function disconnectSite(site: Pick<SiteGrant, "origin" | "chainId">) {
     revokeSite(grants.current, site, pending.current)
     refresh()
   }
@@ -166,13 +170,16 @@ export function useConnections(account?: Account) {
             port,
             review,
             message,
-            decide(accept, reason) {
+            rejectAndDisconnect() {
+              if (pending.current === next && approval) disconnectSite(next)
+            },
+            decide(accept, options) {
               if (pending.current !== next) return
               clearTimeout(timer)
               pending.current = undefined
               setPrompt(undefined)
               if (!accept || closed || Date.now() >= expires) {
-                send(undefined, reason || "Request rejected.")
+                send(undefined, options?.reason || "Request rejected.")
                 return
               }
               if (adding) {
@@ -185,7 +192,7 @@ export function useConnections(account?: Account) {
                 )
                   return send(undefined, "Account disconnected.")
                 try {
-                  send(approval.approve())
+                  send(approval.approve(options?.confirmation))
                 } catch {
                   send(undefined, "Signing failed.")
                 }
@@ -203,7 +210,10 @@ export function useConnections(account?: Account) {
                 .catch(() => {})
             },
           }
-          const timer = setTimeout(() => next.decide(false, "Request expired."), 120000)
+          const timer = setTimeout(
+            () => next.decide(false, { reason: "Request expired." }),
+            120000,
+          )
           pending.current = next
           setPrompt(next)
           window.scrollTo(0, 0)
@@ -237,6 +247,10 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
   const d = prompt.review?.draft
   const terra = prompt.chainId === terraChain
   const { network, message } = prompt
+  // Confirmation belongs to this exact review, even if the next payload is identical.
+  const [confirmed, setConfirmed] = useState<symbol>()
+  const needsConfirmation =
+    !!message?.confirmation && confirmed !== message.confirmation
   const adding = prompt.method === "suggest"
   const signer = chainAccount(account, network)
   if ((d || message) && !signer) return null
@@ -337,6 +351,25 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
             website or chain ID unless they appear in the message. Reject anything you
             don't understand.
           </p>
+          {message.warning && (
+            <>
+              <p className="warning" role="alert">
+                {message.warning}
+              </p>
+              <label className="confirm-message">
+                <input
+                  type="checkbox"
+                  checked={confirmed === message.confirmation}
+                  onChange={(event) =>
+                    setConfirmed(
+                      event.target.checked ? message.confirmation : undefined,
+                    )
+                  }
+                />
+                I checked the exact message and understand what I am signing.
+              </label>
+            </>
+          )}
         </>
       ) : d && signer ? (
         <>
@@ -416,7 +449,10 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
         <button className="secondary" onClick={() => prompt.decide(false)}>
           Reject
         </button>
-        <button disabled={!adding && !signer} onClick={() => prompt.decide(true)}>
+        <button
+          disabled={(!adding && !signer) || needsConfirmation}
+          onClick={() => prompt.decide(true, { confirmation: confirmed })}
+        >
           {message
             ? "Sign message"
             : adding
@@ -426,6 +462,11 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
                 : "Connect"}
         </button>
       </div>
+      {(d || message) && (
+        <button className="sub" onClick={prompt.rejectAndDisconnect}>
+          Reject and disconnect this site on {prompt.chainId}
+        </button>
+      )}
     </section>
   )
 }
