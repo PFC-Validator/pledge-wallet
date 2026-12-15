@@ -1,3 +1,4 @@
+import type { Profile } from "./balances.ts"
 import { useState, useEffect, useRef, type FormEvent } from "react"
 import { ChevronLeft, RefreshCw, ShieldCheck } from "lucide-react"
 import type { Account } from "./account.ts"
@@ -21,6 +22,7 @@ import { useReviewReady } from "./reviewDecision.ts"
 type Page = Awaited<ReturnType<typeof browse>>
 type Review = { item: Proposal; signing?: Awaited<ReturnType<typeof prepareListing>> }
 type Props = {
+  profile?: Profile
   account: Account
   tokens: Token[]
   back: () => void
@@ -59,8 +61,17 @@ function Details({ row }: { row: Page["rows"][number] }) {
   )
 }
 
-export function PublicRegistry({ account, tokens, back, download }: Props) {
-  const [chain, setChain] = useState<Chain>("pledge-2")
+export function PublicRegistry({ account, profile, tokens, back, download }: Props) {
+  const [chain, setChain] = useState<Chain>(
+    profile?.slug === "terra2" ? "terra2" : "pledge-2",
+  )
+  const extra =
+    profile && profile.slug !== "terra2" && profile.slug !== "pledge-2"
+      ? profile
+      : undefined
+  const [other, setOther] = useState(!!extra)
+  const [absent, setAbsent] = useState(false)
+  const current = other && extra ? extra.network : chains[chain]
   const [all, setAll] = useState(false)
   const [session, setSession] = useState<Session>()
   const [page, setPage] = useState<Page>()
@@ -109,18 +120,25 @@ export function PublicRegistry({ account, tokens, back, download }: Props) {
     }
   }
   async function load(
-    name: Chain,
+    name: Chain | null,
     trust: boolean,
     history: string[] = [],
     existing?: Session,
   ) {
     setPage(undefined)
-    setChain(name)
+    setOther(!name)
+    setAbsent(false)
+    if (name) setChain(name)
     setAll(trust)
     setCursors(history)
     await run(async () => {
       const s = existing ?? (await openRegistry(abort.current.signal))
-      const data = await browse(s, name, trust, history.at(-1))
+      const slug = name ?? extra!.slug
+      if (!(await s.directory(slug, name ? chains[name].id : extra!.network.id))) {
+        setAbsent(true)
+        return
+      }
+      const data = await browse(s, slug, trust, history.at(-1))
       setSession(s)
       setPage(data)
     })
@@ -139,7 +157,7 @@ export function PublicRegistry({ account, tokens, back, download }: Props) {
       setDraft(undefined)
       setHash("")
       setResult("")
-      void load(chain, all)
+      void load(other ? null : chain, all)
       return
     }
     back()
@@ -193,10 +211,10 @@ export function PublicRegistry({ account, tokens, back, download }: Props) {
         </button>
       </div>
       <div className="registryNote">
-        <b>Pledge-2 · Rehearsal</b>
-        <small>
-          Registry for {chains[chain].name} · {chains[chain].id}
-        </small>
+        <b>
+          {current.name} · {current.id}
+        </b>
+        <small>Registry hosted on Pledge-2 · Rehearsal</small>
       </div>
       {hash ? (
         <>
@@ -347,14 +365,32 @@ export function PublicRegistry({ account, tokens, back, download }: Props) {
             {(["pledge-2", "terra2"] as const).map((k) => (
               <button
                 key={k}
-                className={chain === k ? "active" : ""}
-                aria-pressed={chain === k}
+                className={!other && chain === k ? "active" : ""}
+                aria-pressed={!other && chain === k}
                 disabled={busy}
-                onClick={() => (page ? void load(k, all) : setChain(k))}
+                onClick={() => {
+                  setOther(false)
+                  setAbsent(false)
+                  if (page) void load(k, all)
+                  else setChain(k)
+                }}
               >
                 {chains[k].name}
               </button>
             ))}
+            {extra && (
+              <button
+                disabled={busy}
+                aria-pressed={other}
+                className={other ? "active" : ""}
+                onClick={() => {
+                  if (page) void load(null, all)
+                  else setOther(true)
+                }}
+              >
+                {extra.network.name}
+              </button>
+            )}
           </div>
           <label className="registryToggle">
             <input
@@ -362,7 +398,9 @@ export function PublicRegistry({ account, tokens, back, download }: Props) {
               disabled={busy}
               checked={all}
               onChange={(e) =>
-                page ? void load(chain, e.target.checked) : setAll(e.target.checked)
+                page
+                  ? void load(other ? null : chain, e.target.checked)
+                  : setAll(e.target.checked)
               }
             />
             Trust All
@@ -372,45 +410,53 @@ export function PublicRegistry({ account, tokens, back, download }: Props) {
               ? "Includes unreviewed Basic entries. Check the exact token ID and publisher."
               : "Only verified listings. Trust All also shows unreviewed submissions for this visit."}
           </small>
-          <details className="registryAdd">
-            <summary>Submit a saved token</summary>
-            {!account.address.startsWith("terra1") ? (
-              <p>Switch to a Pledge account to submit.</p>
-            ) : !eligible.length ? (
-              <p>Save a token in My tokens using {chains[chain].id} first.</p>
-            ) : (
-              eligible.map((t) => (
-                <button
-                  disabled={busy}
-                  key={t.version}
-                  className="secondary"
-                  onClick={() => {
-                    try {
-                      asset(t, chain)
-                      setError("")
-                      setUri("")
-                      setDigest("")
-                      setDraft(t)
-                    } catch (e) {
-                      setError((e as Error).message)
-                    }
-                  }}
-                >
-                  <span>
-                    {t.symbol}
-                    <code>{t.denom}</code>
-                  </span>
-                </button>
-              ))
-            )}
-          </details>
+          {!other && (
+            <details className="registryAdd">
+              <summary>Submit a saved token</summary>
+              {!account.address.startsWith("terra1") ? (
+                <p>Switch to a Pledge account to submit.</p>
+              ) : !eligible.length ? (
+                <p>Save a token in My tokens using {chains[chain].id} first.</p>
+              ) : (
+                eligible.map((t) => (
+                  <button
+                    disabled={busy}
+                    key={t.version}
+                    className="secondary"
+                    onClick={() => {
+                      try {
+                        asset(t, chain)
+                        setError("")
+                        setUri("")
+                        setDigest("")
+                        setDraft(t)
+                      } catch (e) {
+                        setError((e as Error).message)
+                      }
+                    }}
+                  >
+                    <span>
+                      {t.symbol}
+                      <code>{t.denom}</code>
+                    </span>
+                  </button>
+                ))
+              )}
+            </details>
+          )}
+          {absent && (
+            <p>No registry entry for {current.name}. You can still add local tokens.</p>
+          )}
           {page && session ? (
             <>
               <div className="row">
                 <small>
-                  Block {String(session.height)} · Page {cursors.length + 1}
+                  Pledge-2 block {String(session.height)} · Page {cursors.length + 1}
                 </small>
-                <button className="sub" onClick={() => void load(chain, all)}>
+                <button
+                  className="sub"
+                  onClick={() => void load(other ? null : chain, all)}
+                >
                   <RefreshCw /> Refresh
                 </button>
               </div>
@@ -433,7 +479,14 @@ export function PublicRegistry({ account, tokens, back, download }: Props) {
                   <button
                     className="secondary"
                     disabled={!cursors.length}
-                    onClick={() => void load(chain, all, cursors.slice(0, -1), session)}
+                    onClick={() =>
+                      void load(
+                        other ? null : chain,
+                        all,
+                        cursors.slice(0, -1),
+                        session,
+                      )
+                    }
                   >
                     Previous
                   </button>
@@ -441,7 +494,12 @@ export function PublicRegistry({ account, tokens, back, download }: Props) {
                     className="secondary"
                     disabled={!page.next}
                     onClick={() =>
-                      void load(chain, all, [...cursors, page.next!], session)
+                      void load(
+                        other ? null : chain,
+                        all,
+                        [...cursors, page.next!],
+                        session,
+                      )
                     }
                   >
                     Next
@@ -456,7 +514,7 @@ export function PublicRegistry({ account, tokens, back, download }: Props) {
                   Connect to rpc.pledge-v2.pfc.zone to read token metadata. Browsing
                   sends no wallet address. The RPC sees your IP address.
                 </p>
-                <button onClick={() => void load(chain, all)}>
+                <button onClick={() => void load(other ? null : chain, all)}>
                   <ShieldCheck />
                   Load listings
                 </button>

@@ -1,4 +1,6 @@
 import {
+  skipRelay,
+  bridgeRead,
   directory,
   terraGovernance,
   voteRelay,
@@ -63,7 +65,9 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 })
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (
-    (message?.kind === "directory" ||
+    (message?.kind === "skip" ||
+      message?.kind === "bridge-rpc" ||
+      message?.kind === "directory" ||
       message?.kind === "terra-governance" ||
       message?.kind === "vote" ||
       message?.kind === "vote-history" ||
@@ -75,22 +79,32 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     sender.url === chrome.runtime.getURL("wallet.html")
   ) {
     const response =
-      message.kind === "directory"
-        ? directory()
-        : message.kind === "terra-governance"
-          ? terraGovernance(message.path)
-          : message.kind === "vote"
-            ? voteRelay(message.slug, message.path, message.tx)
-            : message.kind === "vote-history"
-              ? voteHistory(message.slug, message.proposal, message.voter)
-              : message.kind === "balances"
-                ? balances(message.slug, message.path)
-                : message.kind === "swap"
-                  ? swapRelay(message.slug, message.path, message.tx)
-                  : relay(message.path, message.tx)
+      message.kind === "skip"
+        ? skipRelay(message.path, message.data)
+        : message.kind === "bridge-rpc"
+          ? bridgeRead(message.slug, message.path)
+          : message.kind === "directory"
+            ? directory()
+            : message.kind === "terra-governance"
+              ? terraGovernance(message.path)
+              : message.kind === "vote"
+                ? voteRelay(message.slug, message.path, message.tx)
+                : message.kind === "vote-history"
+                  ? voteHistory(message.slug, message.proposal, message.voter)
+                  : message.kind === "balances"
+                    ? balances(message.slug, message.path)
+                    : message.kind === "swap"
+                      ? swapRelay(message.slug, message.path, message.tx)
+                      : relay(message.path, message.tx)
     response.then(
       (result) => reply({ result }),
-      (e) => reply({ error: message.kind === "balances" ? relayReason(e) : true }),
+      (e) =>
+        reply({
+          error:
+            message.kind === "balances" || message.kind === "skip"
+              ? relayReason(e)
+              : true,
+        }),
     )
     return true
   }

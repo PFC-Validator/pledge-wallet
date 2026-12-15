@@ -118,9 +118,24 @@ function checked(p: Preferences) {
 }
 function read() {
   try {
-    return checked(
-      JSON.parse(localStorage.getItem(store) ?? '{"enabled":[],"custom":[]}'),
+    const saved: Preferences = JSON.parse(
+      localStorage.getItem(store) ?? '{"enabled":[],"custom":[]}',
     )
+    // Preserve an opt-in only when a previously custom Osmosis profile matches the built-in network.
+    saved.custom = saved.custom.filter((c) => {
+      if (c.slug !== "osmosis" && c.id !== "osmosis-1") return true
+      if (
+        c.id !== "osmosis-1" ||
+        c.slug !== "osmosis" ||
+        c.prefix !== "osmo" ||
+        c.coin !== 118 ||
+        c.denom !== "uosmo" ||
+        c.decimals !== 6
+      )
+        saved.enabled = saved.enabled.filter((slug) => slug !== c.slug)
+      return false
+    })
+    return checked(saved)
   } catch {
     return null
   }
@@ -148,24 +163,30 @@ function Amount({
   const [failed, setFailed] = useState("")
   const [attempt, retry] = useState(0)
   const { network: n, slug } = chain
-  const [metadata, setMetadata] = useState<{ session: Session; assets?: Directory }>()
-  const supported = slug === "pledge-2" || slug === "terra2"
+  const [metadata, setMetadata] = useState<{
+    session: Session
+    assets?: Directory | null
+  }>()
+
   useEffect(() => {
-    if (!session || (slug !== "pledge-2" && slug !== "terra2")) return
+    if (!session) return
     const task = new AbortController()
-    bankDirectory(session, slug, task.signal).then(
-      (assets) => {
-        if (!task.signal.aborted) setMetadata({ session, assets })
-      },
-      () => {
-        if (!task.signal.aborted) setMetadata({ session })
-      },
-    )
+    session
+      .directory(slug, n.id)
+      .then((record) => (record ? bankDirectory(session, slug, task.signal) : null))
+      .then(
+        (assets) => {
+          if (!task.signal.aborted) setMetadata({ session, assets })
+        },
+        () => {
+          if (!task.signal.aborted) setMetadata({ session })
+        },
+      )
     return () => task.abort()
-  }, [slug, session])
+  }, [slug, n.id, session])
   const data = metadata?.session === session ? metadata : undefined
-  const assets = data?.assets
-  const checking = supported && (loadingMenu || (!!session && !data))
+  const assets = data?.assets ?? undefined
+  const checking = loadingMenu || (!!session && !data)
   const native = bankMetadata(chain, n.denom, local, assets)!
   useEffect(() => {
     const abort = new AbortController()
@@ -228,7 +249,7 @@ function Amount({
                 />
               ),
           )}
-          {supported && !assets && (
+          {data?.assets !== null && !assets && (
             <small>
               {checking
                 ? "Checking token names…"
@@ -257,17 +278,18 @@ function Amount({
 }
 
 const fields = [
-  ["name", "Network name", "Osmosis"],
-  ["id", "Chain ID", "osmosis-1"],
-  ["slug", "Cosmos Directory name", "osmosis"],
-  ["prefix", "Bech32 account prefix", "osmo"],
+  ["name", "Network name", "Juno"],
+  ["id", "Chain ID", "juno-1"],
+  ["slug", "Cosmos Directory name", "juno"],
+  ["prefix", "Bech32 account prefix", "juno"],
   ["coin", "BIP44 coin type", "118"],
-  ["denom", "Base denomination", "uosmo"],
-  ["symbol", "Display symbol", "OSMO"],
+  ["denom", "Base denomination", "ujuno"],
+  ["symbol", "Display symbol", "JUNO"],
   ["decimals", "Decimals", "6"],
 ] as const
 
 export function Balances({
+  companion,
   focus,
   setFocus,
   account,
@@ -279,6 +301,7 @@ export function Balances({
 }: {
   focus: string
   setFocus: (slug: string) => void
+  companion?: Account
   account: Account
   session?: Session
   loadingMenu?: boolean
@@ -294,33 +317,38 @@ export function Balances({
     if (editing) return
     let active = true
     setLocal([])
-    tokens(account.address).then(
-      (rows) => {
-        if (active)
-          setLocal(
-            rows.filter(
-              (t) =>
-                t.account === account.address &&
-                typeof t.name === "string" &&
-                t.name.length <= 64 &&
-                !/[\p{Cc}\p{Cf}]/u.test(t.name) &&
-                typeof t.symbol === "string" &&
-                /^[A-Za-z0-9][A-Za-z0-9._+-]{0,19}$/.test(t.symbol) &&
-                Number.isInteger(t.decimals) &&
-                t.decimals >= 0 &&
-                t.decimals <= 30 &&
-                (!t.pixels ||
-                  (t.pixels instanceof Uint8ClampedArray &&
-                    t.pixels.length === 80 * 80 * 4)),
-            ),
-          )
-      },
-      () => {},
-    )
+    Promise.all([
+      tokens(account.address),
+      companion ? tokens(companion.address) : Promise.resolve([]),
+    ])
+      .then((lists) => lists.flat())
+      .then(
+        (rows) => {
+          if (active)
+            setLocal(
+              rows.filter(
+                (t) =>
+                  (t.account === account.address || t.account === companion?.address) &&
+                  typeof t.name === "string" &&
+                  t.name.length <= 64 &&
+                  !/[\p{Cc}\p{Cf}]/u.test(t.name) &&
+                  typeof t.symbol === "string" &&
+                  /^[A-Za-z0-9][A-Za-z0-9._+-]{0,19}$/.test(t.symbol) &&
+                  Number.isInteger(t.decimals) &&
+                  t.decimals >= 0 &&
+                  t.decimals <= 30 &&
+                  (!t.pixels ||
+                    (t.pixels instanceof Uint8ClampedArray &&
+                      t.pixels.length === 80 * 80 * 4)),
+              ),
+            )
+        },
+        () => {},
+      )
     return () => {
       active = false
     }
-  }, [account.address, editing, refresh])
+  }, [account.address, companion, editing, refresh])
   const [adding, setAdding] = useState<{
     chain: string
     denom: string
@@ -370,13 +398,24 @@ export function Balances({
     .filter((c) => c.slug === focus || enabled.includes(c.slug) || c.network.custom)
     .sort((a, b) => Number(b.slug === focus) - Number(a.slug === focus))
   const alert = error && <p role="alert">{error}</p>
-  const addingHere = adding?.account === account.address ? adding : undefined
+  function owner(c: Profile) {
+    return !balanceAddress(account, c) && companion && balanceAddress(companion, c)
+      ? companion
+      : account
+  }
+  const signer =
+    adding?.account === account.address
+      ? account
+      : adding?.account === companion?.address
+        ? companion
+        : undefined
+  const addingHere = signer ? adding : undefined
   if (!editing)
     return (
       <>
         {addingHere && (
           <LocalTokens
-            signer={account}
+            signer={signer!}
             online={false}
             back={() => setAdding(undefined)}
             preset={{
@@ -398,7 +437,8 @@ export function Balances({
           </div>
           {shown.map((c) => {
             const on = enabled.includes(c.slug)
-            const address = balanceAddress(account, c)
+            const wallet = owner(c)
+            const address = balanceAddress(wallet, c)
             if (!on || !address)
               return (
                 <div className="inactiveChain" key={c.slug}>
@@ -416,20 +456,20 @@ export function Balances({
               )
             return (
               <Amount
-                key={c.slug + "-" + refresh + "-" + account.address}
-                local={local}
+                key={c.slug + "-" + refresh + "-" + wallet.address}
+                local={local.filter((t) => t.account === wallet.address)}
                 chain={c}
                 session={session}
                 loadingMenu={loadingMenu}
                 address={address}
                 add={(denom) =>
-                  setAdding({ account: account.address, chain: c.network.id, denom })
+                  setAdding({ account: wallet.address, chain: c.network.id, denom })
                 }
               />
             )
           })}
           {shown.some(
-            (c) => enabled.includes(c.slug) && balanceAddress(account, c),
+            (c) => enabled.includes(c.slug) && balanceAddress(owner(c), c),
           ) && (
             <button
               className="sub"
@@ -545,21 +585,22 @@ export function Balances({
           </small>
           {all.map((c, i) => {
             const on = enabled.includes(c.slug),
-              address = balanceAddress(account, c)
+              address = balanceAddress(owner(c), c)
             return (
               <div className="chainRow" key={c.slug}>
                 <label>
                   <input
                     type="checkbox"
                     checked={on}
-                    onChange={() =>
-                      save({
+                    onChange={() => {
+                      const saved = save({
                         custom,
                         enabled: on
                           ? enabled.filter((s) => s !== c.slug)
                           : [...enabled, c.slug],
                       })
-                    }
+                      if (saved && !on && c.network.coin === 118) setFocus(c.slug)
+                    }}
                   />
                   {c.network.name}
                 </label>

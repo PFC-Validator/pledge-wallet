@@ -1,3 +1,4 @@
+import type { Profile } from "./balances.ts"
 import { registry as pin } from "./registry-pin.ts"
 import { PublicRegistry } from "./RegistryPanel"
 import type { Account } from "./account"
@@ -20,19 +21,23 @@ export function Logo({ pixels }: { pixels?: Token["pixels"] }) {
 
 export function LocalTokens({
   signer,
+  profile,
   preset,
   back,
   download,
   online,
 }: {
   preset?: { chain: string; denom: string; onSave: (t: Token) => void }
+  profile?: Profile
   signer: Account
   back: () => void
   download?: (name: string, contents: string) => void
   online: boolean
 }) {
   const account = signer.address
-  const [chain, setChain] = useState<string>(preset?.chain ?? pin.id)
+  const [chain, setChain] = useState<string>(
+    preset?.chain ?? profile?.network.id ?? pin.id,
+  )
   const [registry, setRegistry] = useState(false)
   const [list, setList] = useState<Token[]>([])
   const [mode, setMode] = useState<"list" | "add" | Token>(preset ? "add" : "list")
@@ -66,7 +71,7 @@ export function LocalTokens({
     setPixels(typeof next === "object" ? next.pixels : undefined)
     setError("")
     setImageError("")
-    setChain(typeof next === "object" ? next.chain : pin.id)
+    setChain(typeof next === "object" ? next.chain : (profile?.network.id ?? pin.id))
     setMode(next)
   }
   async function update(event?: FormEvent<HTMLFormElement>) {
@@ -117,6 +122,7 @@ export function LocalTokens({
   if (registry && download)
     return (
       <PublicRegistry
+        profile={profile}
         account={signer}
         tokens={list}
         back={() => setRegistry(false)}

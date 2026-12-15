@@ -1,3 +1,5 @@
+import { rpc } from "./registry-rpc.ts"
+import { balanceEndpoint } from "./balance-route.ts"
 import { ProposalList } from "./GovernancePanel"
 import { useState, useEffect } from "react"
 import { Plus, SlidersHorizontal, RefreshCw } from "lucide-react"
@@ -11,6 +13,10 @@ import { Balances, bankProfiles } from "./BalancePanel"
 const panelKey = "pledge-wallet.home-panels.v1"
 const options = {
   swap: { label: "Swap", description: "Astroport · Terra and Pledge-2" },
+  bridge: {
+    label: "Bridge via Skip",
+    description: "Show a bridge card below the tabs",
+  },
   tokens: { label: "My tokens", description: "Move your token list into the tabs" },
 }
 type LocalPanel = keyof typeof options
@@ -19,7 +25,7 @@ export function savedPanels(): LocalPanel[] {
   try {
     // A saved empty list means the user hid all optional panels.
     const saved = localStorage.getItem(panelKey)
-    if (saved === null) return ["swap"]
+    if (saved === null) return ["swap", "bridge"]
     const raw = JSON.parse(saved)
     return installed.filter((key) => Array.isArray(raw) && raw.includes(key))
   } catch {
@@ -27,7 +33,89 @@ export function savedPanels(): LocalPanel[] {
   }
 }
 
+function NetworkStatus({
+  slug,
+  id,
+  name,
+  session,
+  loading,
+}: {
+  slug: string
+  id: string
+  name: string
+  session?: Session
+  loading: boolean
+}) {
+  const [block, setBlock] = useState("")
+  const [record, setRecord] = useState<{ session: Session; label: string }>()
+  useEffect(() => {
+    if (slug === "pledge-2") return
+    const task = new AbortController()
+    // A public status read never includes a wallet address.
+    const client = rpc(
+      { id, rpc: balanceEndpoint(slug) },
+      task.signal,
+      async (path) => {
+        const reply = await chrome.runtime.sendMessage({ kind: "balances", slug, path })
+        if (!reply?.result) throw Error()
+        return reply.result
+      },
+    )
+    client.head().then(
+      (h) => {
+        if (!task.signal.aborted) setBlock("Block " + String(h))
+      },
+      () => {
+        if (!task.signal.aborted) setBlock("Block unavailable")
+      },
+    )
+    return () => task.abort()
+  }, [slug, id])
+  useEffect(() => {
+    if (!session) return
+    let active = true
+    session.directory(slug, id).then(
+      (r) => {
+        if (active)
+          setRecord({ session, label: r ? r.assets + " assets" : "No registry entry" })
+      },
+      () => {
+        if (active) setRecord({ session, label: "Metadata unavailable" })
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [session, slug, id])
+  const at =
+    slug === "pledge-2"
+      ? session
+        ? "Block " + String(session.height)
+        : loading
+          ? ""
+          : "Block unavailable"
+      : block
+  const info = loading
+    ? "Checking registry…"
+    : !session
+      ? "Registry unavailable"
+      : record?.session === session
+        ? record.label
+        : "Checking metadata…"
+  return (
+    <small className="networkStatus">
+      <b>{name}</b>
+      {at && " · " + at}
+      <br />
+      {info}
+      {session &&
+        " · Pledge-2 registry" +
+          (slug === "pledge-2" ? "" : " #" + String(session.height))}
+    </small>
+  )
+}
 export function HomeTabs({
+  companion,
   focus,
   setFocus,
   viewProposal,
@@ -44,6 +132,7 @@ export function HomeTabs({
   viewProposal: (id: string) => void
   selection?: Tab
   setSelection: (tab: Tab) => void
+  companion?: Account
   account: Account
   open: (panel: LocalPanel) => void
   panels: LocalPanel[]
@@ -88,7 +177,7 @@ export function HomeTabs({
     void sync()
     return () => controller.abort()
   }, [attempt])
-  const { tabs: menu, revision, height } = live ?? bundledTabs
+  const { tabs: menu, revision } = live ?? bundledTabs
   const actions = focus === "pledge-2" || focus === "terra2"
   const tabs: Tab[] = !actions
     ? ["bank.v1"]
@@ -110,7 +199,8 @@ export function HomeTabs({
           value={focus}
           onChange={(e) => {
             setEditing(false)
-            setFocus(e.target.value)
+            if (e.target.value === ":bridge") open("bridge")
+            else setFocus(e.target.value)
           }}
         >
           {profiles.map((c) => (
@@ -118,6 +208,9 @@ export function HomeTabs({
               {c.network.name}
             </option>
           ))}
+          <optgroup label="Actions">
+            <option value=":bridge">Bridge via Skip…</option>
+          </optgroup>
         </select>
         <button
           className="sub"
@@ -127,13 +220,15 @@ export function HomeTabs({
         >
           {loading
             ? "Checking menu…"
-            : (live ? "On-chain" : "Saved menu") + " · v" + revision}{" "}
+            : focus !== "pledge-2"
+              ? "Refresh"
+              : (live ? "On-chain" : "Saved menu") + " · v" + revision}{" "}
           <RefreshCw />
         </button>
       </div>
       <small className="chainContext">
         {active?.network.id} ·{" "}
-        {focus === "terra2"
+        {focus === "terra2" || focus === "osmosis" || focus === "cosmoshub"
           ? "Mainnet · real funds"
           : focus === "pledge-2"
             ? "Rehearsal · test funds"
@@ -153,7 +248,10 @@ export function HomeTabs({
           </button>
         ))}
         {installed
-          .filter((key) => panels.includes(key) && (actions || key !== "swap"))
+          .filter(
+            (key) =>
+              key !== "bridge" && panels.includes(key) && (actions || key !== "swap"),
+          )
           .map((key) => (
             <button key={key} onClick={() => open(key)}>
               {options[key].label}
@@ -190,6 +288,7 @@ export function HomeTabs({
         </section>
       ) : selected === "bank.v1" ? (
         <Balances
+          companion={companion}
           focus={focus}
           setFocus={setFocus}
           account={account}
@@ -202,7 +301,11 @@ export function HomeTabs({
         live || focus === "terra2" ? (
           <ProposalList
             key={focus + attempt}
-            session={focus === "terra2" ? undefined : live?.session}
+            session={
+              focus === "terra2" || focus === "osmosis" || focus === "cosmoshub"
+                ? undefined
+                : live?.session
+            }
             open={viewProposal}
           />
         ) : (
@@ -224,9 +327,16 @@ export function HomeTabs({
         </button>
       )}
       <div className="row panelLinks">
-        <small>
-          Pledge-2 · {live ? "Registry" : "Saved registry"} · Block {height}
-        </small>
+        {active && (
+          <NetworkStatus
+            key={JSON.stringify([focus, active.network.id, attempt])}
+            slug={focus}
+            name={active.network.name}
+            id={active.network.id}
+            loading={loading}
+            session={live?.session}
+          />
+        )}
         {!editing && (
           <button className="sub" onClick={() => setEditing(true)}>
             {panels.length ? (

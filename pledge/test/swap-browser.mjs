@@ -43,6 +43,8 @@ const height = String(BigInt(registry.anchor) + 200n)
 const terra = process.argv.includes("--terra")
 const pq = !rehearsal && !terra
 const network = terra ? "phoenix-1" : registry.id
+let pages = 0
+let malformedLookup = true
 let wrongLane = false
 let broken = false,
   funded = false,
@@ -147,6 +149,10 @@ try {
         }
       else if (method === "ContractInfo") {
         assert.ok([factory, router].includes(input.address))
+        if (malformedLookup && input.address === factory) {
+          malformedLookup = false
+          return { result: { response: { height, code: 0, value: "/w==" } } }
+        }
         response = {
           address: input.address,
           contractInfo: { codeId: input.address === router ? 4035n : 3108n },
@@ -154,6 +160,7 @@ try {
       } else {
         assert.ok([router, factory].includes(input.address))
         const query = JSON.parse(Buffer.from(input.queryData))
+        if (query.pairs) pages++
         if (query.simulate_swap_operations) {
           assert.equal(query.simulate_swap_operations.offer_amount, "1250000")
           operations = query.simulate_swap_operations.operations
@@ -221,7 +228,28 @@ try {
   await click("Swap")
   const pay = page.getByLabel("You pay")
   await pay.waitFor()
+  assert.equal(malformedLookup, false)
+  assert.equal(pages, 2)
+  await click("Wallet")
+  await click("Swap")
+  await pay.waitFor()
+  assert.equal(pages, 2)
+  const poolKey = "pledge-wallet.astroport-pools.v1.pledge-2"
+  const oldStamp = await page.evaluate(
+    (k) => JSON.parse(localStorage.getItem(k)).at,
+    poolKey,
+  )
+  await click("Refresh pools")
+  await page.waitForFunction(
+    ([k, stamp]) => JSON.parse(localStorage.getItem(k)).at > stamp,
+    [poolKey, oldStamp],
+  )
+  await page.getByRole("button", { name: "Refresh pools" }).waitFor()
+  assert.equal(pages, 4)
   wrongLane = true
+  await click("Refresh pools")
+  await page.getByText(/Using the last saved pools/).waitFor()
+  assert.equal(pages, 4)
   await pay.fill("1.25")
   await click("Get quote")
   await page.getByRole("alert").filter({ hasText: "Could not verify" }).waitFor()
@@ -300,6 +328,9 @@ try {
     terra ? "terra2" : "pledge-2",
   )
   await click("Panels")
+  await click("Remove Bridge via Skip")
+  assert.equal(await page.locator(".bridgeCard").count(), 0)
+  await click("Panels")
   await click("Remove Swap")
   assert.equal(await swap.count(), 0)
   await page.reload()
@@ -308,8 +339,30 @@ try {
   })
   await recoverTestWallet(page)
   assert.equal(await swap.count(), 0)
+  assert.equal(await page.locator(".bridgeCard").count(), 0)
+  await page.getByLabel("Active chain").selectOption(":bridge")
+  await page.locator(".bridgePanel").waitFor()
+  await click("Wallet")
   await click("Add panel")
+  await click("Add Bridge via Skip")
+  assert.equal(await page.locator(".bridgeCard").count(), 1)
+  await click("Panels")
   await click("Add Swap")
+  const count = pages
+  await click("Swap")
+  await pay.waitFor()
+  assert.equal(pages, count)
+  await click("Wallet")
+  await page.evaluate(() => {
+    const key = "pledge-wallet.astroport-pools.v1.pledge-2"
+    const snapshot = JSON.parse(localStorage.getItem(key))
+    snapshot.at = Date.now() - 7 * 24 * 3600 * 1000
+    localStorage.setItem(key, JSON.stringify(snapshot))
+  })
+  await click("Swap")
+  await pay.waitFor()
+  assert.equal(pages, count + 2)
+  await click("Wallet")
   assert.equal(await swap.count(), 1)
   console.log(
     "Offline Astroport quote, expiry, funds, signature, exact router message and receipt passed for",

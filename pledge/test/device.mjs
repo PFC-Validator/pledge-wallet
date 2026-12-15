@@ -85,46 +85,87 @@ try {
   await click("Manage chains")
   await click("Add chain")
   if (live) {
-    await page.getByLabel("Search chains").fill("osmosis")
-    await page.getByRole("button", { name: /Osmosis.*osmosis-1/i }).click()
+    await page.getByLabel("Search chains").fill("juno")
+    await page.getByRole("button", { name: /Juno.*juno-1/i }).click()
     for (const [key, value] of Object.entries({
       coin: "118",
-      denom: "uosmo",
-      prefix: "osmo",
-      symbol: "OSMO",
-      id: "osmosis-1",
-      slug: "osmosis",
+      denom: "ujuno",
+      prefix: "juno",
+      symbol: "JUNO",
+      id: "juno-1",
+      slug: "juno",
       decimals: "6",
-      name: "Osmosis",
+      name: "Juno",
     }))
       assert.equal(await page.locator('[name="' + key + '"]').inputValue(), value)
     await click("Back")
   }
   await click("Enter manually")
   for (const [f, v] of Object.entries({
-    name: "Osmosis",
-    id: "osmosis-1",
-    slug: "osmosis",
-    prefix: "osmo",
+    name: "Juno",
+    id: "juno-1",
+    slug: "juno",
+    prefix: "juno",
     coin: "118",
-    denom: "uosmo",
-    symbol: "OSMO",
+    denom: "ujuno",
+    symbol: "JUNO",
     decimals: "6",
   }))
     await fill(f, v)
   await click("Save and enable")
-  assert.ok(await page.getByLabel("Osmosis").isChecked())
+  assert.ok(await page.getByLabel("Juno").isChecked())
   await click("Done")
-  await page.locator(".balances").getByText("Osmosis", { exact: true }).waitFor()
-  assert.equal(await page.getByLabel("Active chain").inputValue(), "osmosis")
+  await page.locator(".balances").getByText("Juno", { exact: true }).waitFor()
+  const dropdown = page.getByLabel("Active chain")
+  assert.equal(await dropdown.inputValue(), "juno")
+  const selected = () => page.locator(".wallet .address").textContent()
+  assert.match(await selected(), /^juno1/)
+  assert.match(await page.locator(".wallet .path").textContent(), /118'/)
+  for (const [slug, prefix] of [
+    ["osmosis", "osmo1"],
+    ["cosmoshub", "cosmos1"],
+  ]) {
+    await dropdown.selectOption(slug)
+    assert.ok((await selected()).startsWith(prefix))
+    if (live)
+      await page
+        .locator(".networkStatus")
+        .filter({ hasText: /Block [0-9]+.*No registry entry/ })
+        .waitFor()
+    await dropdown.selectOption(":bridge")
+    assert.equal(await page.getByLabel("From", { exact: true }).inputValue(), slug)
+    await page.getByLabel("You send").fill("1")
+    await page.getByLabel("From", { exact: true }).selectOption("terra2")
+    assert.equal(await selected(), address)
+    assert.equal(await page.getByLabel("You send").inputValue(), "")
+    await click("Wallet")
+    assert.equal(await dropdown.inputValue(), "terra2")
+  }
+  if (live)
+    await page
+      .locator(".networkStatus")
+      .filter({ hasText: /Terra · Block [0-9]+.*assets.*Pledge-2 registry/ })
+      .waitFor()
+  await click("My tokens")
+  await click("Public registry")
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Terra", exact: true })
+      .getAttribute("aria-pressed"),
+    "true",
+  )
+  await click("Back")
+  await click("Back")
+  await dropdown.selectOption("juno")
   assert.equal(await page.getByRole("button", { name: "Swap", exact: true }).count(), 0)
   await click("Manage chains")
   await click("Edit chain")
   await click("Remove chain")
-  assert.equal(await page.getByLabel("Osmosis").count(), 0)
+  assert.equal(await page.getByLabel("Juno").count(), 0)
   await page.getByLabel("Terra", { exact: true }).check()
   await page.getByLabel("Pledge-2", { exact: true }).check()
   await click("Done")
+  assert.equal(await selected(), address)
   const coins = page.locator(".amount summary strong")
   await page.waitForFunction(
     () =>

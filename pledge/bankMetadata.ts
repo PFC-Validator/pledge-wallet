@@ -1,4 +1,4 @@
-import { parsePage, type Chain, type Session } from "./publicRegistry.ts"
+import { parsePage, type Session } from "./publicRegistry.ts"
 import { denoms } from "./bankAssets.ts"
 import { logos } from "./bankLogos.ts"
 import type { Profile } from "./balances.ts"
@@ -11,7 +11,7 @@ export type Directory = Map<string, Listing>
 // No address, private label or list of the user's denoms goes into these queries.
 export async function bankDirectory(
   session: Pick<Session, "query">,
-  chain: Chain,
+  chain: string,
   signal: AbortSignal,
 ) {
   const result: Directory = new Map()

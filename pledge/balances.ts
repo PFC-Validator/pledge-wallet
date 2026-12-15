@@ -14,10 +14,25 @@ export interface Profile {
   network: Network
 }
 const terra = builtins.get(terraChain)!
+const osmoCoin = { coinDenom: "OSMO", coinMinimalDenom: "uosmo", coinDecimals: 6 }
 export const defaults: Profile[] = [
   { slug: "pledge-2", network: { ...terra, id: registry.id, name: "Pledge-2" } },
   { slug: "terra2", network: terra },
   { slug: "cosmoshub", network: builtins.get(hubChain)! },
+  {
+    slug: "osmosis",
+    network: {
+      ...builtins.get(hubChain)!,
+      name: "Osmosis",
+      id: "osmosis-1",
+      prefix: "osmo",
+      validatorPrefix: "osmovaloper",
+      denom: "uosmo",
+      fees: ["uosmo"],
+      stakeCurrency: osmoCoin,
+      feeCurrencies: [osmoCoin],
+    },
+  },
 ]
 
 export interface ChainFields {

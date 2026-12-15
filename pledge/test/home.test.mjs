@@ -32,16 +32,16 @@ test("Pledge-2 menu preserves contract order and validates module and action pai
 
 test("Cosmos Directory custom profiles have distinct non-EVM fields and no arbitrary endpoint", async () => {
   const valid = {
-    id: "osmosis-1",
-    name: "Osmosis",
-    slug: "osmosis",
-    prefix: "osmo",
+    id: "juno-1",
+    name: "Juno",
+    slug: "juno",
+    prefix: "juno",
     coin: 118,
-    denom: "uosmo",
-    symbol: "OSMO",
+    denom: "ujuno",
+    symbol: "JUNO",
     decimals: 6,
   }
-  assert.equal(profile(valid).network.prefix, "osmo")
+  assert.equal(profile(valid).network.prefix, "juno")
   for (const change of [
     { slug: "terra2" },
     { id: registry.id },
@@ -203,6 +203,7 @@ test("abort prevents a retry and rate limits do not trigger extra requests", asy
 })
 
 import {
+  savedPools,
   readMarket,
   minimum,
   route,
@@ -255,12 +256,18 @@ test("Astroport follows factory pages and exact bank denominations", async () =>
     ],
     [],
   ]
-  let last
+  let last,
+    retried = false
   const market = await readMarket(
     "terra2",
     1n,
     async ({ pairs }) => {
       assert.deepEqual(pairs.start_after, last)
+      if (last && pages.length === 2 && !retried) {
+        retried = true
+        throw Error("Unreadable response")
+      }
+      if (pages.length === 2) assert.equal(pairs.limit, 20)
       const rows = pages.shift()
       last = rows.at(-1)?.asset_infos
       return JSON.stringify({ pairs: rows })
@@ -481,14 +488,14 @@ test("Bank drops basic, stale and wrong-chain rows, and rejects repeated cursors
 import { directoryProfiles } from "../chainDirectory.ts"
 test("Directory prefills only supported live networks, ignoring RPC URLs and duplicate profiles", () => {
   const row = {
-    chain_name: "osmosis",
-    chain_id: "osmosis-1",
-    pretty_name: "Osmosis",
-    bech32_prefix: "osmo",
+    chain_name: "juno",
+    chain_id: "juno-1",
+    pretty_name: "Juno",
+    bech32_prefix: "juno",
     slip44: 118,
-    denom: "uosmo",
+    denom: "ujuno",
     decimals: 6,
-    symbol: "OSMO",
+    symbol: "JUNO",
     network_type: "mainnet",
     status: "live",
     proxy_status: { rpc: true },
@@ -496,13 +503,13 @@ test("Directory prefills only supported live networks, ignoring RPC URLs and dup
   }
   const [profile] = directoryProfiles([null, row])
   assert.deepEqual(profile, {
-    name: "Osmosis",
-    id: "osmosis-1",
-    slug: "osmosis",
-    prefix: "osmo",
+    name: "Juno",
+    id: "juno-1",
+    slug: "juno",
+    prefix: "juno",
     coin: 118,
-    denom: "uosmo",
-    symbol: "OSMO",
+    denom: "ujuno",
+    symbol: "JUNO",
     decimals: 6,
   })
   assert.deepEqual(
@@ -524,4 +531,72 @@ test("Directory prefills only supported live networks, ignoring RPC URLs and dup
     { decimals: 99 },
   ])
     assert.deepEqual(directoryProfiles([{ ...row, ...change }]), [])
+})
+
+test("Astroport pool cache is bounded by chain, factory, age and valid public pairs", () => {
+  const at = Date.now()
+  const row = {
+    chain: "terra2",
+    factory: "terra14x9fr055x5hvr48hzy2t4q7kvjvfttsvxusa4xsdcy702mnzsvuqprer8r",
+    height: "100",
+    at,
+    edges: [["uluna", "utest"]],
+  }
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
+  try {
+    let raw = JSON.stringify(row)
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: { getItem: () => raw },
+    })
+    assert.deepEqual(savedPools("terra2", at + 604799999), row)
+    assert.equal(savedPools("terra2", at + 604800000), undefined)
+    assert.equal(savedPools("pledge-2", at), undefined)
+    assert.equal(savedPools("terra2", at - 1), undefined)
+    for (const change of [
+      { factory: "other" },
+      { edges: [] },
+      { edges: [["foo", "foo"]] },
+      { edges: [["a b", "uluna"]] },
+      { height: "0" },
+      { at: "yesterday" },
+    ]) {
+      raw = JSON.stringify({ ...row, ...change })
+      assert.equal(savedPools("terra2", at), undefined)
+    }
+    raw = "broken"
+    assert.equal(savedPools("terra2"), undefined)
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous)
+    else delete globalThis.localStorage
+  }
+})
+
+import { directoryReader } from "../publicRegistry.ts"
+test("The directory binds the selected name to its chain ID and never defaults to home", async () => {
+  const sent = []
+  const read = directoryReader(async (query) => {
+    sent.push(query)
+    return JSON.stringify(
+      query.directory
+        ? { home: "pledge-2", chains: ["pledge-2", "terra2"], revision: 7 }
+        : query.chain
+          ? { chain_name: "terra2", chain_id: "phoenix-1" }
+          : { chain_name: "terra2", revision: 7, assets: 63 },
+    )
+  })
+  assert.equal(await read("osmosis", "osmosis-1"), null)
+  assert.equal(sent.length, 1)
+  const [a, b] = await Promise.all([
+    read("terra2", "phoenix-1"),
+    read("terra2", "phoenix-1"),
+  ])
+  assert.equal(a.assets, 63)
+  assert.equal(a, b)
+  await assert.rejects(read("terra2", registry.id))
+  assert.deepEqual(sent, [
+    { directory: {} },
+    { chain: { chain_name: "terra2" } },
+    { metadata: { chain_name: "terra2" } },
+  ])
 })

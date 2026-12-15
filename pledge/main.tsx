@@ -1,8 +1,10 @@
+import { BridgeCard, BridgePanel } from "./BridgePanel"
 import { Voting } from "./GovernancePanel"
 import { SwapPanel } from "./SwapPanel"
 import type { Tab } from "./walletTabs.ts"
 import { HomeTabs, savedPanels } from "./HomeTabs"
-import { Balances } from "./BalancePanel"
+import { balanceAddress } from "./balances.ts"
+import { Balances, bankProfiles } from "./BalancePanel"
 import { LocalTokens } from "./LocalTokens"
 import { useReviewReady } from "./reviewDecision"
 import { reviewRemaining } from "./reviewTime"
@@ -37,6 +39,7 @@ import {
 import useTimeout from "../src/utils/hooks/useTimeout"
 import { PhraseSetup, type SetupMode } from "./PhraseSetup"
 import {
+  selectCosmos118,
   addAccount,
   restoreCollection,
   saveCollection,
@@ -99,6 +102,7 @@ function Copy({ text, label }: { text: string; label: string }) {
 
 type Panel =
   | "vote"
+  | "bridge"
   | "swap"
   | "protect"
   | "chains"
@@ -116,12 +120,18 @@ function AccountPanel({
   book,
   visible,
   onChange,
+  selectBook,
+  focus,
+  updateFocus,
   manage,
   title,
 }: {
   book?: Collection
   visible: boolean
   setup: (mode: SetupMode) => void
+  focus: string
+  updateFocus: (s: string) => void
+  selectBook: (book: Collection) => void
   onChange: (book?: Collection, promptSave?: boolean) => void
   manage: () => void
   title?: string
@@ -130,7 +140,34 @@ function AccountPanel({
 }) {
   const account = book?.active
   const [homeTab, setHomeTab] = useState<Tab>()
-  const [focus, setFocus] = useState("pledge-2")
+
+  const [previous, restore] = useState<Account>()
+  const [cosmos, setCosmos] = useState<Account>()
+  const profile = inExtension ? bankProfiles().find((c) => c.slug === focus) : undefined
+  const display = account && profile ? balanceAddress(account, profile) : undefined
+  const shownAddress = display ?? account?.address ?? ""
+  const companion = previous ?? cosmos
+  function setFocus(slug: string) {
+    const network = bankProfiles().find((p) => p.slug === slug)?.network
+    if (!network || !book) return
+    setNotice("")
+    if (network.coin === 118) {
+      try {
+        const selected = selectCosmos118(book)
+        if (selected.active !== book.active) {
+          restore(book.active)
+          setCosmos(selected.active)
+          selectBook(selected)
+        }
+      } catch (e) {
+        setNotice((e as Error).message)
+      }
+    } else if (previous) {
+      selectBook({ ...book, active: previous })
+      restore(undefined)
+    }
+    updateFocus(slug)
+  }
   const actionChain = focus === "pledge-2" || focus === "terra2" ? focus : undefined
   const [proposalId, setProposalId] = useState("")
   const [panels, updatePanels] = useState(() => (inExtension ? savedPanels() : []))
@@ -251,9 +288,7 @@ function AccountPanel({
           >
             <summary>
               <bdi>{title}</bdi>
-              <code>
-                {account.address.slice(0, 5) + "…" + account.address.slice(-5)}
-              </code>
+              <code>{shownAddress.slice(0, 5) + "…" + shownAddress.slice(-5)}</code>
               <ChevronRight aria-hidden="true" />
             </summary>
             <div className="accountBody">
@@ -264,27 +299,29 @@ function AccountPanel({
                 </span>
                 <code>{account.label}</code>
               </div>
-              {account.custom ? (
+              {account.custom && !display ? (
                 <p>
                   This short ID uses the wallet’s Cosmos prefix. Connect a dApp to see
                   the address for its chain.
                 </p>
               ) : (
-                <code className="address">{account.address}</code>
+                <code className="address">{shownAddress}</code>
               )}
               {account.path && <small className="path">{account.path}</small>}
-              {!account.custom && (panel === "home" || panel === "qr") && (
-                <div className="row">
-                  <Copy text={account.address} label="Copy address" />
-                  <button
-                    className="sub"
-                    onClick={() => setPanel(panel === "qr" ? "home" : "qr")}
-                  >
-                    <QrCode />
-                    Receive
-                  </button>
-                </div>
-              )}
+              {(!account.custom || display) &&
+                (!profile || !!display) &&
+                (panel === "home" || panel === "qr") && (
+                  <div className="row">
+                    <Copy text={shownAddress} label="Copy address" />
+                    <button
+                      className="sub"
+                      onClick={() => setPanel(panel === "qr" ? "home" : "qr")}
+                    >
+                      <QrCode />
+                      Receive
+                    </button>
+                  </div>
+                )}
             </div>
           </details>
         ) : (
@@ -347,6 +384,7 @@ function AccountPanel({
               {notice && <p role="status">{notice}</p>}
               {inExtension && visible && (
                 <HomeTabs
+                  companion={companion}
                   focus={focus}
                   setFocus={setFocus}
                   selection={homeTab}
@@ -356,11 +394,23 @@ function AccountPanel({
                     setPanel("vote")
                     window.scrollTo(0, 0)
                   }}
-                  open={setPanel}
+                  open={(p) => {
+                    setPanel(p)
+                    window.scrollTo(0, 0)
+                  }}
                   panels={panels}
                   update={updatePanels}
                   account={account}
                   manage={() => setPanel("chains")}
+                />
+              )}
+              {inExtension && visible && panels.includes("bridge") && (
+                <BridgeCard
+                  focus={focus}
+                  open={() => {
+                    setPanel("bridge")
+                    window.scrollTo(0, 0)
+                  }}
                 />
               )}
               <button onClick={manage}>
@@ -404,6 +454,15 @@ function AccountPanel({
               </small>
             </>
           ))}
+        {panel === "bridge" && account && inExtension && visible && (
+          <BridgePanel
+            key={account.address + focus}
+            account={account}
+            focus={focus}
+            switchChain={setFocus}
+            back={home}
+          />
+        )}
         {panel === "vote" && account && inExtension && visible && actionChain && (
           <Voting
             chain={actionChain}
@@ -423,6 +482,7 @@ function AccountPanel({
         )}
         {panel === "chains" && account && (
           <Balances
+            companion={companion}
             focus={focus}
             setFocus={setFocus}
             account={account}
@@ -489,7 +549,7 @@ function AccountPanel({
         )}
         {panel === "qr" && account && (
           <>
-            <QRCodeSVG value={account.address} size={176} />
+            <QRCodeSVG value={shownAddress} size={176} />
             <button className="sub" onClick={home}>
               Close QR code
             </button>
@@ -862,6 +922,7 @@ function Wallet() {
   const [setup, setSetup] = useState<SetupMode>()
   const [session, setSession] = useState(0)
   const [timedOut, setTimedOut] = useState(false)
+  const [focus, updateFocus] = useState("pledge-2")
   const [panel, setPanel] = useState<Panel>("home")
   const [compose, setCompose] = useState(false)
   const privateScreen = !!setup || manage || panel !== "home" || compose
@@ -882,6 +943,7 @@ function Wallet() {
       : undefined
   const terraRequest = prompt?.chainId === terraChain
   function change(next?: Collection, promptSave = false) {
+    updateFocus(next?.active.hub ? "cosmoshub" : "pledge-2")
     setPanel(inExtension && next && promptSave && !prompt ? "protect" : "home")
     setTimedOut(false)
     if (!next && book) lockAll(book)
@@ -931,7 +993,11 @@ function Wallet() {
       <main className={inExtension || !manual ? "compact" : undefined}>
         <div
           className="network"
-          hidden={panel === "tokens" || (!prompt && !chainId && !hub)}
+          hidden={
+            panel === "tokens" ||
+            (!prompt && inExtension && !!account) ||
+            (!prompt && !chainId && !hub)
+          }
         >
           <b>
             {hub
@@ -992,6 +1058,7 @@ function Wallet() {
         )}
         {panel === "tokens" && account && (
           <LocalTokens
+            profile={bankProfiles().find((c) => c.slug === focus)}
             key={account.address}
             signer={account}
             online={inExtension}
@@ -1032,6 +1099,9 @@ function Wallet() {
               setup={setSetup}
               book={book}
               visible={!prompt && !setup && !manage && !compose}
+              focus={focus}
+              updateFocus={updateFocus}
+              selectBook={setBook}
               onChange={change}
             />
             {inExtension && account && panel === "home" && (
@@ -1072,7 +1142,7 @@ function Wallet() {
               </>
             )}
           </div>
-          {hub && (
+          {hub && !inExtension && (
             <section className="tx hubNote">
               <h3>{account.custom ? "Custom Cosmos account" : "Cosmos Hub address"}</h3>
               <p>

@@ -4,6 +4,7 @@ import { SignMode } from "cosmjs-types/cosmos/tx/signing/v1beta1/signing"
 import { BinaryWriter } from "cosmjs-types/binary"
 import { sha256 } from "@noble/hashes/sha2.js"
 import { base64, type Account } from "./account.ts"
+import { MsgTransfer } from "cosmjs-types/ibc/applications/transfer/v1/tx"
 import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
 import { terraChain } from "./networks.ts"
 import type { Chain } from "./publicRegistry.ts"
@@ -39,6 +40,42 @@ export function contractTx(
   })
 }
 
+export function bridgeTx(
+  account: Account,
+  options: TxOptions,
+  transfer: Pick<
+    MsgTransfer,
+    "sourceChannel" | "receiver" | "token" | "timeoutTimestamp" | "memo"
+  >,
+  chainId: string,
+) {
+  const allowed =
+    chainId === terraChain &&
+    !account.hub &&
+    !account.custom &&
+    account.address.startsWith("terra1")
+      ? ["channel-0", "channel-1", "channel-253"]
+      : chainId === "osmosis-1" &&
+          account.coinType === 118 &&
+          account.address.startsWith("osmo1")
+        ? ["channel-251", "channel-0", "channel-750"]
+        : chainId === "cosmoshub-4" &&
+            account.coinType === 118 &&
+            account.address.startsWith("cosmos1")
+          ? ["channel-141", "channel-339"]
+          : []
+  if (account.algo !== "secp256k1" || !allowed.includes(transfer.sourceChannel))
+    throw Error("Unsupported bridge.")
+  const msg = MsgTransfer.fromPartial({
+    ...transfer,
+    sender: account.address,
+    sourcePort: "transfer",
+  })
+  return singleTx(account, options, chainId, {
+    typeUrl: MsgTransfer.typeUrl,
+    value: MsgTransfer.encode(msg).finish(),
+  })
+}
 export function voteTx(
   account: Account,
   options: TxOptions,
@@ -90,7 +127,20 @@ function singleTx(
           modeInfo: { single: { mode: SignMode.SIGN_MODE_DIRECT } },
         },
       ],
-      fee: { gasLimit: gas, amount: [{ denom: "uluna", amount: fee }] },
+      fee: {
+        gasLimit: gas,
+        amount: [
+          {
+            denom:
+              chainId === "osmosis-1"
+                ? "uosmo"
+                : chainId === "cosmoshub-4"
+                  ? "uatom"
+                  : "uluna",
+            amount: fee,
+          },
+        ],
+      },
     }),
   ).finish()
   const bytes = SignDoc.encode({

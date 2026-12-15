@@ -235,6 +235,23 @@ try {
       )
     }
     await click("Wallet")
+    await click("Bridge via Skip")
+    await wait(() => ui("!!document.querySelector('#bridgePay')"), "Terra bridge")
+    await ui(
+      `(()=>{const el=document.querySelector('#bridgePay'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'100');el.dispatchEvent(new Event("input",{bubbles:true}));return true})()`,
+    )
+    await click("Get route")
+    await wait(
+      () => ui("!!document.querySelector('.bridgePanel .swapTerms')"),
+      "Skip quote without addresses",
+      300,
+    )
+    await click("Contacts")
+    await click("Add contact")
+    await click("Back")
+    await click("Back")
+    await click("Wallet")
+    console.log("Skip Go quote and contacts passed")
     console.log(
       "Firefox encrypted save and unlock, contract tabs, tally, balance and live quotes passed",
     )

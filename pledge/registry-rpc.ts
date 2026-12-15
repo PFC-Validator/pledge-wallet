@@ -11,17 +11,17 @@ export class RpcReadError extends Error {
 }
 type Chain = { id: string; rpc: string }
 
-function address(s: string) {
+function address(s: string, prefix = "terra") {
   const d = bech32.decodeUnsafe(s)
   const bytes = d && bech32.fromWordsUnsafe(d.words)
   if (
     !d ||
-    d.prefix !== "terra" ||
+    d.prefix !== prefix ||
     !bytes ||
     ![20, 32].includes(bytes.length) ||
     s !== s.toLowerCase()
   )
-    throw Error("Enter a valid terra1 address.")
+    throw Error("Invalid contract address.")
   return s
 }
 function uint(s: string) {
@@ -130,7 +130,9 @@ export function rpc(
   const transport = { request }
   const wasm = new Wasm(transport)
   async function check(a: string, id: string) {
-    const info = await wasm.ContractInfo({ address: address(a) })
+    const info = await wasm.ContractInfo({
+      address: address(a, c.id === "osmosis-1" ? "osmo" : "terra"),
+    })
     if (info.address !== a || String(info.contractInfo.codeId) !== id)
       throw new RpcReadError(
         "Contract version changed. Review the deployment before continuing.",

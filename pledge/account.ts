@@ -483,3 +483,21 @@ export async function restoreCollection(
     throw Error("Check your password and Pledge Wallet backup file.")
   }
 }
+
+// A chain selector may choose a sibling only within the current wallet and
+// address index. Standalone key imports cannot derive a different path.
+export function selectCosmos118(book: Collection): Collection {
+  const a = book.active
+  if (a.algo === "secp256k1" && a.coinType === 118) return book
+  const group = book.groups.find((g) => g.accounts.includes(a))
+  if (!group?.root || !a.path)
+    throw Error(
+      "This account file has no wallet seed. Select a Cosmos 118 account in Wallets.",
+    )
+  const { index } = parsePath(a.path)
+  const path = derivationPath(118, index)
+  const found = group.accounts.find((v) => v.hub && v.path === path)
+  if (found) return { ...book, active: found }
+  const next = group.root.derive(index, { algo: "secp256k1", coin: 118, hub: true })
+  return addAccount(book, next, group.root)
+}

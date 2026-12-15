@@ -123,6 +123,10 @@ try {
           const query = JSON.parse(Buffer.from(input.queryData))
           let response
           if (query.wallet) response = { lane: "pledge-2", chain_id: p.id }
+          else if (query.directory)
+            response = { home: "pledge-2", chains: ["pledge-2", "terra2"], revision: 7 }
+          else if (query.chain) response = { chain_name, chain_id: "phoenix-1" }
+          else if (query.metadata) response = { chain_name, revision: 7, assets: 1 }
           else if (query.listings) {
             assert.equal(query.listings.chain_name, chain_name)
             const entry = {

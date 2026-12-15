@@ -160,6 +160,8 @@ test("Vote and history messages only use the wallet window and the selected Pled
   for (const q of [
     history,
     vote,
+    { kind: "skip", path: "tx/submit" },
+    { kind: "bridge-rpc", path: "/status" },
     { kind: "directory" },
     { kind: "terra-governance", path: "/status" },
   ]) {

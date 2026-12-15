@@ -56,7 +56,7 @@ export function imageRef(uri: string, sha256: string) {
 }
 export function parsePage(
   raw: string,
-  chain: Chain,
+  chain: string,
   all: boolean,
   limit: 10 | 30 = 10,
 ) {
@@ -132,6 +132,43 @@ export function parsePage(
   })
   return { rows, next: next as string | null, skipped }
 }
+// A registry block belongs to its host. Only use a named directory for a
+// network whose consensus ID also matches the published chain.json.
+export function directoryReader(query: (q: object) => Promise<string>) {
+  let directory: Promise<{ chains: string[]; revision: number }> | undefined
+  const records = new Map<string, Promise<{ id: string; assets: number }>>()
+  return async (slug: string, id: string) => {
+    directory ??= query({ directory: {} }).then((raw) => {
+      const d = JSON.parse(raw)
+      if (
+        d.home !== "pledge-2" ||
+        !Array.isArray(d.chains) ||
+        !d.chains.includes(d.home)
+      )
+        throw Error(invalid)
+      return { chains: d.chains, revision: number(d.revision) }
+    })
+    const d = await directory
+    if (!d.chains.includes(slug)) return null
+    let row = records.get(slug)
+    if (!row) {
+      row = Promise.all([
+        query({ chain: { chain_name: slug } }),
+        query({ metadata: { chain_name: slug } }),
+      ]).then(([chain, meta]) => {
+        const c = JSON.parse(chain),
+          m = JSON.parse(meta)
+        if (c.chain_name !== slug || m.chain_name !== slug || m.revision !== d.revision)
+          throw Error(invalid)
+        return { id: text(c.chain_id), assets: number(m.assets) }
+      })
+      records.set(slug, row)
+    }
+    const r = await row
+    if (r.id !== id) throw Error("The registry chain ID does not match this network.")
+    return r
+  }
+}
 export async function openRegistry(signal: AbortSignal) {
   const p = registry
   const reader = rpc(p, signal, request)
@@ -142,6 +179,7 @@ export async function openRegistry(signal: AbortSignal) {
   return {
     height,
     query,
+    directory: directoryReader(query),
     wallet: wallet as unknown,
     transport: reader.transport,
     auth: new Auth(reader.transport),
@@ -150,7 +188,7 @@ export async function openRegistry(signal: AbortSignal) {
 export type Session = Awaited<ReturnType<typeof openRegistry>>
 export async function browse(
   session: Session,
-  chain: Chain,
+  chain: string,
   all: boolean,
   cursor?: string,
 ) {

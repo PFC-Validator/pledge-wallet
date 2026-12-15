@@ -62,78 +62,182 @@ export async function readMarket(
   signal: AbortSignal,
   progress?: (n: number) => void,
 ) {
+  const snapshot = await scanPools(chain, height, query, signal, progress)
+  return marketFor(snapshot, directory)
+}
+
+type Pools = {
+  chain: Chain
+  factory: string
+  height: string
+  at: number
+  edges: [string, string][]
+}
+const week = 7 * 24 * 60 * 60 * 1000
+const poolKey = (chain: Chain) => "pledge-wallet.astroport-pools.v1." + chain
+const memory = new Map<Chain, Pools>()
+const validDenom = (s: unknown): s is string =>
+  typeof s === "string" && /^[A-Za-z][a-zA-Z0-9/:._-]{2,127}$/.test(s)
+export function savedPools(chain: Chain, now = Date.now()) {
+  try {
+    const raw = localStorage.getItem(poolKey(chain))
+    if (!raw || raw.length > 1024 * 1024) return
+    const s: Pools = JSON.parse(raw)
+    if (
+      s.chain !== chain ||
+      s.factory !== factory ||
+      !Number.isSafeInteger(s.at) ||
+      s.at > now ||
+      now - s.at >= week ||
+      typeof s.height !== "string" ||
+      !/^[1-9]\d{0,19}$/.test(s.height) ||
+      !Array.isArray(s.edges) ||
+      !s.edges.length ||
+      s.edges.length > 3000 ||
+      !s.edges.every(
+        (e) =>
+          Array.isArray(e) && e.length === 2 && e[0] !== e[1] && e.every(validDenom),
+      )
+    )
+      return
+    return s
+  } catch {
+    return
+  }
+}
+// Only public denom pairs survive a restart. Rejoin fresh approved metadata
+// before offering them. Neither amounts nor quotes are cached here.
+function marketFor(snapshot: Pools, directory: Directory) {
   const known = new Map<string, Asset>()
   for (const [denom, t] of directory)
     known.set(denom, { denom, symbol: t.symbol, decimals: t.decimals })
   for (const [symbol, denom] of Object.entries(denoms))
     known.set(denom, { denom, symbol, decimals: 6 })
   const pairs = new Map<string, Set<string>>()
-  const cursors = new Set<string>()
+
   function connect(a: string, b: string) {
     if (!pairs.has(a)) pairs.set(a, new Set())
     pairs.get(a)!.add(b)
   }
+
+  for (const [a, b] of snapshot.edges) {
+    if (!known.has(a) || !known.has(b)) continue
+    connect(a, b)
+    connect(b, a)
+  }
+  if (!pairs.size) throw new SwapError("No supported bank token pairs found.")
+  const assets = new Map(
+    [...known]
+      .filter(([k]) => pairs.has(k))
+      .sort((a, b) => a[1].symbol.localeCompare(b[1].symbol)),
+  )
+
+  return {
+    chain: snapshot.chain,
+    height: BigInt(snapshot.height),
+    assets,
+    pairs,
+    hasRegistry: directory.size > 0,
+    updated: snapshot.at,
+  }
+}
+async function scanPools(
+  chain: Chain,
+  height: bigint,
+  query: (q: object) => Promise<string>,
+  signal: AbortSignal,
+  progress?: (n: number) => void,
+) {
+  const cursors = new Set<string>()
+  const edges: [string, string][] = []
   let count = 0
   let start_after: unknown
   for (let page = 0; page < 100; page++) {
     signal.throwIfAborted()
-    const rows = JSON.parse(await query({ pairs: { limit: 30, start_after } })).pairs
-    if (!Array.isArray(rows) || rows.length > 30) throw Error("Invalid pair page")
+    // Some nodes return unreadable data with a success code. Use the same
+    // block and cursor on retry and keep incomplete pages out of the cache.
+    const rows = await retryRead(signal, async (attempt) => {
+      const limit = [30, 20, 10][attempt]
+      const result = JSON.parse(await query({ pairs: { limit, start_after } })).pairs
+      if (!Array.isArray(result) || result.length > limit)
+        throw Error("Invalid pair page")
+      if (result.length) {
+        const next = result.at(-1)?.asset_infos
+        const key = JSON.stringify(next)
+        if (!Array.isArray(next) || key.length > 2048 || cursors.has(key))
+          throw Error("Invalid factory cursor")
+        cursors.add(key)
+      }
+      return result
+    })
     signal.throwIfAborted()
     count += rows.length
     progress?.(count)
     if (!rows.length) {
-      if (!pairs.size) throw new SwapError("No supported bank token pairs found.")
-      const assets = new Map(
-        [...known]
-          .filter(([k]) => pairs.has(k))
-          .sort((a, b) => a[1].symbol.localeCompare(b[1].symbol)),
-      )
-      return { chain, height, assets, pairs, hasRegistry: directory.size > 0 }
+      return { chain, height: String(height), factory, edges, at: Date.now() }
     }
     for (const row of rows) {
       const info = row?.asset_infos
       if (!Array.isArray(info) || info.length !== 2) continue
       const a = info[0]?.native_token?.denom,
         b = info[1]?.native_token?.denom
-      if (a === b || !known.has(a) || !known.has(b)) continue
-      connect(a, b)
-      connect(b, a)
+      if (a !== b && validDenom(a) && validDenom(b)) edges.push([a, b])
     }
     start_after = rows.at(-1)?.asset_infos
-    const key = JSON.stringify(start_after)
-    if (!Array.isArray(start_after) || key.length > 2048 || cursors.has(key))
-      throw Error("Invalid factory cursor")
-    cursors.add(key)
   }
   throw Error("Too many factory pages")
 }
-const cache = new Map<Chain, { market: Market; expires: number }>()
 export async function discover(
   chain: Chain,
   signal: AbortSignal,
   refresh = false,
   progress?: (n: number) => void,
 ) {
-  const saved = cache.get(chain)
-  if (!refresh && saved && saved.expires > Date.now()) return saved.market
-  const [{ client, height }, directory] = await Promise.all([
-    exchange(chain, signal),
-    openRegistry(signal)
-      .then((s) => bankDirectory(s, chain, signal))
-      .catch(() => new Map()),
-  ])
-  const market = await readMarket(
-    chain,
-    height,
-    (q) => client.smartText(factory, q),
-    directory,
-    signal,
-    progress,
-  )
-  signal.throwIfAborted()
-  if (directory.size) cache.set(chain, { market, expires: Date.now() + 300000 })
-  return market
+  const fallback = memory.get(chain)
+  const saved =
+    fallback && fallback.at <= Date.now() && Date.now() - fallback.at < week
+      ? fallback
+      : savedPools(chain)
+  const directory = openRegistry(signal)
+    .then(async (s) => {
+      if (!(await s.directory(chain, chains[chain].id)))
+        throw Error("Missing directory")
+      return bankDirectory(s, chain, signal)
+    })
+    .catch(() => new Map())
+  if (!refresh && saved) {
+    const labels = await directory
+    signal.throwIfAborted()
+    try {
+      return marketFor(saved, labels)
+    } catch {
+      /* Retry an unusable snapshot against the current factory. */
+    }
+  }
+  try {
+    const { client, height } = await retryRead(signal, () => exchange(chain, signal))
+    const snapshot = await scanPools(
+      chain,
+      height,
+      (q) => client.smartText(factory, q),
+      signal,
+      progress,
+    )
+    const market = marketFor(snapshot, await directory)
+    signal.throwIfAborted()
+    try {
+      localStorage.setItem(poolKey(chain), JSON.stringify(snapshot))
+      memory.delete(chain)
+    } catch {
+      memory.set(chain, snapshot)
+    }
+    return market
+  } catch (e) {
+    signal.throwIfAborted()
+    if (refresh && saved && Date.now() - saved.at < week)
+      return { ...marketFor(saved, await directory), refreshFailed: true }
+    throw e
+  }
 }
 export function routes(m: Market, from: string) {
   const neighbors = m.pairs.get(from)
@@ -216,10 +320,18 @@ export async function quoteSwap(
   signal: AbortSignal,
 ) {
   if (!Object.hasOwn(chains, market.chain)) throw new SwapError("Unsupported network.")
+  return retryRead(signal, () => readQuote(market, source, target, input, bps, signal))
+}
+
+// For public reads only. Never repeat a signing or submission request.
+async function retryRead<T>(
+  signal: AbortSignal,
+  read: (attempt: number) => Promise<T>,
+): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted()
     try {
-      return await readQuote(market, source, target, input, bps, signal)
+      return await read(attempt)
     } catch (e) {
       signal.throwIfAborted()
       if (

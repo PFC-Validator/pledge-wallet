@@ -213,3 +213,49 @@ async function responseJSON(response: Response, limit: number) {
   }
   return JSON.parse(text + decoder.decode())
 }
+
+export async function bridgeRead(slug: string, path: string) {
+  if (
+    (slug !== "terra2" && slug !== "osmosis" && slug !== "cosmoshub") ||
+    typeof path !== "string" ||
+    (path !== "/status" &&
+      (!path.startsWith("/abci_query?") || !allowed(path, false, swapReads)))
+  )
+    throw Error("Invalid bridge query.")
+  return request(balanceEndpoint(slug), path)
+}
+export async function skipRelay(path: string, data?: Record<string, unknown>) {
+  if (typeof path !== "string") throw Error("Invalid bridge request.")
+  const status =
+    /^tx\/status\?chain_id=(?:phoenix-1|osmosis-1|cosmoshub-4)&tx_hash=[A-F0-9]{64}$/.test(
+      path,
+    )
+  const supported = (id: unknown) =>
+    id === "phoenix-1" || id === "osmosis-1" || id === "cosmoshub-4"
+  const body = JSON.stringify(data)
+  if (
+    status
+      ? data !== undefined
+      : !body ||
+        body.length > 65536 ||
+        !data ||
+        (path === "tx/submit"
+          ? !supported(data.chain_id) ||
+            typeof data.tx !== "string" ||
+            !/^[a-zA-Z0-9+/]{1,20000}={0,2}$/.test(data.tx)
+          : !["fungible/route", "fungible/msgs"].includes(path) ||
+            !supported(data.source_asset_chain_id))
+  )
+    throw Error("Invalid bridge request.")
+  const res = await fetch("https://api.skip.build/v2/" + path, {
+    method: status ? "GET" : "POST",
+    headers: status ? undefined : { "Content-Type": "application/json" },
+    body,
+    credentials: "omit",
+    cache: "no-store",
+    redirect: "error",
+    referrerPolicy: "no-referrer",
+    signal: AbortSignal.timeout(16000),
+  })
+  return responseJSON(res, 256 * 1024)
+}

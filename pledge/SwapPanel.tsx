@@ -76,6 +76,7 @@ export function SwapPanel({
 }) {
   const [market, setMarket] = useState<Awaited<ReturnType<typeof discover>>>()
   const [reload, refresh] = useState(0)
+  const requested = useRef(0)
   const [count, setCount] = useState(0)
   const [failed, setFailed] = useState(false)
   const [from, setFrom] = useState("")
@@ -85,7 +86,9 @@ export function SwapPanel({
     setMarket(undefined)
     setFailed(false)
     setCount(0)
-    discover(chain, task.signal, reload > 0, setCount).then(
+    const force = reload !== requested.current
+    requested.current = reload
+    discover(chain, task.signal, force, setCount).then(
       (m) => {
         if (task.signal.aborted) return
         // Keep the chosen denominations only when this network supports the same route.
@@ -450,7 +453,10 @@ export function SwapPanel({
               )}
               <div className="row">
                 <small>
-                  {assets.length} bank tokens · Block {String(market?.height)}
+                  {assets.length} tokens · Pools updated{" "}
+                  {market && new Date(market.updated).toLocaleDateString()}
+                  <br />
+                  Refreshes weekly · Block {String(market?.height)}
                 </small>
                 <button
                   className="sub"
@@ -462,9 +468,12 @@ export function SwapPanel({
                     refresh((n) => n + 1)
                   }}
                 >
-                  <RefreshCw />
+                  <RefreshCw /> Refresh pools
                 </button>
               </div>
+              {market && "refreshFailed" in market && (
+                <small role="status">Refresh failed. Using the last saved pools.</small>
+              )}
             </div>
           )}
         </>
