@@ -99,7 +99,9 @@ export function rpc(
   async function check(a: string, id: string) {
     const info = await wasm.ContractInfo({ address: address(a) })
     if (info.address !== a || String(info.contractInfo.codeId) !== id)
-      throw Error("Contract version changed. Review the deployment before continuing.")
+      throw new RpcReadError(
+        "Contract version changed. Review the deployment before continuing.",
+      )
   }
   async function smartText(a: string, query: object) {
     const res = await wasm.SmartContractState({
@@ -107,6 +109,14 @@ export function rpc(
       queryData: new TextEncoder().encode(JSON.stringify(query)),
     })
     return new TextDecoder("utf-8", { fatal: true }).decode(res.data)
+  }
+  async function verifyCode(a: string, id: string, checksum: string) {
+    const [code] = await Promise.all([
+      wasm.CodeInfo({ codeId: BigInt(id) }),
+      check(a, id),
+    ])
+    if (String(code.codeId) !== id || hex(code.checksum) !== checksum)
+      throw new RpcReadError("Unexpected contract code checksum.")
   }
   async function pin(
     a: string,
@@ -117,18 +127,13 @@ export function rpc(
   ) {
     const at = await head()
     if (at < BigInt(anchor)) throw Error("RPC is behind the registry deployment.")
-    const [block, code] = await Promise.all([
+    const [block] = await Promise.all([
       get<{ block_id: { hash: string } }>("/block?height=" + anchor),
-      wasm.CodeInfo({ codeId: BigInt(id) }),
-      check(a, id),
+      verifyCode(a, id, checksum),
     ])
-    if (
-      block.block_id.hash !== hash ||
-      String(code.codeId) !== id ||
-      hex(code.checksum) !== checksum
-    )
-      throw Error("Unexpected registry chain or code checksum.")
+    if (block.block_id.hash !== hash)
+      throw new RpcReadError("Unexpected registry chain or code checksum.")
     return at
   }
-  return { head, check, smartText, pin, transport }
+  return { head, check, verifyCode, smartText, pin, transport }
 }

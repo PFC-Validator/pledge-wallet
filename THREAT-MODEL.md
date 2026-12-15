@@ -65,8 +65,7 @@ and the deployment enforces. The standalone page supports account management and
 configured Pledge network.
 
 The wallet supports selected direct transactions and a narrower set of
-secp256k1 Amino transactions, plus secp256k1 ADR-36 messages. It makes no
-balance queries. Website and manual signatures are returned for external
+secp256k1 Amino transactions, plus secp256k1 ADR-36 messages. The extension can query spendable balances. Website and manual signatures are returned for external
 submission. The rehearsal extension can also broadcast a registry submission
 after the user reviews and approves it in My tokens.
 
@@ -100,6 +99,14 @@ Browsing exposes the client IP to the RPC. A submission lookup also exposes the 
 
 The menu selects bundled readers in contract order. A tab cannot provide code, signing rights or a destination. The saved menu is labeled and contains no balance data. Chain preferences are local, unencrypted profile data. Enabled balance queries send compatible public addresses to the pinned Pledge-2 RPC or a Cosmos Directory route. A device user must opt in per chain. RPCs can associate the addresses with one another and with a client IP. The relay restricts those queries to status, the Pledge checkpoint and spendable bank balances. Balance readings are display data and never authorize transactions.
 
+## Swap panel
+
+The browser stores optional panel IDs locally. The wallet only opens installed components. Neither the public menu nor the dApp provider can construct a swap, set a recipient or request a contract execution through this panel. Only the top-level extension wallet can call the swap relay. That relay uses fixed Pledge-2 or Terra endpoints. Release builds cannot sign or submit Pledge-2 swaps.
+
+Quote queries disclose the chosen pair, amount and IP to the RPC. Review adds the public address for balance and sequence checks. A quote uses one block, checks the network and pinned router and factory code identities, and checks the Pledge-2 checkpoint on that lane. The RPC can still misreport state, quotes and receipts. Contract upgrades and liquidity changes between review and execution remain possible. The route through LUNA is fixed and can have poor liquidity. The minimum output is relative to the quoted price and cannot establish a fair price.
+
+The wallet signs one local router execution with the reviewed offer coin, a positive minimum output, a fixed fee, a 15-block timeout and the signer as recipient. Quotes expire within 60 seconds. A changed input discards the quote. The wallet checks the transaction hash locally and polls for inclusion without retrying submission. An interrupted connection can leave the transaction outcome unknown. Never assume a failed or missing confirmation means no fee or swap occurred.
+
 ## Implementation boundaries
 
 | Responsibility | Components |
@@ -109,6 +116,7 @@ The menu selects bundled readers in contract order. A tab cannot provide code, s
 | Transaction and message signing | `pledge/direct.ts`, `pledge/amino.ts`, `pledge/transaction.ts`, `pledge/validatorEdit.ts` |
 | Key material and recovery | `pledge/account.ts`, `pledge/algorithms.ts`, `pledge/Wallets.tsx`, `pledge/CheckBackup.tsx`, `pledge/savedCopy.ts` |
 | Public registry, relay and rehearsal submissions | `pledge/RegistryPanel.tsx`, `pledge/publicRegistry.ts`, `pledge/registry-rpc.ts`, `pledge/registry-pin.ts`, `pledge/registry-relay.ts`, `pledge/registrySigning.ts` |
+| Optional panels and swaps | `pledge/HomeTabs.tsx`, `pledge/SwapPanel.tsx`, `pledge/astroport.ts`, `pledge/contractTx.ts` |
 | Manual exports, locking and release packaging | `pledge/main.tsx`, `pledge/packaging.mjs`, `pledge/build.mjs`, `pledge/extension/manifest.json` |
 
 The extension and standalone builds must keep signing code and secrets separate

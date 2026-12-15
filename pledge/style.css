@@ -1164,3 +1164,54 @@ input[type="checkbox"] {
 .accountBody .walletTop { margin-bottom: 12px; flex-wrap: wrap; }
 .accountBody .address { max-width: none; }
 .accountBody .path { display: block; margin-top: 7px; overflow-wrap: anywhere; }
+
+/* Optional local home panels and Astroport review. */
+.panelLinks { flex-wrap: wrap; gap: 4px; }
+.panelLinks small { font-size: 11px; }
+.panelPicker, .swapCard {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 15px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.panelPicker .row { flex-wrap: wrap; font-size: 13px; }
+.actions[data-panel="home"] .homeTabs .tabs button {
+  padding: 6px 3px;
+  justify-content: center;
+  min-height: 38px;
+  font-size: 14px;
+}
+.actions[data-panel="home"] .panelPicker small { text-align: left; }
+.swapPanel, .swapTerms, .swapPair { display: grid; gap: 9px; min-width: 0; }
+.swapPanel { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.swapPanel .sub { width: auto; }
+.swapPanel > .row span, .swapTerms strong { color: var(--accent); }
+.swapPanel small, .swapPanel code, .swapWarning { display: block; font-size: 12px; line-height: 1.55; }
+.swapNetwork { text-align: center; }
+.swapPanel select { width: 105px; min-height: 36px; padding: 6px; font-weight: 600; font-size: 14px; }
+.swapPair { position: relative; gap: 5px; }
+.swapCard > *, .swapPair > * { min-width: 0; }
+.swapAsset { border-radius: 12px; padding: 12px; background: #f4f5fb; }
+.swapAsset:last-child { background: #eceeff; }
+.swapAsset label { font-size: 12px; color: var(--muted); }
+.swapAsset > div, .swapTerms > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.swapAsset input, .swapAsset output { font-size: 22px; font-weight: 650; padding: 0; background: transparent; border: 0; min-width: 0; flex: 1; }
+.swapAsset output { min-height: 42px; display: flex; align-items: center; color: #2335bd; }
+.swapAsset select { border-color: var(--line); }
+.swapPair .reverseSwap {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); padding: 0;
+  min-height: 34px; height: 34px; width: 34px; border-radius: 50%; border: 3px solid white;
+}
+.swapTerms { font-size: 13px; border-top: 1px solid var(--line); padding-top: 12px; }
+.swapTerms > div > * { max-width: 63%; text-align: right; }
+.swapPanel summary { font-size: 13px; color: var(--accent); cursor: pointer; }
+.swapPanel details small { margin-top: 9px; }
+.swapWarning { background: #fff4df; color: #714304; padding: 10px; border-radius: 10px; }
+.swapConsent { display: flex; gap: 8px; font-size: 13px; }
+.swapConsent input { flex: none; width: 18px; min-height: 18px; height: 18px; accent-color: var(--accent); }
+.panelPicker .row span { flex: 1 1 120px; }
+.panelPicker .row + .row { border-top: 1px solid var(--line); padding-top: 8px; }
+.actions[data-panel="home"] .homeTabs .tabs button { flex: 1 0 auto; }

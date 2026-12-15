@@ -10,7 +10,14 @@ const reads = new Set([
   "/cosmos.auth.v1beta1.Query/AccountInfo",
   "/cosmos.gov.v1.Query/Proposals",
 ])
-function allowed(path: string, balance = false) {
+const swapReads = new Set([
+  "/cosmwasm.wasm.v1.Query/CodeInfo",
+  "/cosmwasm.wasm.v1.Query/ContractInfo",
+  "/cosmwasm.wasm.v1.Query/SmartContractState",
+  "/cosmos.auth.v1beta1.Query/AccountInfo",
+  "/cosmos.bank.v1beta1.Query/SpendableBalanceByDenom",
+])
+function allowed(path: string, balance = false, methods = reads) {
   if (path === "/status" || path === "/block?height=" + registry.anchor) return true
   if (!balance && /^\/tx\?hash=0x[A-F0-9]{64}$/.test(path)) return true
   if (!path.startsWith("/abci_query?") || path.length > 8000) return false
@@ -19,7 +26,7 @@ function allowed(path: string, balance = false) {
     q.size === 3 &&
     (balance
       ? q.get("path") === '"/cosmos.bank.v1beta1.Query/SpendableBalances"'
-      : reads.has(JSON.parse(q.get("path") ?? "null"))) &&
+      : methods.has(JSON.parse(q.get("path") ?? "null"))) &&
     /^0x[0-9a-f]+$/.test(q.get("data") ?? "") &&
     /^[1-9]\d{0,19}$/.test(q.get("height") ?? "")
   )
@@ -49,7 +56,16 @@ export async function relay(path: string, tx?: string) {
     throw Error("Invalid query.")
   return request(registry.rpc, path, tx)
 }
-async function request(endpoint: string, path: string, tx?: string) {
+export async function swapRelay(slug: string, path: string, tx?: string) {
+  if (
+    (slug !== "pledge-2" && slug !== "terra2") ||
+    typeof path !== "string" ||
+    (path !== "/" && (tx !== undefined || !allowed(path, false, swapReads)))
+  )
+    throw Error("Invalid swap request.")
+  return request(balanceEndpoint(slug), path, tx, slug === "terra2")
+}
+async function request(endpoint: string, path: string, tx?: string, terraSwap = false) {
   const options: RequestInit = {
     redirect: "error",
     cache: "no-store",
@@ -59,7 +75,7 @@ async function request(endpoint: string, path: string, tx?: string) {
   }
   if (path === "/") {
     if (
-      chainId !== rehearsalId ||
+      (!terraSwap && chainId !== rehearsalId) ||
       typeof tx !== "string" ||
       !/^[a-zA-Z0-9+/]{1,20000}={0,2}$/.test(tx)
     )

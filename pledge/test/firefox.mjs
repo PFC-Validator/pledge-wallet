@@ -190,7 +190,22 @@ try {
       () => ui("document.querySelector('.amount strong')?.innerText.endsWith(' LUNA')"),
       "Pledge-2 spendable balance",
     )
-    console.log("Firefox encrypted save and unlock, contract tabs and balance passed")
+    await click("Add panel")
+    await click("Add Swap")
+    await click("Swap")
+    await wait(() => ui("!!document.querySelector('#pay')"), "swap amount")
+    await ui(
+      `(()=>{const el=document.querySelector('#pay');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'1');el.dispatchEvent(new Event("input",{bubbles:true}));return true})()`,
+    )
+    for (const chain of ["Pledge-2", "Terra"]) {
+      await click(chain)
+      await click("Get quote")
+      await wait(() => ui("!!document.querySelector('.swapTerms')"), chain + " quote")
+    }
+    await click("Wallet")
+    console.log(
+      "Firefox encrypted save and unlock, contract tabs, balance and live quotes passed",
+    )
   }
   console.log("Wallet opened, synthetic test account recovered")
   const { context } = await send("browsingContext.create", { type: "tab" })

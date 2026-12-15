@@ -201,3 +201,47 @@ test("abort prevents a retry and rate limits do not trigger extra requests", asy
   )
   assert.equal(calls, 2)
 })
+
+import { minimum, route, units, unavailable, quoteSwap } from "../astroport.ts"
+import { swapRelay } from "../registry-relay.ts"
+test("Astroport amounts preserve six decimal places and a positive, rounded-up minimum", () => {
+  assert.equal(units("9007199254740993.000001"), 9007199254740993000001n)
+  assert.equal(units("0.000001"), 1n)
+  for (const invalid of [
+    "0",
+    "-1",
+    "+1",
+    ".",
+    "0.0000009",
+    "1e8",
+    "1.01 ",
+    "9".repeat(33),
+  ])
+    assert.throws(() => units(invalid))
+  assert.equal(minimum(1n, 100), 1n)
+  assert.equal(minimum(10000n, 10), 9990n)
+  assert.equal(minimum(40001n, 50), 39801n)
+  for (const bps of [0, 150, 10000, NaN]) assert.throws(() => minimum(40000n, bps))
+  assert.throws(() => minimum(0n, 50))
+})
+test("Astroport routes stay within installed assets and the selected network", async () => {
+  assert.deepEqual(route("stLUNA", "LUNA").path, ["stLUNA", "LUNA"])
+  const r = route("ASTRO", "USDC.n")
+  assert.deepEqual(r.path, ["ASTRO", "LUNA", "USDC.n"])
+  assert.equal(r.operations[0].astro_swap.ask_asset_info.native_token.denom, "uluna")
+  assert.deepEqual(
+    r.operations[1].astro_swap.offer_asset_info,
+    r.operations[0].astro_swap.ask_asset_info,
+  )
+  assert.throws(() => route("LUNA", "LUNA"))
+  assert.throws(() => route("LUNA", "MYTOKEN"))
+  assert.ok(unavailable("terra2", { address: "terra1", algo: "ml_dsa_65" }))
+  assert.ok(unavailable("terra2", { address: "cosmos1", hub: true, algo: "secp256k1" }))
+  await assert.rejects(
+    quoteSwap("terra2", "ASTRO", "LUNA", "1", 50, AbortSignal.abort()),
+  )
+  await assert.rejects(swapRelay("other", "/status"))
+  await assert.rejects(swapRelay("terra2", "/status", "payload"))
+  await assert.rejects(swapRelay("terra2", "/broadcast_tx_commit"))
+  await assert.rejects(swapRelay("pledge-2", "/", ""))
+})

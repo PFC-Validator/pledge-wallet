@@ -1,4 +1,5 @@
-import { HomeTabs } from "./HomeTabs"
+import { SwapPanel } from "./SwapPanel"
+import { HomeTabs, savedPanels } from "./HomeTabs"
 import { Balances } from "./BalancePanel"
 import { LocalTokens } from "./LocalTokens"
 import { useReviewReady } from "./reviewDecision"
@@ -95,7 +96,15 @@ function Copy({ text, label }: { text: string; label: string }) {
 }
 
 type Panel =
-  "protect" | "chains" | "tokens" | "home" | "backup" | "restore" | "saved" | "qr"
+  | "swap"
+  | "protect"
+  | "chains"
+  | "tokens"
+  | "home"
+  | "backup"
+  | "restore"
+  | "saved"
+  | "qr"
 
 function AccountPanel({
   panel,
@@ -117,6 +126,7 @@ function AccountPanel({
   setPanel: (panel: Panel) => void
 }) {
   const account = book?.active
+  const [panels, updatePanels] = useState(() => (inExtension ? savedPanels() : []))
   const [notice, setNotice] = useState("")
   const [snapshot, setSnapshot] = useState(readSavedCopy)
   const saved = snapshot != null
@@ -329,15 +339,24 @@ function AccountPanel({
             <>
               {notice && <p role="status">{notice}</p>}
               {inExtension && visible && (
-                <HomeTabs account={account} manage={() => setPanel("chains")} />
+                <HomeTabs
+                  open={setPanel}
+                  panels={panels}
+                  update={updatePanels}
+                  account={account}
+                  manage={() => setPanel("chains")}
+                />
               )}
               <button onClick={manage}>
                 <Layers />
                 Wallets <ChevronRight className="next" aria-hidden="true" />
               </button>
-              <button className="secondary" onClick={() => setPanel("tokens")}>
-                <Coins /> My tokens <ChevronRight className="next" aria-hidden="true" />
-              </button>
+              {!panels.includes("tokens") && (
+                <button className="secondary" onClick={() => setPanel("tokens")}>
+                  <Coins /> My tokens{" "}
+                  <ChevronRight className="next" aria-hidden="true" />
+                </button>
+              )}
               {inExtension && (
                 <button
                   className="secondary"
@@ -369,6 +388,9 @@ function AccountPanel({
               </small>
             </>
           ))}
+        {panel === "swap" && account && inExtension && visible && (
+          <SwapPanel account={account} back={home} />
+        )}
         {panel === "chains" && account && (
           <Balances account={account} editing manage={home} />
         )}

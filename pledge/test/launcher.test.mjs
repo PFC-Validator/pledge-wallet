@@ -99,3 +99,15 @@ test("registry messages only come from the top-level extension wallet", async (t
   )
   assert.deepEqual(reply, { error: true })
 })
+
+test("swap requests require the top-level wallet and a supported network", async (t) => {
+  const { message } = await launcher(t)
+  const wallet = { ...sender, url: "chrome-extension://wallet/wallet.html" }
+  const q = { kind: "swap", slug: "other", path: "/status" }
+  for (const from of [sender, { ...wallet, frameId: 1 }, { ...wallet, id: "other" }])
+    assert.equal(message(q, from, assert.fail), undefined)
+  const result = await new Promise((resolve) =>
+    assert.equal(message(q, wallet, resolve), true),
+  )
+  assert.deepEqual(result, { error: true })
+})

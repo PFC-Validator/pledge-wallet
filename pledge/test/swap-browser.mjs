@@ -1,0 +1,257 @@
+import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
+import { fileURLToPath } from "node:url"
+import { chromium } from "playwright"
+import { secp256k1 } from "@noble/curves/secp256k1.js"
+import * as wasm from "cosmjs-types/cosmwasm/wasm/v1/query"
+import { MsgExecuteContract } from "cosmjs-types/cosmwasm/wasm/v1/tx"
+import { TxRaw, TxBody, AuthInfo, SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx"
+import {
+  QueryAccountInfoRequest,
+  QueryAccountInfoResponse,
+} from "cosmjs-types/cosmos/auth/v1beta1/query"
+import {
+  QuerySpendableBalanceByDenomRequest,
+  QuerySpendableBalanceByDenomResponse,
+} from "cosmjs-types/cosmos/bank/v1beta1/query"
+import { registry } from "../registry-pin.ts"
+import { recoverTestWallet } from "./setup.mjs"
+
+const rehearsal = process.argv.includes("--rehearsal")
+const dir = fileURLToPath(
+  new URL(
+    rehearsal ? "../dist/rehearsal/extension" : "../dist/extension",
+    import.meta.url,
+  ),
+)
+const ctx = await chromium.launchPersistentContext("", {
+  channel: "chromium",
+  executablePath: process.env.CHROMIUM_PATH,
+  offline: true,
+  args: ["--disable-extensions-except=" + dir, "--load-extension=" + dir],
+})
+ctx.setDefaultTimeout(9500)
+const router = "terra1txm8xcy8mete9e5zh5ktqr4jm4cq4ja8djttg3zkqll64x4ksq7qknaesf"
+const factory = "terra14x9fr055x5hvr48hzy2t4q7kvjvfttsvxusa4xsdcy702mnzsvuqprer8r"
+const hashes = {
+  4035: "085456994918f9ca688e00955974869578c97b9e4f7b0f4d0287e30062d74e75",
+  3108: "363b4859ac08d9acbf2387b864cf74d3f7954ac34b52acae9d9d71c6fdde1dd1",
+}
+const height = String(BigInt(registry.anchor) + 200n)
+const network = rehearsal ? registry.id : "phoenix-1"
+let broken = true,
+  funded = false,
+  hash,
+  operations,
+  privateQueries = 0,
+  submissions = 0
+try {
+  const match = (p) => p.url().startsWith("chrome-extension:")
+  const page =
+    ctx.pages().find(match) ?? (await ctx.waitForEvent("page", { predicate: match }))
+  await page.setViewportSize({ width: 360, height: 740 })
+  const click = (name) => page.getByRole("button", { name, exact: true }).click()
+  let address
+  await page.exposeFunction("fakeSwap", ({ kind, slug, path, tx }) => {
+    if (kind !== "swap") return { error: true }
+    const id = slug === "pledge-2" ? registry.id : "phoenix-1"
+    if (path === "/status")
+      return {
+        result: {
+          node_info: { network: id },
+          sync_info: {
+            latest_block_height: height,
+            latest_block_time: new Date().toISOString(),
+            catching_up: false,
+          },
+        },
+      }
+    if (path === "/block?height=" + registry.anchor)
+      return { result: { block_id: { hash: registry.hash } } }
+    if (path === "/") {
+      submissions++
+      assert.equal(id, network)
+      const raw = Buffer.from(tx, "base64")
+      const { bodyBytes, authInfoBytes, signatures } = TxRaw.decode(raw)
+      const body = TxBody.decode(bodyBytes),
+        auth = AuthInfo.decode(authInfoBytes)
+      const signBytes = SignDoc.encode({
+        bodyBytes,
+        authInfoBytes,
+        chainId: network,
+        accountNumber: 7n,
+      }).finish()
+      assert.equal(signatures.length, 1)
+      assert.ok(
+        secp256k1.verify(
+          signatures[0],
+          signBytes,
+          auth.signerInfos[0].publicKey.value.subarray(2),
+          { prehash: true },
+        ),
+      )
+      assert.equal(auth.signerInfos[0].sequence, 3n)
+      assert.equal(auth.fee.gasLimit, 1500000n)
+      assert.deepEqual(auth.fee.amount, [{ denom: "uluna", amount: "37500" }])
+      assert.equal(body.timeoutHeight, BigInt(height) + 15n)
+      assert.equal(body.messages.length, 1)
+      assert.equal(body.messages[0].typeUrl, "/cosmwasm.wasm.v1.MsgExecuteContract")
+      const msg = MsgExecuteContract.decode(body.messages[0].value)
+      assert.equal(msg.sender, address)
+      assert.equal(msg.contract, router)
+      assert.deepEqual(msg.funds, [{ denom: "uluna", amount: "1250000" }])
+      assert.deepEqual(JSON.parse(Buffer.from(msg.msg)), {
+        execute_swap_operations: { operations, minimum_receive: "39801", to: address },
+      })
+      hash = createHash("sha256").update(raw).digest("hex").toUpperCase()
+      return { result: { hash, code: 0 } }
+    }
+    if (hash && path === "/tx?hash=0x" + hash)
+      return { result: { hash, tx_result: { code: 0 }, height } }
+    const q = new URL(path, registry.rpc).searchParams
+    assert.equal(q.get("height"), height)
+    const method = JSON.parse(q.get("path")).split("/").pop()
+    const data = Buffer.from(q.get("data").slice(2), "hex")
+    let response, encoder
+    if (method === "AccountInfo") {
+      privateQueries++
+      assert.equal(QueryAccountInfoRequest.decode(data).address, address)
+      response = { info: { address, sequence: 3n, accountNumber: 7n } }
+      encoder = QueryAccountInfoResponse
+    } else if (method === "SpendableBalanceByDenom") {
+      privateQueries++
+      const query = QuerySpendableBalanceByDenomRequest.decode(data)
+      assert.equal(query.address, address)
+      response = {
+        balance: { denom: query.denom, amount: funded ? "1287500" : "1287499" },
+      }
+      encoder = QuerySpendableBalanceByDenomResponse
+    } else {
+      const input = wasm["Query" + method + "Request"].decode(data)
+      encoder = wasm["Query" + method + "Response"]
+      if (method === "CodeInfo")
+        response = {
+          codeId: input.codeId,
+          checksum: Buffer.from(broken ? "00" : hashes[input.codeId], "hex"),
+        }
+      else if (method === "ContractInfo") {
+        assert.ok([factory, router].includes(input.address))
+        response = {
+          address: input.address,
+          contractInfo: { codeId: input.address === router ? 4035n : 3108n },
+        }
+      } else {
+        assert.equal(input.address, router)
+        const query = JSON.parse(Buffer.from(input.queryData))
+        if (query.simulate_swap_operations) {
+          assert.equal(query.simulate_swap_operations.offer_amount, "1250000")
+          operations = query.simulate_swap_operations.operations
+          assert.equal(
+            operations[0].astro_swap.offer_asset_info.native_token.denom,
+            "uluna",
+          )
+          assert.equal(
+            operations[0].astro_swap.ask_asset_info.native_token.denom,
+            "ibc/2C962DAB9F57FE0921435426AE75196009FAA1981BF86991203C8411F8980FDB",
+          )
+        }
+        response = {
+          data: Buffer.from(
+            JSON.stringify(
+              query.config ? { astroport_factory: factory } : { amount: "40001" },
+            ),
+          ),
+        }
+      }
+    }
+    const value = Buffer.from(
+      encoder.encode(encoder.fromPartial(response)).finish(),
+    ).toString("base64")
+    return { result: { response: { height, code: 0, value } } }
+  })
+  await page.evaluate(() => {
+    chrome.runtime.sendMessage = window.fakeSwap
+  })
+  await recoverTestWallet(page)
+  address = await page.locator(".wallet .address").textContent()
+  await click("Add panel")
+  await click("Add My tokens")
+  assert.equal(
+    await page
+      .locator(".homeTabs")
+      .getByRole("button", { name: "My tokens", exact: true })
+      .count(),
+    1,
+  )
+  await click("Panels")
+  await click("Remove My tokens")
+  await click("Add panel")
+  await click("Add Swap")
+  await click("Swap")
+  const pay = page.getByLabel("You pay")
+  await pay.fill("1.25")
+  await click("Get quote")
+  await page.getByRole("alert").filter({ hasText: "Could not verify" }).waitFor()
+  broken = false
+  await click("Get quote")
+  await page.getByText("0.039801 USDC.n").waitFor()
+  if (!rehearsal) {
+    assert.equal(await page.getByText("Review swap").count(), 0)
+    await click("Terra")
+    assert.equal(await page.getByText("0.039801 USDC.n").count(), 0)
+  }
+  await click("Reverse tokens")
+  assert.equal(await pay.inputValue(), "")
+  await click("Reverse tokens")
+  await pay.fill("1.25")
+  await click("Get quote")
+  await page.getByText("0.039801 USDC.n").waitFor()
+  assert.equal(privateQueries, 0)
+  await click("Review swap")
+  await page.getByText(/Insufficient spendable/).waitFor()
+  funded = true
+  await click("Review swap")
+  const sign = page.getByRole("button", { name: /Sign and swap on/ })
+  await sign.waitFor()
+  assert.ok(await sign.isDisabled())
+  assert.equal(submissions, 0)
+  await page.getByRole("checkbox").check()
+  await page.waitForFunction(
+    () =>
+      document.querySelector(".swapConsent")?.parentElement.querySelector("button")
+        ?.disabled === false,
+  )
+  // Expire between the last UI tick and confirmation without changing the
+  // browser's timer implementation or the clocks for subsequent quotes.
+  await sign.evaluate((button) => {
+    const now = Date.now
+    try {
+      Date.now = () => now() + 70000
+      button.click()
+    } finally {
+      Date.now = now
+    }
+  })
+  await page.getByRole("alert").waitFor()
+  assert.equal(submissions, 0)
+  await click("Get quote")
+  await click("Review swap")
+  await page.getByRole("checkbox").check()
+  assert.ok(
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  )
+  await sign.click()
+  await page.getByText(/Confirmed on/).waitFor()
+  assert.equal(submissions, 1)
+  await page.getByText(hash).waitFor()
+  await click("Done")
+  await click("Panels")
+  await click("Remove Swap")
+  assert.equal(await page.getByRole("button", { name: "Swap", exact: true }).count(), 0)
+  console.log(
+    "Offline Astroport quote, expiry, funds, signature, exact router message and receipt passed for",
+    network,
+  )
+} finally {
+  await ctx.close()
+}

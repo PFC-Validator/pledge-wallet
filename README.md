@@ -18,6 +18,16 @@ Under **Manage chains**, enable Pledge-2, Terra or Cosmos Hub. You can also add,
 
 Balance requests are off by default. Enabling a chain shares each compatible selected address and your IP with the corresponding RPC. Bank loads automatically for enabled chains. Expand a row for its address, query height and other denominations in base units. Balances exclude staking positions and contract tokens. The wallet retries transient read errors up to twice. Expand an unavailable balance to see the reason and retry only that chain. Check network identity and current state independently before making decisions.
 
+## Optional panels and Astroport swaps
+
+Choose **Add panel → Add Swap** below the home tabs. **Panels** lets you remove Swap or move **My tokens** into the tabs. Only bundled panels can be added. These browser preferences apply across accounts, stay outside backups and leave the public registry unchanged.
+
+1. Open **Swap**. Pledge-2 is the default. Both builds can get quotes on both networks. Only the rehearsal extension can sign on Pledge-2. Terra uses real funds on `phoenix-1` and requires a secp256k1 Terra account.
+2. Choose LUNA, USDC.n (Noble), ASTRO (IBC) or stLUNA. Enter the amount, choose 0.1%, 0.5% or 1% slippage and select **Get quote**. This shares your IP, pair and amount with the selected RPC. The wallet calls [Astroport Router 2.0](https://docs.astroport.fi/docs/develop/smart-contracts/router) for a direct LUNA pair or a two-hop route through LUNA. It does not compare routes or support custom tokens. The quoted rate excludes the network fee.
+3. Check the token denominations, route, rate and minimum against an independent source. The minimum limits deterioration from the quoted output. It cannot correct a poor initial price. Quotes expire after 60 seconds. **Review swap** shares the address for spendable balance and account checks, even if bank reads are off.
+4. Check the network, amounts, destination, timeout and fee. The selected account receives the output. A single hop has a 1,500,000 gas limit and a 0.0375 LUNA fee. Two hops have a 2,500,000 limit and a 0.0625 LUNA fee. These are fixed allowances. A failed swap can cost the fee.
+5. Only **Sign and swap** submits the transaction. The timeout is 15 blocks after the quote block. Keep the transaction hash until confirmed. If the wallet closes or confirmation is unavailable, check the chain before trying again. The extension never repeats a submission automatically.
+
 ## Personal tokens and images
 
 Open an account, select **My tokens → Add token**, and enter the chain ID, base denomination or contract address, name, symbol and decimals. Optionally choose a PNG, JPEG or WebP image up to 1 MB and 4096 pixels per side. Select **Save locally**. Open a saved row to edit the label, replace or remove the image, or remove the entry. Each address can have up to 64 entries, keyed by chain ID and denomination or contract address. Networks that share an ID also share that namespace.
