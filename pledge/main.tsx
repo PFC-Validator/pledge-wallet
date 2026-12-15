@@ -34,7 +34,13 @@ import {
   type Collection,
   type Account,
 } from "./account.ts"
-import { Wallets, savedWallets, savedWalletsKey } from "./Wallets"
+import { Wallets } from "./Wallets"
+import {
+  readSavedCopy,
+  requireSameCopy,
+  updateSavedCopy,
+  savedWalletsKey,
+} from "./savedCopy"
 import { useConnections, Approval, inExtension } from "./connections"
 import { prepare, chainId, terraChain, votes, type Draft } from "./transaction.ts"
 
@@ -96,7 +102,17 @@ function AccountPanel({
   const [panel, setPanel] = useState<"home" | "backup" | "restore" | "saved" | "qr">(
     "home",
   )
-  const [saved, setSaved] = useState(() => !!savedWallets())
+  const [snapshot, setSnapshot] = useState(readSavedCopy)
+  const saved = snapshot != null
+  useEffect(() => {
+    if (!inExtension || panel !== "home") return
+    const refresh = (event?: StorageEvent) => {
+      if (!event?.key || event.key === savedWalletsKey) setSnapshot(readSavedCopy())
+    }
+    refresh()
+    window.addEventListener("storage", refresh)
+    return () => window.removeEventListener("storage", refresh)
+  }, [panel])
   const active = useRef(true)
   useEffect(
     () => () => {
@@ -111,6 +127,7 @@ function AccountPanel({
     setError("")
   }
   async function run(action: () => Promise<void>) {
+    if (busy) return
     setBusy(true)
     setError("")
     try {
@@ -135,12 +152,19 @@ function AccountPanel({
       } else {
         const file = data.get("file") as File
         if (file?.size > maxBackupSize) throw Error("Choose a Pledge Wallet backup.")
+        if (panel === "saved") requireSameCopy(snapshot)
         const collection = await restoreCollection(
-          panel === "saved" ? (savedWallets() ?? "") : await file.text(),
+          panel === "saved" ? (snapshot ?? "") : await file.text(),
           password,
         )
-        if (active.current) onChange(collection)
-        else lockAll(collection)
+        if (!active.current) return lockAll(collection)
+        try {
+          if (panel === "saved") requireSameCopy(snapshot)
+          onChange(collection)
+        } catch (error) {
+          lockAll(collection)
+          throw error
+        }
       }
     })
   }
@@ -212,6 +236,11 @@ function AccountPanel({
         {panel === "home" &&
           (!account ? (
             <>
+              {snapshot === undefined && (
+                <p role="alert">
+                  Extension storage is unavailable. Try again or restore a backup file.
+                </p>
+              )}
               {saved && (
                 <button onClick={() => setPanel("saved")}>
                   <KeyRound />
@@ -329,9 +358,10 @@ function AccountPanel({
                       "Remove the encrypted copy from this extension? Keep your recovery phrases or backup file.",
                     )
                   ) {
-                    localStorage.removeItem(savedWalletsKey)
-                    setSaved(false)
-                    home()
+                    void run(async () => {
+                      if (await updateSavedCopy(snapshot, null, () => active.current))
+                        setSnapshot(null)
+                    })
                   }
                 }}
               >

@@ -63,6 +63,14 @@ Choose **Wallets → Save all wallets** to download an encrypted snapshot of eve
 
 The Chrome extension can also **Keep an encrypted copy in this extension** when you save. Use **Unlock saved wallets** after reopening or **Restore from file** in either version. **Forget saved wallets** removes the extension copy. No collection is stored automatically. Save again after changing the collection to update the snapshot.
 
+If another extension window changes the saved copy while you have a save, unlock or forget screen open, reopen that screen to review the latest copy. A file download can still start when the extension copy fails to update. Check your downloads before closing the wallet.
+
+### Check a backup before locking
+
+Choose **Wallets → Check backup**, select your encrypted JSON file and enter its password. The wallet opens a temporary copy locally, compares it with the current accounts and discards it. Your open wallets and selected account stay unchanged.
+
+Review missing addresses, which account would be selected on restore and which seeds can derive more accounts. A single-account backup cannot derive other accounts. If anything is missing, use **Save all wallets** and check the new file. This check does not verify the original recovery words or compare wallet names.
+
 ### Try a website request
 
 Run `npm run demo` from `pledge/`, load `pledge/dist/rehearsal/extension`, and open [the local demo](http://127.0.0.1:4174/) in Chrome with the extension loaded. Choose **Connect wallet**, create or restore a test account in the popup, then approve sharing its address and public key. Choose **Request signature** on the page. The wallet shows the requesting origin, transaction, fee and signer. Reject the request or choose **Approve & sign**. The demo displays the signed transaction and never submits it.
@@ -145,6 +153,10 @@ npx playwright install chromium
 npm run browser
 npm run extension
 ```
+
+Recovery tests use public test data exported by wallet commit `1b1ec8c`. They check that older files still restore and can be saved again.
+
+Run `npm run --silent verify:release > release.json` from `pledge/` to compare two builds in separate temporary directories. The JSON lists the version, configured Pledge chain ID (`null` by default) and SHA-256 hashes for the extension files and standalone wallet. Both builds use the same installed dependencies and machine. Compare the hashes with the files you plan to distribute. This check does not sign the files or verify an independent build.
 
 The [offline dashboard test](pledge/test/validator-tools.mjs) intercepts the dashboard URL in an isolated Chrome profile. It checks Keplr discovery, mixed-network governance account lookup, independent chain permissions, a Terra governance vote, a paired reward claim and profile edits with and without a commission change. It never broadcasts.
 

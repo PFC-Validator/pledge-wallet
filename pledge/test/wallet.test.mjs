@@ -2,6 +2,7 @@ import { entropyToMnemonic, validateMnemonic } from "@scure/bip39"
 import { wordlist } from "@scure/bip39/wordlists/english.js"
 import { secp256k1 } from "@noble/curves/secp256k1.js"
 import expected from "./recovery/addresses.json"
+import backups from "./recovery/backups-1b1ec8c.json"
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
@@ -252,6 +253,88 @@ test("English 12 and 24 word recovery matches Pledge Go addresses for Terra path
     assert.equal(phrase.split(" ").length, count)
     assert.ok(validateMnemonic(phrase, wordlist))
   }
+})
+
+// Frozen exports from 1b1ec8c using the public inputs in recovery/main.go.
+// The pathless v1 file was imported from aa81134 using the 12-word ML-DSA
+// 330 child as its standalone key. The Operator group uses the 24-word input.
+const fixturePassword = "public-fixture-only"
+const terra118 = expected["32/secp256k1/m/44'/118'/0'/0/7"]
+const previousAccounts = {
+  standalone: {
+    address: expected["16/ml_dsa_65/m/44'/330'/0'/0/0"],
+    algo: "ml_dsa_65",
+    path: undefined,
+    hub: false,
+  },
+  terra: {
+    address: terra118,
+    algo: "secp256k1",
+    path: "m/44'/118'/0'/0/7",
+    hub: false,
+  },
+  hub: {
+    address: bech32.encode("cosmos", bech32.decode(terra118).words),
+    algo: "secp256k1",
+    path: "m/44'/118'/0'/0/7",
+    hub: true,
+  },
+  ml: {
+    address: expected["32/ml_dsa_65/m/44'/330'/0'/0/7"],
+    algo: "ml_dsa_65",
+    path: "m/44'/330'/0'/0/7",
+    hub: false,
+  },
+}
+
+function accountDetails({ address, algo, path, hub }) {
+  return { address, algo, path, hub }
+}
+
+for (const [name, details] of Object.entries(previousAccounts)) {
+  const file = backups[name]
+  test("upgrade and re-export " + file.format, async () => {
+    const book = await restoreCollection(JSON.stringify(file), fixturePassword)
+    assert.equal(book.groups.length, 1)
+    assert.equal(book.groups[0].root, undefined)
+    assert.deepEqual(book.groups[0].accounts.map(accountDetails), [details])
+    assert.equal(book.active, book.groups[0].accounts[0])
+    const password = randomUUID()
+    const saved = await book.active.backup(password)
+    lockAll(book)
+    const reopened = await restoreAccount(saved, password)
+    assert.deepEqual(accountDetails(reopened), details)
+    reopened.lock()
+  })
+}
+
+test("upgrading a collection preserves the selected Hub account and sibling derivation", async () => {
+  function check(book) {
+    const { terra, hub, ml, standalone } = previousAccounts
+    assert.deepEqual(
+      book.groups.map((g) => g.name),
+      ["Operator", "Imported"],
+    )
+    const [operator, imported] = book.groups
+    assert.deepEqual(operator.accounts.map(accountDetails), [terra, hub, ml])
+    assert.equal(book.active, operator.accounts[1])
+    assert.deepEqual(imported.accounts.map(accountDetails), [standalone])
+    assert.equal(imported.root, undefined)
+    const sibling = operator.root.derive(7, { algo: "secp256k1", coin: 330 })
+    assert.equal(sibling.address, expected["32/secp256k1/m/44'/330'/0'/0/7"])
+    sibling.lock()
+  }
+  const book = await restoreCollection(
+    JSON.stringify(backups.collection),
+    fixturePassword,
+  )
+  check(book)
+  const password = randomUUID()
+  const saved = await saveCollection(book, password)
+  lockAll(book)
+  const reopened = await restoreCollection(saved, password)
+  check(reopened)
+  lockAll(reopened)
 })
 
 test("recovery rejects unsupported lengths, invalid checksums, words, paths and indices", async () => {

@@ -747,6 +747,14 @@ button.candidate:hover {
   font-weight: 400;
   border-radius: 9px;
 }
+.manager [role="status"] .accountPreview {
+  grid-template-columns: minmax(0, 1fr);
+}
+.manager [role="status"] summary {
+  cursor: pointer;
+  padding: 10px 0;
+  font-weight: 600;
+}
 .accountRow[aria-pressed="true"] {
   background: #eef0ff;
   color: #2431a7;

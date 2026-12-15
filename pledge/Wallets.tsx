@@ -8,6 +8,7 @@ import {
 import { useEffect, useState, useRef, type FormEvent } from "react"
 import {
   Check,
+  FileCheck2,
   ChevronLeft,
   KeyRound,
   Plus,
@@ -28,15 +29,9 @@ import {
 import { derivationPath, type Algorithm } from "./algorithms"
 import type { SetupMode } from "./PhraseSetup"
 
-export const savedWalletsKey = "pledge-wallet.encrypted-collection.v1"
-export function savedWallets() {
-  if (location.protocol !== "chrome-extension:") return null
-  try {
-    return localStorage.getItem(savedWalletsKey)
-  } catch {
-    return null
-  }
-}
+import { CheckBackup } from "./CheckBackup"
+import { readSavedCopy, updateSavedCopy } from "./savedCopy"
+
 interface Props {
   book: Collection
   change: (book: Collection) => void
@@ -166,12 +161,15 @@ function AddAccount({
 
 export function Wallets({ book, change, setup, close, download }: Props) {
   const [mode, setMode] = useState<
-    "list" | "rename" | "derive" | "backup" | "file" | "add"
+    "list" | "rename" | "derive" | "backup" | "file" | "add" | "check"
   >("list")
   const [group, setGroup] = useState(book.groups[0])
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState("")
+  const previousCopy = useRef<ReturnType<typeof readSavedCopy>>(undefined)
+  const checkButton = useRef<HTMLButtonElement>(null)
+  const returnToCheck = useRef(false)
   const active = useRef(true)
   useEffect(
     () => () => {
@@ -180,14 +178,20 @@ export function Wallets({ book, change, setup, close, download }: Props) {
     [],
   )
   useEffect(() => {
-    window.scrollTo(0, 0)
+    if (mode === "list" && returnToCheck.current) {
+      returnToCheck.current = false
+      checkButton.current?.focus()
+    } else window.scrollTo(0, 0)
   }, [mode])
   function back() {
+    previousCopy.current = undefined
+    returnToCheck.current = mode === "check"
     setMode("list")
     setError("")
   }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (busy) return
     const data = new FormData(e.currentTarget)
     setError("")
     setBusy(true)
@@ -221,7 +225,7 @@ export function Wallets({ book, change, setup, close, download }: Props) {
       const remember = data.has("remember")
       if (
         remember &&
-        savedWallets() &&
+        previousCopy.current != null &&
         !confirm(
           "Replace the encrypted collection in this extension? Keep a copy of your previous backup.",
         )
@@ -229,13 +233,23 @@ export function Wallets({ book, change, setup, close, download }: Props) {
         return
       const file = await saveCollection(book, password)
       if (!active.current) return
-      if (remember) localStorage.setItem(savedWalletsKey, file)
+      // A failed storage update must not prevent the requested file download.
       download("pledge-wallets.json", file)
-      setSaved(
-        remember
-          ? "Saved an encrypted copy in this extension and downloaded the collection."
-          : "Downloaded your encrypted collection.",
-      )
+      setSaved("Encrypted collection download started.")
+      if (remember) {
+        try {
+          if (
+            !(await updateSavedCopy(previousCopy.current, file, () => active.current))
+          )
+            return
+          setSaved("Saved an encrypted copy in this extension. File download started.")
+        } catch (error) {
+          if (!active.current) return
+          back()
+          setError("Could not confirm the extension copy. " + (error as Error).message)
+          return
+        }
+      }
       back()
     } catch (e) {
       setError((e as Error).message)
@@ -258,6 +272,7 @@ export function Wallets({ book, change, setup, close, download }: Props) {
             Switching accounts disconnects sites. Reconnect to share the new address.
           </p>
           {saved && <p role="status">{saved}</p>}
+          {error && <p role="alert">{error}</p>}
           {book.groups.map((g) => (
             <section className="group" key={g.accounts[0].address}>
               <div className="row">
@@ -312,15 +327,36 @@ export function Wallets({ book, change, setup, close, download }: Props) {
             <Plus />
             Add wallet
           </button>
-          <button className="secondary" onClick={() => setMode("backup")}>
+          <button
+            className="secondary"
+            onClick={() => {
+              previousCopy.current = readSavedCopy()
+              setSaved("")
+              setError("")
+              setMode("backup")
+            }}
+          >
             <Download />
             Save all wallets
+          </button>
+          <button
+            className="secondary"
+            ref={checkButton}
+            onClick={() => {
+              setSaved("")
+              setError("")
+              setMode("check")
+            }}
+          >
+            <FileCheck2 /> Check backup
           </button>
           <small>
             Changes last until lock or close. Save a new collection after adding or
             renaming wallets or accounts.
           </small>
         </>
+      ) : mode === "check" ? (
+        <CheckBackup book={book} back={back} />
       ) : mode === "derive" ? (
         <AddAccount book={book} group={group} back={back} change={change} />
       ) : mode === "add" ? (
@@ -397,8 +433,16 @@ export function Wallets({ book, change, setup, close, download }: Props) {
                   </label>
                   {location.protocol === "chrome-extension:" && (
                     <label className="remember">
-                      <input type="checkbox" name="remember" />
-                      Keep an encrypted copy in this extension
+                      <input
+                        type="checkbox"
+                        name="remember"
+                        disabled={previousCopy.current === undefined}
+                      />
+                      {previousCopy.current === undefined
+                        ? "Extension storage unavailable. Save a file instead."
+                        : previousCopy.current === null
+                          ? "Keep an encrypted copy in this extension"
+                          : "Replace the encrypted copy saved in this extension"}
                     </label>
                   )}
                 </>
