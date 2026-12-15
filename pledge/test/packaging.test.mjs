@@ -78,3 +78,31 @@ test("package output excludes unlisted files and refuses stale artifacts before 
   await assert.rejects(writeExtension(dir, contents, false), /stale\.map/)
   assert.equal(await readFile(join(dir, "wallet.js"), "utf8"), "fixture")
 })
+
+test("Firefox packages pin the event page, signing scope and distinct IDs", () => {
+  for (const rehearsal of [true, false]) {
+    const m = manifest(rehearsal)
+    delete m.minimum_chrome_version
+    m.background = { scripts: ["launcher.js"] }
+    m.browser_specific_settings = {
+      gecko: {
+        id: rehearsal ? "wallet-rehearsal@pledge.pfc.zone" : "wallet@pledge.pfc.zone",
+        strict_min_version: "140.0",
+        data_collection_permissions: { required: ["financialAndPaymentInfo"] },
+      },
+    }
+    checkManifest(m, rehearsal, true)
+    assert.throws(() => checkManifest(m, rehearsal))
+    assert.throws(() => checkManifest(manifest(rehearsal), rehearsal, true))
+    for (const change of [
+      (c) => (c.browser_specific_settings.gecko.id = "other@example.org"),
+      (c) => (c.background.service_worker = "launcher.js"),
+      (c) => (c.permissions = ["tabs"]),
+      (c) => (c.content_scripts[0].matches = ["<all_urls>"]),
+    ]) {
+      const copy = structuredClone(m)
+      change(copy)
+      assert.throws(() => checkManifest(copy, rehearsal, true))
+    }
+  }
+})

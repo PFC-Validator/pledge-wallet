@@ -1,6 +1,6 @@
 # Pledge Wallet
 
-Review and sign supported Cosmos transactions in a Chrome extension. Terra (`phoenix-1`) and Cosmos Hub (`cosmoshub-4`) are built in. HTTPS dApps can suggest other non-EVM Cosmos networks. The provider signs offline and returns signatures to the requesting site. The extension can also connect to the Pledge-2 registry when you choose to use it. The standalone page supports account management and, when configured, manual Pledge transactions.
+Review and sign supported Cosmos transactions in Chrome or a temporary Firefox extension. Terra (`phoenix-1`) and Cosmos Hub (`cosmoshub-4`) are built in. HTTPS dApps can suggest other non-EVM Cosmos networks. The provider signs offline and returns signatures to the requesting site. The extension can also connect to the Pledge-2 registry when you choose to use it. The standalone page supports account management and, when configured, manual Pledge transactions.
 
 **Use disposable accounts while testing.** The wallet can sign real transactions. Keep funded recovery phrases and validator consensus keys out of test profiles.
 
@@ -43,6 +43,16 @@ For the shared test network, run `npm run build:rehearsal` in `pledge/`. This cr
 1. Open `chrome://extensions` in Chrome. Enable **Developer mode** and choose **Load unpacked**.
 2. Select `pledge/dist/extension` from the build above. The source directory `pledge/extension` does not include the bundled signer.
 3. Chrome opens the wallet on first install. Pin **Pledge Wallet** from Chrome's Extensions menu. The toolbar button opens or focuses the wallet. Website requests bring an existing wallet forward only when a review starts. If you already loaded an older build, save your encrypted backup, reload the extension at `chrome://extensions` and refresh the site.
+
+### Firefox desktop preview
+
+Run `npm run build:firefox`. In Firefox 140 or later, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `pledge/dist/firefox/manifest.json` or the [Firefox test ZIP](https://wallet.pledge.pfc.zone/pledge-wallet-firefox.zip). Check site access under **Manage Extension → Permissions**, then reload the dApp. This build shares approved account details and signatures with requesting sites. Use a clean test profile and disposable accounts. Keep an encrypted file backup before closing Firefox. The temporary add-on is removed at restart, and profile data may remain. Permanent installation needs Mozilla signing.
+
+The separate `npm run build:firefox:rehearsal` command inside `pledge/` outputs `dist/rehearsal/firefox` for local demos with a distinct add-on ID. The release ZIP excludes rehearsal signing and localhost.
+
+From `pledge/`, run `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 FIREFOX_BIN=/path/to/firefox node test/firefox.mjs` to exercise the release build using WebDriver BiDi, Node and OpenSSL. The variable enables temporary add-on installation for the test process. Supply a ZIP path as an argument to test a packaged copy. Set `PLEDGE_TEST_RPC=1` to include a read of the public registry.
+
+### Locking and backups
 
 The popup holds unlocked wallets in memory. **Save your collection before stepping away.** The wallet locks after 15 minutes without input inside the wallet, with a warning during the last minute. A website request or a change of focus does not reset the timer. Locking closes every wallet, rejects pending requests and disconnects sites. Unsaved changes are lost. The standalone page has its own timer. Closing or refreshing either window also locks its wallets.
 
@@ -87,7 +97,7 @@ Open **Wallets** from the active account. Each named wallet groups accounts from
 
 Choose **Wallets → Save all wallets** to download an encrypted snapshot of every wallet, account, name and the active selection. The snapshot can derive new accounts for all included seed wallets. Protect it like the original phrases. It contains derived seed material and imported keys, and it cannot show the original words. Keep the words and any BIP39 passphrases separately.
 
-The Chrome extension can also **Keep an encrypted copy in this extension** when you save. Use **Unlock saved wallets** after reopening or **Restore from file** in either version. **Forget saved wallets** removes the extension copy. No collection is stored automatically. Save again after changing the collection to update the snapshot.
+The browser extension can also **Keep an encrypted copy in this extension** when you save. Use **Unlock saved wallets** after reopening or **Restore from file** in either version. **Forget saved wallets** removes the extension copy. No collection is stored automatically. Save again after changing the collection to update the snapshot.
 
 If another extension window changes the saved copy while you have a save, unlock or forget screen open, reopen that screen to review the latest copy. A file download can still start when the extension copy fails to update. Check your downloads before closing the wallet.
 

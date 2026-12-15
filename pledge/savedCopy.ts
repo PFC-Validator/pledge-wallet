@@ -1,7 +1,7 @@
 // null means empty. An unreadable store must never be treated as empty.
 export const savedWalletsKey = "pledge-wallet.encrypted-collection.v1"
 export function readSavedCopy(): string | null | undefined {
-  if (location.protocol !== "chrome-extension:") return null
+  if (location.protocol !== __EXTENSION_PROTOCOL__) return null
   try {
     return localStorage.getItem(savedWalletsKey)
   } catch {
@@ -24,7 +24,7 @@ export async function updateSavedCopy(
   next: string | null,
   stillOpen: () => boolean,
 ) {
-  if (location.protocol !== "chrome-extension:" || !navigator.locks)
+  if (location.protocol !== __EXTENSION_PROTOCOL__ || !navigator.locks)
     throw Error("Extension storage is unavailable. Use a backup file.")
   return navigator.locks.request(savedWalletsKey, () => {
     if (!stillOpen()) return false

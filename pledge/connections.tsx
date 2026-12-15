@@ -26,7 +26,7 @@ import {
   type Network,
 } from "./networks.ts"
 
-export const inExtension = location.protocol === "chrome-extension:"
+export const inExtension = location.protocol === __EXTENSION_PROTOCOL__
 type Port = chrome.runtime.Port
 type Request = DirectRequest & {
   id: string

@@ -9,6 +9,7 @@
   "scripts": {
     "setup": "npm --prefix pledge ci --ignore-scripts",
     "start": "npm --prefix pledge start",
+    "build:firefox": "npm --prefix pledge run build:firefox",
     "build": "npm --prefix pledge run build",
     "test": "npm --prefix pledge test",
     "demo": "npm --prefix pledge run demo",

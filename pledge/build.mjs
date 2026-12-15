@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { basename, resolve } from "node:path"
 import { checkPublicBundles, staticAssets, writeExtension } from "./packaging.mjs"
 
+const firefox = process.argv.includes("--firefox")
 const rehearsal = process.argv.includes("--rehearsal")
 const id = rehearsal ? "pledgeway-rehearsal-1" : (process.env.PLEDGE_CHAIN_ID ?? "")
 if (
@@ -15,6 +16,11 @@ if (
 )
   throw Error("Set a unique production Pledge chain ID or leave it unset.")
 const define = {
+  __EXTENSION_PROTOCOL__: JSON.stringify(
+    firefox ? "moz-extension:" : "chrome-extension:",
+  ),
+  // Firefox's browser namespace is promise-based, as are our Chrome MV3 calls.
+  ...(firefox && { chrome: "browser" }),
   "process.env.NODE_ENV": '"production"',
   __PLEDGE_ID__: JSON.stringify(id),
 }
@@ -58,9 +64,10 @@ const css = await readFile("style.css", "utf8")
 const hash = (value) =>
   "'sha256-" + createHash("sha256").update(value).digest("base64") + "'"
 await mkdir(out, { recursive: true })
-await writeFile(
-  out + "/pledge-wallet.html",
-  `<!doctype html>
+if (!firefox)
+  await writeFile(
+    out + "/pledge-wallet.html",
+    `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${hash(js)}; style-src ${hash(css)}; base-uri 'none'; form-action 'none'; connect-src 'none'">
@@ -69,14 +76,25 @@ await writeFile(
 <body><!--
 ${notices.join("\n").replaceAll("--", "- -")}
 --><div id="root"></div><script>${js}</script></body></html>`,
-)
+  )
 
 // Manifest V3 loads the same signer as a packaged script. No localhost dependency.
 const manifest = JSON.parse(await readFile("extension/manifest.json", "utf8"))
 if (rehearsal) manifest.name += " (Rehearsal)"
 else for (const script of manifest.content_scripts) script.matches = ["https://*/*"]
 
-const directory = out + "/extension"
+if (firefox) {
+  delete manifest.minimum_chrome_version
+  manifest.background = { scripts: ["launcher.js"] }
+  manifest.browser_specific_settings = {
+    gecko: {
+      id: rehearsal ? "wallet-rehearsal@pledge.pfc.zone" : "wallet@pledge.pfc.zone",
+      strict_min_version: "140.0",
+      data_collection_permissions: { required: ["financialAndPaymentInfo"] },
+    },
+  }
+}
+const directory = out + (firefox ? "/firefox" : "/extension")
 async function scripts(entryPoints, format) {
   const bundle = await build({
     entryPoints,
@@ -114,6 +132,7 @@ await writeExtension(
     "NOTICE.txt": notices.join("\n"),
   },
   rehearsal,
+  firefox,
 )
 
 if (rehearsal)

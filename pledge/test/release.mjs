@@ -41,10 +41,17 @@ async function buildRelease() {
     }
     execFileSync(process.execPath, ["build.mjs"], { cwd, stdio: ["ignore", 2, 2] })
 
+    execFileSync(process.execPath, ["build.mjs", "--firefox"], {
+      cwd,
+      stdio: ["ignore", 2, 2],
+    })
+
     const dist = join(cwd, "dist")
     const files = (await readdir(join(dist, "extension"))).map(
       (name) => "extension/" + name,
     )
+    for (const name of await readdir(join(dist, "firefox")))
+      files.push("firefox/" + name)
     files.push("pledge-wallet.html")
     const sha256 = {}
     for (const file of files.sort()) {

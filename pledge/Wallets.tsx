@@ -432,7 +432,7 @@ export function Wallets({ book, change, setup, close, download }: Props) {
                       required
                     />
                   </label>
-                  {location.protocol === "chrome-extension:" && (
+                  {location.protocol === __EXTENSION_PROTOCOL__ && (
                     <label className="remember">
                       <input
                         type="checkbox"

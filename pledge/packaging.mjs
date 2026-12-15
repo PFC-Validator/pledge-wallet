@@ -22,8 +22,8 @@ const files = new Set([
 ])
 
 // Check the actual manifest independently of the build's source-to-output edits.
-export function checkManifest(manifest, rehearsal) {
-  const { description, minimum_chrome_version, content_scripts, ...policy } = manifest
+export function checkManifest(manifest, rehearsal, firefox = false) {
+  const { description, content_scripts, ...policy } = manifest
   assert.deepEqual(
     policy,
     {
@@ -32,7 +32,23 @@ export function checkManifest(manifest, rehearsal) {
       version: metadata.version,
       icons,
       action: { default_title: "Open Pledge Wallet" },
-      background: { service_worker: "launcher.js" },
+      ...(firefox
+        ? {
+            background: { scripts: ["launcher.js"] },
+            browser_specific_settings: {
+              gecko: {
+                id: rehearsal
+                  ? "wallet-rehearsal@pledge.pfc.zone"
+                  : "wallet@pledge.pfc.zone",
+                strict_min_version: "140.0",
+                data_collection_permissions: { required: ["financialAndPaymentInfo"] },
+              },
+            },
+          }
+        : {
+            minimum_chrome_version: "116",
+            background: { service_worker: "launcher.js" },
+          }),
       content_security_policy: {
         extension_pages:
           "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src https://rpc.pledge-v2.pfc.zone; frame-ancestors 'none'",
@@ -90,13 +106,13 @@ async function inspect(directory) {
   return entries.length
 }
 
-export async function writeExtension(directory, contents, rehearsal) {
+export async function writeExtension(directory, contents, rehearsal, firefox = false) {
   assert.deepEqual(
     new Set(Object.keys(contents)),
     files,
     "Unexpected extension file list.",
   )
-  checkManifest(JSON.parse(contents["manifest.json"]), rehearsal)
+  checkManifest(JSON.parse(contents["manifest.json"]), rehearsal, firefox)
   await mkdir(directory, { recursive: true })
   // Never silently carry old artifacts forward or delete unrecognized files.
   await inspect(directory)
