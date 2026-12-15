@@ -4,6 +4,10 @@ Review and sign supported Cosmos transactions in a Chrome extension. Terra (`pho
 
 **Use disposable accounts while testing.** The wallet can sign real transactions. Keep funded recovery phrases and validator consensus keys out of test profiles.
 
+## Registry contract
+
+The [CosmWasm registry guide](registry/README.md) covers wallet tabs, Explorer pages, ownership transfer and chain metadata. The contract can be built and tested independently of the wallet.
+
 ## Open the wallet
 
 Use Node.js 24 or newer. From this repository run
