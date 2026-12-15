@@ -209,8 +209,6 @@ try {
         ),
       "Pledge-2 verified registry asset",
     )
-    await click("Add panel")
-    await click("Add Swap")
     await click("Swap")
     await wait(() => ui("!!document.querySelector('#pay')"), "swap amount")
     await ui(

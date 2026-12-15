@@ -34,9 +34,9 @@ Open **Governance**, choose a proposal, browse **All proposals** or enter a prop
 
 Use a Pledge ML-DSA-65 or secp256k1 account with test funds. Choose **Yes**, **No**, **Abstain** or **No with veto**. Review the proposal, previous vote, address and 0.0125 LUNA fee. **Sign and vote on Pledge-2** submits a public, single-choice vote that replaces any previous vote in full. The gas limit is 500,000. The transaction times out 25 blocks after the review block. Other rehearsals share the chain ID and may accept the same signature. If confirmation is missing, check the transaction hash before trying again.
 
-## Optional panels and Astroport swaps
+## Astroport swaps and home panels
 
-Choose **Add panel → Add Swap** below the home tabs. **Panels** lets you remove Swap or move **My tokens** into the tabs. Only bundled panels can be added. These browser preferences apply across accounts, stay outside backups and leave the public registry unchanged.
+**Swap** appears beside Bank and Governance by default. Pledge-2 opens first. Select **Terra** for Phoenix mainnet (`phoenix-1`). Saved panel choices are preserved when updating. If Swap is hidden, choose **Panels** or **Add panel**, then **Add Swap**. **Panels** also lets you remove Swap or move **My tokens** into the tabs. Only bundled panels can be added. These browser preferences apply across accounts, stay outside backups and leave the public registry unchanged.
 
 1. Open **Swap**. Pledge-2 is the default. The regular Chrome and Firefox extensions can quote, sign and submit Pledge-2 swaps with an ML-DSA-65 or secp256k1 Pledge account. Use test funds only. Other rehearsal networks share the chain ID and may accept the same signature. Terra uses real funds on `phoenix-1` and requires a secp256k1 Terra account.
 2. Choose LUNA, USDC.n (Noble), ASTRO (IBC) or stLUNA. Enter the amount, choose 0.1%, 0.5% or 1% slippage and select **Get quote**. This shares your IP, pair and amount with the selected RPC. The wallet calls [Astroport Router 2.0](https://docs.astroport.fi/docs/develop/smart-contracts/router) for a direct LUNA pair or a two-hop route through LUNA. It does not compare routes or support custom tokens. The quoted rate excludes the network fee.

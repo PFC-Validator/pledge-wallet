@@ -17,7 +17,10 @@ type LocalPanel = keyof typeof options
 const installed = Object.keys(options) as LocalPanel[]
 export function savedPanels(): LocalPanel[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(panelKey) ?? "[]")
+    // A saved empty list means the user hid all optional panels.
+    const saved = localStorage.getItem(panelKey)
+    if (saved === null) return ["swap"]
+    const raw = JSON.parse(saved)
     return installed.filter((key) => Array.isArray(raw) && raw.includes(key))
   } catch {
     return []

@@ -185,7 +185,9 @@ try {
   })
   await recoverTestWallet(page, false, false, pq ? "ML-DSA-65 · Terra 330" : undefined)
   address = await page.locator(".wallet .address").textContent()
-  await click("Add panel")
+  const swap = page.getByRole("button", { name: "Swap", exact: true })
+  assert.equal(await swap.count(), 1)
+  await click("Panels")
   await click("Add My tokens")
   assert.equal(
     await page
@@ -196,8 +198,6 @@ try {
   )
   await click("Panels")
   await click("Remove My tokens")
-  await click("Add panel")
-  await click("Add Swap")
   await click("Swap")
   const pay = page.getByLabel("You pay")
   await pay.fill("1.25")
@@ -275,7 +275,16 @@ try {
   await click("Done")
   await click("Panels")
   await click("Remove Swap")
-  assert.equal(await page.getByRole("button", { name: "Swap", exact: true }).count(), 0)
+  assert.equal(await swap.count(), 0)
+  await page.reload()
+  await page.evaluate(() => {
+    chrome.runtime.sendMessage = window.fakeSwap
+  })
+  await recoverTestWallet(page)
+  assert.equal(await swap.count(), 0)
+  await click("Add panel")
+  await click("Add Swap")
+  assert.equal(await swap.count(), 1)
   console.log(
     "Offline Astroport quote, expiry, funds, signature, exact router message and receipt passed for",
     network,
