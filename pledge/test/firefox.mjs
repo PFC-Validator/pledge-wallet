@@ -147,6 +147,51 @@ try {
     "test address",
   )
   await wait(() => ui("!!document.querySelector('.wallet .address')"), "account")
+  const fillPassword = () =>
+    ui(`(()=>{for(const input of document.querySelectorAll("input[type=password]")){
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,window.testPass)
+   input.dispatchEvent(new Event("input",{bubbles:true}))
+  }return true})()`)
+  await ui("window.testPass=crypto.randomUUID();true")
+  await fillPassword()
+  await click("Encrypt and save")
+  await wait(
+    () => ui("document.body.innerText.includes('Wallets encrypted and saved')"),
+    "encrypted wallet",
+  )
+  await click("Lock wallet")
+  await click("Unlock saved wallets")
+  await wait(
+    () => ui("!!document.querySelector('input[type=password]')"),
+    "password field",
+  )
+  await fillPassword()
+  await click("Unlock account")
+  await wait(() => ui("!!document.querySelector('.homeTabs')"), "wallet home")
+  await ui("delete window.testPass")
+  if (process.env.PLEDGE_TEST_RPC === "1") {
+    await wait(
+      () => ui("document.querySelector('.homeTabs').innerText.includes('On-chain')"),
+      "live tabs",
+    )
+    await click("Governance")
+    await wait(() => ui("!!document.querySelector('.proposalList')"), "governance")
+    await click("Bank")
+    await click("Manage chains")
+    await wait(
+      () =>
+        ui(
+          "(()=>{const c=document.querySelector('.chainRow input');if(c){c.click();return true}})()",
+        ),
+      "Pledge-2",
+    )
+    await click("Done")
+    await wait(
+      () => ui("document.querySelector('.amount strong')?.innerText.endsWith(' LUNA')"),
+      "Pledge-2 spendable balance",
+    )
+    console.log("Firefox encrypted save and unlock, contract tabs and balance passed")
+  }
   console.log("Wallet opened, synthetic test account recovered")
   const { context } = await send("browsingContext.create", { type: "tab" })
   const origin = "https://127.0.0.1:" + server.address().port

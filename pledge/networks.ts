@@ -49,7 +49,7 @@ export const builtins = new Map<string, Network>()
 if (chainId)
   builtins.set(
     chainId,
-    builtin(chainId, chainId === rehearsalId ? "Pledge-3" : "Pledge"),
+    builtin(chainId, chainId === rehearsalId ? "Pledge rehearsal" : "Pledge"),
   )
 builtins.set(terraChain, builtin(terraChain, "Terra"))
 builtins.set(hubChain, builtin(hubChain, "Cosmos Hub", true))

@@ -128,7 +128,13 @@ export async function openRegistry(signal: AbortSignal) {
   const query = (q: object) => reader.smartText(p.address, q)
   const wallet = JSON.parse(await query({ wallet: {} }))
   if (wallet.lane !== "pledge-2" || wallet.chain_id !== p.id) throw Error(invalid)
-  return { height, query, auth: new Auth(reader.transport) }
+  return {
+    height,
+    query,
+    wallet: wallet as unknown,
+    transport: reader.transport,
+    auth: new Auth(reader.transport),
+  }
 }
 export type Session = Awaited<ReturnType<typeof openRegistry>>
 export async function browse(

@@ -1,8 +1,22 @@
 # Pledge Wallet
 
-Review and sign supported Cosmos transactions in Chrome or a temporary Firefox extension. Terra (`phoenix-1`) and Cosmos Hub (`cosmoshub-4`) are built in. HTTPS dApps can suggest other non-EVM Cosmos networks. The provider signs offline and returns signatures to the requesting site. The extension can also connect to the Pledge-2 registry when you choose to use it. The standalone page supports account management and, when configured, manual Pledge transactions.
+Review and sign supported Cosmos transactions in Chrome or a temporary Firefox extension. Terra (`phoenix-1`) and Cosmos Hub (`cosmoshub-4`) are built in. HTTPS dApps can suggest other non-EVM Cosmos networks. The provider signs offline and returns signatures to the requesting site. The extension reads its home menu from the Pledge-2 registry. The standalone page supports account management and, when configured, manual Pledge transactions.
 
 **Use disposable accounts while testing.** The wallet can sign real transactions. Keep funded recovery phrases and validator consensus keys out of test profiles.
+
+## Save on this device
+
+Create or recover a wallet in the extension. Choose **Encrypt and save** with a long, unique wallet password or **Use this session only**. The encrypted copy includes the BIP39-derived seed, imported account keys, names and current selection. Keep the original words and any BIP39 passphrase separately. After a site connection flow, choose **Save in extension** on the home screen. Choose **Update saved wallets** after changing your collection. Saving replaces the previous snapshot with the open wallets. Use **Unlock saved wallets** after locking or reopening. Never rely on extension storage as your only backup.
+
+New collections use a fresh random AES-256-GCM key wrapped with AES-256-KW. Argon2id derives the wrapping key from the password and a fresh 16-byte salt using the [second RFC 9106 profile](https://www.rfc-editor.org/rfc/rfc9106.html#section-4) with 64 MiB, three passes and four lanes. Password guessing is still possible. A short or predictable password cannot provide 256 bits of protection. Earlier collections remain readable. Unlock and save again to upgrade an existing snapshot. Single-account exports retain their separate format.
+
+## Pledge-2 home and spendable balances
+
+When you open an account, the extension checks the public Pledge-2 contract menu through its pinned RPC. The node sees your IP. The tab lookup sends no account address. **Bank** shows spendable bank coins, and **Governance** shows up to 20 open proposals. The contract chooses the order. A saved menu appears if the live read fails. The menu cannot enable signing on the shared rehearsal chain. Other modules need support in the installed build.
+
+Under **Manage chains**, enable Pledge-2, Terra or Cosmos Hub. You can also add, edit and remove non-EVM profiles routed through Cosmos Directory. Supply the chain ID, directory name, account prefix, BIP44 coin type and native currency fields. A changed profile must be enabled again. These settings are local to this profile, separate from wallet backups, token images and dApp permissions.
+
+Balance requests are off by default. Enabling a chain shares each compatible selected address and your IP with the corresponding RPC. Bank loads automatically for enabled chains. Expand a row for its address, query height and other denominations in base units. Balances exclude staking positions and contract tokens. A failed read appears as unavailable. Check network identity and current state independently before making decisions.
 
 ## Personal tokens and images
 
@@ -50,7 +64,7 @@ Run `npm run build:firefox`. In Firefox 140 or later, open `about:debugging#/run
 
 The separate `npm run build:firefox:rehearsal` command inside `pledge/` outputs `dist/rehearsal/firefox` for local demos with a distinct add-on ID. The release ZIP excludes rehearsal signing and localhost.
 
-From `pledge/`, run `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 FIREFOX_BIN=/path/to/firefox node test/firefox.mjs` to exercise the release build using WebDriver BiDi, Node and OpenSSL. The variable enables temporary add-on installation for the test process. Supply a ZIP path as an argument to test a packaged copy. Set `PLEDGE_TEST_RPC=1` to include a read of the public registry.
+From `pledge/`, run `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 FIREFOX_BIN=/path/to/firefox node test/firefox.mjs` to exercise the release build using WebDriver BiDi, Node and OpenSSL. The variable enables temporary add-on installation for the test process. Supply a ZIP path as an argument to test a packaged copy. Set `PLEDGE_TEST_RPC=1` to check governance, the public registry and a disposable account balance.
 
 ### Locking and backups
 
@@ -168,12 +182,12 @@ Open `pledge/dist/pledge-wallet.html` directly in a modern browser. You can copy
 ## Sign a Pledge rehearsal transaction
 
 1. Create or restore an account. Verify that you can recover the same address before sending it test tokens.
-2. Use **Receive** or **Copy address** to get the `terra1…` account address. For a live rehearsal, fund it with test tokens and look up its account number and sequence on the intended Pledge-3 node. For example, read `GET /cosmos/auth/v1beta1/accounts/{address}` from the node's REST API. Use the exact decimal strings under `account_number` and `sequence`. The wallet does no network lookups.
+2. Use **Receive** or **Copy address** to get the `terra1…` account address. For a live rehearsal, fund it with test tokens and look up its account number and sequence on the intended Pledge-2 node. For example, read `GET /cosmos/auth/v1beta1/accounts/{address}` from the node's REST API. Use the exact decimal strings under `account_number` and `sequence`. The wallet does no network lookups.
 3. Select **Send**, **Delegate** or **Vote**. Amounts and fees are in whole `uluna`. A delegation needs a `terravaloper1…` address. A vote needs a proposal ID and vote choice. Confirm the gas limit and fee with the node. The prefilled values are examples.
 4. Review the full signer, destination or vote, amount, public memo, account data and fee. Choose **Sign with ML-DSA-65** or **Sign with secp256k1**. The page checks the signature locally.
 5. Copy the Base64 protobuf `TxRaw` or download the REST request JSON containing `tx_bytes` and `mode`. The file is ready for the Cosmos `/cosmos/tx/v1beta1/txs` endpoint. Keep the signed transaction private until ready to submit. Refresh the sequence after a transaction is included.
 
-**Use test funds only.** The rehearsal build signs for `pledgeway-rehearsal-1`, which several networks share. The Pledge-3 label cannot distinguish those networks. The default release build excludes this ID from signing and chain suggestions.
+**Use test funds only.** The rehearsal build signs for `pledgeway-rehearsal-1`, which several networks share. The signing document cannot distinguish those networks. The default release build excludes this ID from signing and chain suggestions.
 
 ## Integration and tests
 

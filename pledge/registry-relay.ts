@@ -1,3 +1,4 @@
+import { balanceEndpoint } from "./balance-route.ts"
 import { registry } from "./registry-pin.ts"
 import { chainId, rehearsalId } from "./networks.ts"
 
@@ -7,21 +8,34 @@ const reads = new Set([
   "/cosmwasm.wasm.v1.Query/ContractInfo",
   "/cosmwasm.wasm.v1.Query/SmartContractState",
   "/cosmos.auth.v1beta1.Query/AccountInfo",
+  "/cosmos.gov.v1.Query/Proposals",
 ])
-function allowed(path: string) {
+function allowed(path: string, balance = false) {
   if (path === "/status" || path === "/block?height=" + registry.anchor) return true
-  if (/^\/tx\?hash=0x[A-F0-9]{64}$/.test(path)) return true
+  if (!balance && /^\/tx\?hash=0x[A-F0-9]{64}$/.test(path)) return true
   if (!path.startsWith("/abci_query?") || path.length > 8000) return false
   const q = new URLSearchParams(path.slice(path.indexOf("?") + 1))
   return (
     q.size === 3 &&
-    reads.has(JSON.parse(q.get("path") ?? "null")) &&
+    (balance
+      ? q.get("path") === '"/cosmos.bank.v1beta1.Query/SpendableBalances"'
+      : reads.has(JSON.parse(q.get("path") ?? "null"))) &&
     /^0x[0-9a-f]+$/.test(q.get("data") ?? "") &&
     /^[1-9]\d{0,19}$/.test(q.get("height") ?? "")
   )
 }
 
+export async function balances(slug: string, path: string) {
+  if (typeof path !== "string" || !allowed(path, true))
+    throw Error("Invalid balance request.")
+  return request(balanceEndpoint(slug), path)
+}
 export async function relay(path: string, tx?: string) {
+  if (path !== "/" && (typeof path !== "string" || !allowed(path) || tx !== undefined))
+    throw Error("Invalid query.")
+  return request(registry.rpc, path, tx)
+}
+async function request(endpoint: string, path: string, tx?: string) {
   const options: RequestInit = {
     redirect: "error",
     cache: "no-store",
@@ -44,10 +58,9 @@ export async function relay(path: string, tx?: string) {
       method: "broadcast_tx_sync",
       params: { tx },
     })
-  } else if (typeof path !== "string" || !allowed(path) || tx !== undefined)
-    throw Error("Invalid query.")
-  const response = await fetch(registry.rpc + path, options)
-  if (!response.ok || !response.body) throw Error("Pledge-2 unavailable.")
+  }
+  const response = await fetch(endpoint + path, options)
+  if (!response.ok || !response.body) throw Error("RPC unavailable.")
   const reader = response.body.getReader()
   const decoder = new TextDecoder("utf-8", { fatal: true })
   let total = 0,

@@ -15,6 +15,12 @@ async function hideDocument(page) {
 
 // Only used in disposable Playwright profiles. Keep the generated test words inside
 // the test page, out of test logs, screenshots, locator selectors and downloaded files.
+export async function sessionOnly(page) {
+  await page.locator(".tx.setup").waitFor({ state: "hidden" })
+  const skip = page.getByRole("button", { name: "Use this session only", exact: true })
+  if (await skip.isVisible()) await skip.click()
+}
+
 export async function createTestWallet(page, legacy = false, checkRecovery = false) {
   const click = (name) => page.getByRole("button", { name, exact: true }).click()
   await click("Create test account")
@@ -71,6 +77,7 @@ export async function createTestWallet(page, legacy = false, checkRecovery = fal
     assert.equal(await page.locator('fieldset button[aria-pressed="true"]').count(), 2)
     await click("Open wallet")
     await page.locator(".wallet .address").waitFor({ state: "attached" })
+    await sessionOnly(page)
     if (checkRecovery) {
       const address = await page.locator(".wallet .address").innerText()
       await click("Lock wallet")
@@ -81,6 +88,8 @@ export async function createTestWallet(page, legacy = false, checkRecovery = fal
       }, answers)
       await click("Find addresses")
       await page.locator(".candidate").filter({ hasText: address }).click()
+      await page.locator(".wallet .address").waitFor({ state: "attached" })
+      await sessionOnly(page)
       assert.equal(await page.locator(".wallet .address").innerText(), address)
     }
   } finally {
@@ -88,7 +97,7 @@ export async function createTestWallet(page, legacy = false, checkRecovery = fal
   }
 }
 
-export async function recoverTestWallet(page, connecting = false) {
+export async function recoverTestWallet(page, connecting = false, protect = false) {
   const click = (name) => page.getByRole("button", { name, exact: true }).click()
   await click("Recover from seed phrase")
   const phrase = page.getByLabel("Seed phrase", { exact: true })
@@ -117,4 +126,5 @@ export async function recoverTestWallet(page, connecting = false) {
     .filter({ hasText: "secp256k1 · Terra legacy 118" })
   await legacy.click()
   await page.locator(".wallet .address").waitFor({ state: "attached" })
+  if (!protect) await sessionOnly(page)
 }

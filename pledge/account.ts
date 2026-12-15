@@ -1,3 +1,4 @@
+import { newVaultKey, openVaultKey } from "./vault.ts"
 import { secp256k1 } from "@noble/curves/secp256k1.js"
 import { ripemd160 } from "@noble/hashes/legacy.js"
 import { sha256 } from "@noble/hashes/sha2.js"
@@ -360,14 +361,15 @@ export function addAccount(
   }
 }
 
-const collectionFormat = "pledge-wallet/collection/v1"
+const legacyCollection = "pledge-wallet/collection/v1"
+const collectionFormat = "pledge-wallet/collection/v2"
 export const maxBackupSize = 1024 * 1024
 // A collection holds one BIP39-derived root per wallet, or a single old file key.
 // Unlike individual backups this grants access to every index of each saved root.
 export async function saveCollection(book: Collection, password: string) {
   const salt = random(16),
     iv = random(12)
-  const key = await backupKey(password, salt)
+  const { key, wrapped } = await newVaultKey(password, salt)
   const bytes = utf8.encode(
     JSON.stringify({
       active: book.active.address,
@@ -395,6 +397,7 @@ export async function saveCollection(book: Collection, password: string) {
       encoded += base64(encrypted.subarray(i, i + 24576))
     const file = JSON.stringify({
       format: collectionFormat,
+      wrapped: base64(wrapped),
       salt: base64(salt),
       iv: base64(iv),
       encrypted: encoded,
@@ -415,15 +418,18 @@ export async function restoreCollection(
   try {
     if (file.length > maxBackupSize) throw Error()
     const record = JSON.parse(file)
-    if (record.format !== collectionFormat)
+    if (record.format !== collectionFormat && record.format !== legacyCollection)
       return addAccount(undefined, await restoreAccount(file, password))
     const salt = decode(record.salt),
       iv = decode(record.iv)
     if (salt.length !== 16 || iv.length !== 12) throw Error()
-    const key = await backupKey(password, salt)
+    const key =
+      record.format === legacyCollection
+        ? await backupKey(password, salt)
+        : await openVaultKey(password, salt, decode(record.wrapped))
     const bytes = new Uint8Array(
       await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv, additionalData: utf8.encode(collectionFormat) },
+        { name: "AES-GCM", iv, additionalData: utf8.encode(record.format) },
         key,
         decode(record.encrypted),
       ),

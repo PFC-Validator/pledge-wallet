@@ -136,6 +136,7 @@ try {
   })
   await fill("password", password)
   await click("Unlock account")
+  if (extension) await click("Use this session only")
   if (!legacy) await testTokens(page, "restore")
   assert.equal(await address(), original)
   assert.equal(await page.locator("aside").count(), 1)

@@ -1115,3 +1115,26 @@ input[type="checkbox"] {
   border-radius: 8px;
   background: #f6f5f0;
 }
+
+.balances {
+  display:grid; gap:10px; min-width:0; border:1px solid var(--line);
+  padding:14px; border-radius:14px; background:white; overflow-wrap:anywhere;
+}
+.balances h3, .vault h3 {margin:0; font-size:16px}
+.balances .row {flex-wrap:wrap;gap:4px}
+.balances .sub {width:auto;justify-self:start}
+.balances small, .balances code {font-size:12px; display:block; line-height:1.55}
+.amount, .chainRow {padding-top:10px; border-top:1px solid var(--line); min-width:0}
+.amount summary {font-size:14px;cursor:pointer}
+.amount summary strong {float:right;max-width:58%;text-align:right;font-variant-numeric:tabular-nums}
+.amount summary:after {content:"";display:block;clear:both}
+.amount[open] summary {margin-bottom:10px}
+.amount code,.chainRow code {margin:4px 0;color:var(--muted)}
+.chainRow label {display:flex;align-items:center;gap:10px;cursor:pointer;padding-block:6px}
+.chainRow input {width:18px;min-height:18px;height:18px;accent-color:var(--accent)}
+.settings form {min-width:0}
+.homeTabs {display:grid;gap:9px;min-width:0}
+.homeTabs .tabs {flex-wrap:wrap;gap:4px}
+.homeTabs .row .sub {width:auto}
+.homeTabs>small {font-size:11px;color:var(--muted)}
+.proposalList {display:grid;gap:9px;overflow-wrap:anywhere;padding:12px;background:white;border-radius:12px}

@@ -356,11 +356,16 @@ test("recovery rejects unsupported lengths, invalid checksums, words, paths and 
 
 test("legacy backups preserve type and path, and direct signing uses the SDK key format", async () => {
   const phrase = generatePhrase(12)
-  const [account] = await recoverAccounts(phrase, 3, "", { algo: "secp256k1", coin: 118 })
+  const [account] = await recoverAccounts(phrase, 3, "", {
+    algo: "secp256k1",
+    coin: 118,
+  })
   const password = randomUUID()
   const backup = await account.backup(password)
   assert.ok(!backup.includes(phrase))
-  await assert.rejects(restoreAccount(backup.replace("secp256k1", "ml_dsa_65"), password))
+  await assert.rejects(
+    restoreAccount(backup.replace("secp256k1", "ml_dsa_65"), password),
+  )
   await assert.rejects(restoreAccount(backup.replace("118'", "330'"), password))
   const restored = await restoreAccount(backup, password)
   assert.equal(restored.address, account.address)
@@ -498,6 +503,17 @@ test("one seed supports multiple types at the same index and different indexes; 
   }
   await assert.rejects(saveCollection(book, password))
   await assert.rejects(restoreCollection(file, randomUUID()))
+  const envelope = JSON.parse(file)
+  assert.equal(envelope.format, "pledge-wallet/collection/v2")
+  const wrapped = Buffer.from(envelope.wrapped, "base64")
+  assert.equal(wrapped.length, 40)
+  wrapped[0] ^= 1
+  await assert.rejects(
+    restoreCollection(
+      JSON.stringify({ ...envelope, wrapped: wrapped.toString("base64") }),
+      password,
+    ),
+  )
   const modified = JSON.parse(file)
   modified.encrypted =
     (modified.encrypted[0] === "a" ? "b" : "a") + modified.encrypted.slice(1)
@@ -529,7 +545,11 @@ test("a collection can contain a seed and standalone legacy account files", asyn
   const password = randomUUID()
   const root = await rootFromPhrase(generatePhrase(12))
   const legacy = await createAccount()
-  let book = addAccount(undefined, root.derive(0, { algo: "secp256k1", coin: 118 }), root)
+  let book = addAccount(
+    undefined,
+    root.derive(0, { algo: "secp256k1", coin: 118 }),
+    root,
+  )
   book = addAccount(book, await restoreAccount(await legacy.backup(password), password))
   const file = await saveCollection(book, password)
   const reopened = await restoreCollection(file, password)
@@ -550,7 +570,10 @@ test("Cosmos Hub and legacy Terra share the 118 key and remain distinct in backu
   const hub = root.derive(7, selection)
   const legacy = root.derive(7, { ...selection, hub: false })
   assert.deepEqual(hub.publicKey, legacy.publicKey)
-  assert.equal(hub.address, bech32.encode("cosmos", bech32.decode(legacy.address).words))
+  assert.equal(
+    hub.address,
+    bech32.encode("cosmos", bech32.decode(legacy.address).words),
+  )
   assert.equal(hub.path, "m/44'/118'/0'/0/7")
   assert.throws(() => root.derive(7, { ...selection, coin: 330 }))
   assert.throws(() => root.derive(7, { ...selection, algo: "ml_dsa_65" }))
@@ -560,7 +583,10 @@ test("Cosmos Hub and legacy Terra share the 118 key and remain distinct in backu
   assert.equal(single.address, hub.address)
   assert.ok(single.hub)
   const book = addAccount(addAccount(undefined, legacy, root), hub, root)
-  const restored = await restoreCollection(await saveCollection(book, password), password)
+  const restored = await restoreCollection(
+    await saveCollection(book, password),
+    password,
+  )
   assert.equal(restored.active.address, hub.address)
   assert.deepEqual(
     restored.groups[0].accounts.map((a) => a.hub),

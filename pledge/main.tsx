@@ -1,3 +1,5 @@
+import { HomeTabs } from "./HomeTabs"
+import { Balances } from "./BalancePanel"
 import { LocalTokens } from "./LocalTokens"
 import { useReviewReady } from "./reviewDecision"
 import { reviewRemaining } from "./reviewTime"
@@ -34,6 +36,7 @@ import { PhraseSetup, type SetupMode } from "./PhraseSetup"
 import {
   addAccount,
   restoreCollection,
+  saveCollection,
   lockAll,
   maxBackupSize,
   type Collection,
@@ -91,25 +94,30 @@ function Copy({ text, label }: { text: string; label: string }) {
   )
 }
 
-type Panel = "tokens" | "home" | "backup" | "restore" | "saved" | "qr"
+type Panel =
+  "protect" | "chains" | "tokens" | "home" | "backup" | "restore" | "saved" | "qr"
 
 function AccountPanel({
   panel,
   setPanel,
   setup,
-  account,
+  book,
+  visible,
   onChange,
   manage,
   title,
 }: {
-  account?: Account
+  book?: Collection
+  visible: boolean
   setup: (mode: SetupMode) => void
-  onChange: (book?: Collection) => void
+  onChange: (book?: Collection, promptSave?: boolean) => void
   manage: () => void
   title?: string
   panel: Panel
   setPanel: (panel: Panel) => void
 }) {
+  const account = book?.active
+  const [notice, setNotice] = useState("")
   const [snapshot, setSnapshot] = useState(readSavedCopy)
   const saved = snapshot != null
   useEffect(() => {
@@ -140,7 +148,7 @@ function AccountPanel({
     setError("")
     try {
       await action()
-      home()
+      if (panel !== "restore") home()
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -153,7 +161,25 @@ function AccountPanel({
     const data = takeFormData(e.currentTarget)
     const password = String(data.get("password"))
     void run(async () => {
-      if (account) {
+      if (panel === "protect" && book) {
+        if (password !== data.get("confirm")) throw Error("Passwords do not match.")
+        requireSameCopy(snapshot)
+        if (
+          snapshot != null &&
+          !confirm(
+            "Replace the saved wallets with every wallet open now? Accounts missing from this session will be lost from the saved copy. Keep a separate backup first.",
+          )
+        )
+          return
+        const encrypted = await saveCollection(book, password)
+        if (
+          active.current &&
+          (await updateSavedCopy(snapshot, encrypted, () => active.current))
+        ) {
+          setSnapshot(encrypted)
+          setNotice("Wallets encrypted and saved on this device.")
+        }
+      } else if (account) {
         if (password !== data.get("confirm")) throw Error("Passwords do not match.")
         const file = await account.backup(password)
         if (active.current)
@@ -169,7 +195,7 @@ function AccountPanel({
         if (!active.current) return lockAll(collection)
         try {
           if (panel === "saved") requireSameCopy(snapshot)
-          onChange(collection)
+          onChange(collection, panel === "restore")
         } catch (error) {
           lockAll(collection)
           throw error
@@ -281,6 +307,10 @@ function AccountPanel({
             </>
           ) : (
             <>
+              {notice && <p role="status">{notice}</p>}
+              {inExtension && visible && (
+                <HomeTabs account={account} manage={() => setPanel("chains")} />
+              )}
               <button onClick={manage}>
                 <Layers />
                 Wallets <ChevronRight className="next" aria-hidden="true" />
@@ -288,6 +318,20 @@ function AccountPanel({
               <button className="secondary" onClick={() => setPanel("tokens")}>
                 <Coins /> My tokens <ChevronRight className="next" aria-hidden="true" />
               </button>
+              {inExtension && (
+                <button
+                  className="secondary"
+                  onClick={() => {
+                    setSnapshot(readSavedCopy())
+                    setNotice("")
+                    setPanel("protect")
+                  }}
+                >
+                  <KeyRound />
+                  {saved ? "Update saved wallets" : "Save in extension"}
+                  <ChevronRight className="next" aria-hidden="true" />
+                </button>
+              )}
               <button className="secondary" onClick={() => setPanel("backup")}>
                 <Download />
                 Save encrypted backup{" "}
@@ -305,6 +349,66 @@ function AccountPanel({
               </small>
             </>
           ))}
+        {panel === "chains" && account && (
+          <Balances account={account} editing manage={home} />
+        )}
+        {panel === "protect" && account && (
+          <form onSubmit={submit} className="vault">
+            <h3>{saved ? "Update saved wallets" : "Set a wallet password"}</h3>
+            <small>
+              Encrypt all open wallets on this device. Use a long, unique password and
+              keep a separate backup. We cannot reset your password.
+            </small>
+            <small>
+              Home checks the public Pledge-2 menu. Balance queries stay off until
+              enabled in Manage chains.
+            </small>
+            {saved && (
+              <p role="alert">
+                Saving replaces the existing copy, including wallets missing from this
+                session.
+              </p>
+            )}
+            {snapshot === undefined ? (
+              <p role="alert">
+                Extension storage is unavailable. Save a backup file instead.
+              </p>
+            ) : (
+              <>
+                <label>
+                  Wallet password
+                  <input
+                    type="password"
+                    required
+                    minLength={12}
+                    maxLength={1024}
+                    autoComplete="new-password"
+                    name="password"
+                    placeholder="At least 12 characters"
+                  />
+                </label>
+                <label>
+                  Confirm wallet password
+                  <input
+                    type="password"
+                    required
+                    minLength={12}
+                    maxLength={1024}
+                    autoComplete="new-password"
+                    name="confirm"
+                  />
+                </label>
+                <button disabled={busy}>
+                  <LockKeyhole />
+                  {busy ? "Encrypting…" : "Encrypt and save"}
+                </button>
+              </>
+            )}
+            <button className="sub" type="button" disabled={busy} onClick={home}>
+              Use this session only
+            </button>
+          </form>
+        )}
         {panel === "qr" && account && (
           <>
             <QRCodeSVG value={account.address} size={176} />
@@ -699,8 +803,8 @@ function Wallet() {
       ? prompt.network.coin
       : undefined
   const terraRequest = prompt?.chainId === terraChain
-  function change(next?: Collection) {
-    setPanel("home")
+  function change(next?: Collection, promptSave = false) {
+    setPanel(inExtension && next && promptSave && !prompt ? "protect" : "home")
     setTimedOut(false)
     if (!next && book) lockAll(book)
     setSetup(undefined)
@@ -805,7 +909,7 @@ function Wallet() {
             connecting={!!prompt}
             mode={setup}
             cancel={() => setSetup(undefined)}
-            open={(a, root, name) => change(addAccount(book, a, root, name))}
+            open={(a, root, name) => change(addAccount(book, a, root, name), true)}
           />
         )}
         {panel === "tokens" && account && (
@@ -848,10 +952,11 @@ function Wallet() {
               manage={showWallets}
               title={group?.name}
               setup={setSetup}
-              account={account}
+              book={book}
+              visible={!prompt && !setup && !manage && !compose}
               onChange={change}
             />
-            {inExtension && account && (
+            {inExtension && account && panel === "home" && (
               <>
                 {manual && (
                   <button className="wide" onClick={() => setCompose(true)}>

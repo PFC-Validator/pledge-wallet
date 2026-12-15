@@ -90,11 +90,15 @@ wallet, including during setup and recovery. Site requests do not restart
 the timer. Locking closes all wallets
 and discards unsaved changes.
 
+New collection snapshots use a fresh random AES-256-GCM key and nonce for each save. Argon2id (64 MiB, three passes, four lanes) derives an AES-256-KW wrapping key. Only the wrapped key, salt, nonce, format and ciphertext persist. Password strength limits resistance to offline guesses. The version is authenticated with the payload. Version 1 collections remain readable with their original parameters.
+
 ## Public registry boundary
 
-Token preferences are unencrypted browser data, separate from backups and signing inputs. The public registry is optional. The signer document and standalone file keep direct networking disabled. The extension worker accepts registry requests only from the top-level wallet document. It contacts one fixed HTTPS RPC, omits credentials and rejects redirects. The selected node remains a trust assumption. The pinned block, Wasm checksum, code ID, address, chain and lane checks do not independently prove consensus. The registry cannot set network permissions or change signing displays.
+Token preferences are unencrypted browser data, separate from backups and signing inputs. An unlocked home screen queries the public Pledge-2 menu without a wallet address. Token browsing is optional. The signer document and standalone file keep direct networking disabled. The extension worker accepts registry requests only from the top-level wallet document. Registry and governance reads use a fixed HTTPS RPC, omit credentials and reject redirects. The selected node remains a trust assumption. The pinned block, Wasm checksum, code ID, address, chain and lane checks do not independently prove consensus. The registry cannot set network permissions or change signing displays.
 
 Browsing exposes the client IP to the RPC. A submission lookup also exposes the publisher and subject. Only the rehearsal build may sign and broadcast the explicit listing action. This operation is unavailable to sites. A listing references public image bytes by URI and digest. Clients must treat remote media and metadata as untrusted. Basic contributions stay hidden unless the user opts in. Blocking and removal cannot erase public history.
+
+The menu selects bundled readers in contract order. A tab cannot provide code, signing rights or a destination. The saved menu is labeled and contains no balance data. Chain preferences are local, unencrypted profile data. Enabled balance queries send compatible public addresses to the pinned Pledge-2 RPC or a Cosmos Directory route. A device user must opt in per chain. RPCs can associate the addresses with one another and with a client IP. The relay restricts those queries to status, the Pledge checkpoint and spendable bank balances. Balance readings are display data and never authorize transactions.
 
 ## Implementation boundaries
 

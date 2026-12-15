@@ -26,6 +26,7 @@ await build({
     "test/amino.test.mjs",
     "test/networks.test.mjs",
     "test/sender.test.mjs",
+    "test/home.test.mjs",
   ],
   define: { __PLEDGE_ID__: JSON.stringify("pledgeway-rehearsal-1") },
   alias: { bech32: resolve("node_modules/bech32") },
