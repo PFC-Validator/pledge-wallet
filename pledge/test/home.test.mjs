@@ -600,3 +600,24 @@ test("The directory binds the selected name to its chain ID and never defaults t
     { metadata: { chain_name: "terra2" } },
   ])
 })
+
+test("Terra accepts only its own menu and directory", async () => {
+  const data = {
+    version: 1,
+    revision: 2,
+    lane: "phoenix-1",
+    chain_id: "phoenix-1",
+    tabs: [{ query: "gov.v1" }],
+  }
+  assert.deepEqual(parseTabs(data, "terra2").tabs, ["gov.v1"])
+  assert.throws(() => parseTabs(data, "pledge-2"))
+  assert.throws(() =>
+    parseTabs({ ...data, lane: "pledge-2", chain_id: registry.id }, "terra2"),
+  )
+  const wrong = directoryReader(
+    async () =>
+      JSON.stringify({ home: "pledge-2", chains: ["pledge-2", "terra2"], revision: 8 }),
+    "terra2",
+  )
+  await assert.rejects(wrong("terra2", "phoenix-1"))
+})

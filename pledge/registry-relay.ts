@@ -1,5 +1,5 @@
 import { balanceEndpoint } from "./balance-route.ts"
-import { registry } from "./registry-pin.ts"
+import { registry, terraRegistry } from "./registry-pin.ts"
 import { chainId, rehearsalId } from "./networks.ts"
 
 // Called only by the extension worker after checking the requesting document.
@@ -55,7 +55,22 @@ export async function balances(slug: string, path: string) {
     throw Error("Invalid balance request.")
   return request(balanceEndpoint(slug), path)
 }
-export async function relay(path: string, tx?: string) {
+const wasmReads = new Set([...reads].filter((path) => path.startsWith("/cosmwasm.")))
+export async function relay(path: string, tx?: string, slug = "pledge-2") {
+  if (slug === "terra2") {
+    if (
+      tx !== undefined ||
+      typeof path !== "string" ||
+      !(
+        path === "/status" ||
+        path === "/block?height=" + terraRegistry.anchor ||
+        (path.startsWith("/abci_query?") && allowed(path, false, wasmReads))
+      )
+    )
+      throw Error("Invalid Terra registry read.")
+    return request(terraRegistry.rpc, path)
+  }
+  if (slug !== "pledge-2") throw Error("Unsupported registry.")
   if (path !== "/" && (typeof path !== "string" || !allowed(path) || tx !== undefined))
     throw Error("Invalid query.")
   return request(registry.rpc, path, tx, chainId === rehearsalId)

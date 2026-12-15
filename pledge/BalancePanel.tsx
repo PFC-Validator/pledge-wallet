@@ -18,7 +18,8 @@ import { tokens, type Token } from "./tokenStore.ts"
 import { ChainPicker } from "./ChainPicker"
 import { LocalTokens, Logo } from "./LocalTokens"
 import { logos } from "./bankLogos.ts"
-import type { Session } from "./publicRegistry.ts"
+import { registryFor } from "./registry-pin.ts"
+import { openRegistry, type Session } from "./publicRegistry.ts"
 import { bankDirectory, bankMetadata, type Directory } from "./bankMetadata.ts"
 
 type Coin = ReturnType<typeof bankMetadata>
@@ -263,6 +264,7 @@ function Amount({
   address,
   session,
   loadingMenu,
+  menuHost,
   local,
 }: {
   add: (denom: string) => void
@@ -270,34 +272,40 @@ function Amount({
   address: string
   session?: Session
   loadingMenu?: boolean
+  menuHost: Session["host"]
   local: Token[]
 }) {
   const { result, failed, retry } = useBankBalance(chain, address)
   const { network: n, slug } = chain
+  // Other enabled bank rows must resolve their own host, even when the
+  // active network is offline. Never reuse a directory from the other chain.
+  const host = registryFor(slug).home
+  const ownMenu = menuHost === host
   const [metadata, setMetadata] = useState<{
-    session: Session
+    session?: Session
     assets?: Directory | null
   }>()
-
   useEffect(() => {
-    if (!session) return
+    if (ownMenu && !session) return
     const task = new AbortController()
-    session
-      .directory(slug, n.id)
-      .then((record) => (record ? bankDirectory(session, slug, task.signal) : null))
-      .then(
-        (assets) => {
-          if (!task.signal.aborted) setMetadata({ session, assets })
-        },
-        () => {
-          if (!task.signal.aborted) setMetadata({ session })
-        },
-      )
+    async function readDirectory() {
+      const source = ownMenu ? session! : await openRegistry(task.signal, host)
+      const record = await source.directory(slug, n.id)
+      return record ? bankDirectory(source, slug, task.signal) : null
+    }
+    readDirectory().then(
+      (assets) => {
+        if (!task.signal.aborted) setMetadata({ session, assets })
+      },
+      () => {
+        if (!task.signal.aborted) setMetadata({ session })
+      },
+    )
     return () => task.abort()
-  }, [slug, n.id, session])
+  }, [slug, n.id, session, host, ownMenu])
   const data = metadata?.session === session ? metadata : undefined
   const assets = data?.assets ?? undefined
-  const checking = loadingMenu || (!!session && !data)
+  const checking = ownMenu ? loadingMenu || (!!session && !data) : !data
   const native = bankMetadata(chain, n.denom, local, assets)!
   return (
     <details className="amount">
@@ -544,7 +552,12 @@ export function Balances({
                 key={c.slug + "-" + refresh + "-" + wallet.address}
                 local={local.filter((t) => t.account === wallet.address)}
                 chain={c}
-                session={session}
+                menuHost={registryFor(focus).home}
+                session={
+                  registryFor(focus).home === registryFor(c.slug).home
+                    ? session
+                    : undefined
+                }
                 loadingMenu={loadingMenu}
                 address={address}
                 add={(denom) =>

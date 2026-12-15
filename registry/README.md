@@ -6,7 +6,7 @@ At block 24,202,577, the [Pledge-2 asset publication](deployments/pledge-2-asset
 
 At block 24,203,773, [STRD and axlUSDC](deployments/pledge-2-ibc.json) brought Pledge-2 to 65 verified assets at revision 8. The Terra directory on Pledge-2 still had 63. Both new tokens use six decimals. The IBC paths distinguish axlUSDC from USDC.n and USDC.inj.
 
-The [Terra mainnet deployment](deployments/phoenix-1.json) uses code ID 4122 and the same v0.3.0 Wasm checksum. PFC is the owner and migration admin. At block 24,214,106 the contract started with Bank and Governance tabs, home name `terra2`, and an empty metadata directory at revision 0. Its first metadata publication must include the `terra2` chain document for `phoenix-1`. The extension in v0.9.5 continues to read both directories from the Pledge-2 contract.
+The [Terra mainnet deployment](deployments/phoenix-1.json) uses code ID 4122 and the same v0.3.0 Wasm checksum. PFC is the owner and migration admin. At block 24,214,106 the contract started with Bank and Governance tabs, home name `terra2`, and an empty metadata directory at revision 0. At block 24,214,184, [one transaction](deployments/phoenix-1-assets.json) published the Terra chain record, 63 Cosmos Directory tokens, STRD, axlUSDC and 15 release records. These three batches advanced the mainnet directory to revision 3. Starting with 0.9.6 the extension uses the Terra contract for Terra tabs, token metadata and registry browsing.
 
 | Query | Initial revision | Write message | Purpose |
 | --- | --- | --- | --- |

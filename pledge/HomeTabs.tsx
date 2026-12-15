@@ -4,7 +4,8 @@ import { ProposalList } from "./GovernancePanel"
 import { useState, useEffect } from "react"
 import { Plus, SlidersHorizontal, RefreshCw } from "lucide-react"
 import type { Account } from "./account.ts"
-import { openRegistry, type Session } from "./publicRegistry.ts"
+import { registryFor } from "./registry-pin.ts"
+import { chains, openRegistry, type Session } from "./publicRegistry.ts"
 import { bundledTabs, parseTabs, tabLabels, type Tab } from "./walletTabs.ts"
 import { Balances, bankProfiles } from "./BalancePanel"
 
@@ -49,7 +50,7 @@ function NetworkStatus({
   const [block, setBlock] = useState("")
   const [record, setRecord] = useState<{ session: Session; label: string }>()
   useEffect(() => {
-    if (slug === "pledge-2") return
+    if (slug === registryFor(slug).home) return
     const task = new AbortController()
     // A public status read never includes a wallet address.
     const client = rpc(
@@ -88,7 +89,7 @@ function NetworkStatus({
     }
   }, [session, slug, id])
   const at =
-    slug === "pledge-2"
+    slug === registryFor(slug).home
       ? session
         ? "Block " + String(session.height)
         : loading
@@ -109,8 +110,10 @@ function NetworkStatus({
       <br />
       {info}
       {session &&
-        " · Pledge-2 registry" +
-          (slug === "pledge-2" ? "" : " #" + String(session.height))}
+        " · " +
+          chains[session.host].name +
+          " registry" +
+          (slug === session.host ? "" : " #" + String(session.height))}
     </small>
   )
 }
@@ -154,6 +157,7 @@ export function HomeTabs({
       setStorageError(true)
     }
   }
+  const host = registryFor(focus).home
   const [live, setLive] = useState<typeof bundledTabs & { session: Session }>()
   const [attempt, retry] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -164,8 +168,8 @@ export function HomeTabs({
       setLoading(true)
       setLive(undefined)
       try {
-        const session = await openRegistry(signal)
-        const manifest = parseTabs(session.wallet)
+        const session = await openRegistry(signal, host)
+        const manifest = parseTabs(session.wallet, host)
         if (!signal.aborted)
           setLive({ ...manifest, height: String(session.height), session })
       } catch {
@@ -176,14 +180,10 @@ export function HomeTabs({
     }
     void sync()
     return () => controller.abort()
-  }, [attempt])
+  }, [attempt, host])
   const { tabs: menu, revision } = live ?? bundledTabs
   const actions = focus === "pledge-2" || focus === "terra2"
-  const tabs: Tab[] = !actions
-    ? ["bank.v1"]
-    : focus === "terra2"
-      ? ["bank.v1", "gov.v1"]
-      : menu
+  const tabs: Tab[] = actions ? menu : ["bank.v1"]
   const profiles = bankProfiles()
   const active = profiles.find((c) => c.slug === focus)
   useEffect(() => {
@@ -220,7 +220,7 @@ export function HomeTabs({
         >
           {loading
             ? "Checking menu…"
-            : focus !== "pledge-2"
+            : !actions
               ? "Refresh"
               : (live ? "On-chain" : "Saved menu") + " · v" + revision}{" "}
           <RefreshCw />

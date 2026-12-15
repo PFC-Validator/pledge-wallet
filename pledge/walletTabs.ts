@@ -2,7 +2,7 @@ import {
   QueryProposalsRequest,
   QueryProposalsResponse,
 } from "cosmjs-types/cosmos/gov/v1/query"
-import { registry } from "./registry-pin.ts"
+import { registryFor } from "./registry-pin.ts"
 import type { Session } from "./publicRegistry.ts"
 
 // The contract can select installed readers, never provide code, destinations or signing rights.
@@ -20,7 +20,8 @@ export const bundledTabs = {
   tabs: ["bank.v1", "gov.v1"] as Tab[],
 }
 
-export function parseTabs(wallet: unknown) {
+export function parseTabs(wallet: unknown, host: Session["host"] = "pledge-2") {
+  const registry = registryFor(host)
   const data = wallet as {
     version: number
     revision: number
@@ -32,7 +33,7 @@ export function parseTabs(wallet: unknown) {
   if (
     data?.version !== 1 ||
     data.chain_id !== registry.id ||
-    data.lane !== "pledge-2" ||
+    data.lane !== registry.lane ||
     !Number.isSafeInteger(data.revision) ||
     data.revision < 1 ||
     !Array.isArray(data.tabs) ||

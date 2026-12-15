@@ -2,15 +2,15 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 
 const denom = "factory/terra1" + "a".repeat(58) + "/example"
-const fields = {
-  chain: "phoenix-1",
+const defaults = {
   denom,
   symbol: "PFC",
   name: "Example token",
   decimals: "6",
 }
 
-export async function testTokens(page, step) {
+export async function testTokens(page, step, chain = "phoenix-1") {
+  const fields = { chain, ...defaults }
   const panel = page.locator(".tokenManager")
   const button = (name) => panel.getByRole("button", { name, exact: true })
   const click = (name) => button(name).click()

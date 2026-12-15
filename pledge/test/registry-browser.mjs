@@ -10,7 +10,7 @@ import {
   QueryAccountInfoRequest,
   QueryAccountInfoResponse,
 } from "cosmjs-types/cosmos/auth/v1beta1/query"
-import { registry as p } from "../registry-pin.ts"
+import { registry, terraRegistry } from "../registry-pin.ts"
 import { recoverTestWallet } from "./setup.mjs"
 import { testTokens } from "./tokens.mjs"
 
@@ -28,9 +28,11 @@ const context = await chromium.launchPersistentContext("", {
   args: ["--disable-extensions-except=" + dir, "--load-extension=" + dir],
 })
 context.setDefaultTimeout(6000)
+const terra = !rehearsal || process.argv.includes("--terra")
+const p = terra ? terraRegistry : registry
 const height = String(Number(p.anchor) + 100)
 const bytes = (val) => Buffer.from(JSON.stringify(val))
-const chain_name = "terra2"
+const chain_name = p.home
 let broadcasts = 0,
   hash,
   submitMessage,
@@ -53,13 +55,14 @@ try {
   })
   await recoverTestWallet(page)
   const sender = await page.locator(".address").textContent()
-  await testTokens(page, "add")
+  await testTokens(page, "add", p.id)
   await page
     .locator(".homeTabs")
     .getByText(/Saved menu/)
     .waitFor()
   // No real RPC access or network submission. Only a synthetic profile is used.
-  await page.exposeFunction("simulateRegistry", ({ path, tx }) => {
+  await page.exposeFunction("simulateRegistry", ({ path, tx, slug }) => {
+    assert.equal(slug, chain_name)
     reads++
     if (path === "/status")
       return {
@@ -122,10 +125,10 @@ try {
         else {
           const query = JSON.parse(Buffer.from(input.queryData))
           let response
-          if (query.wallet) response = { lane: "pledge-2", chain_id: p.id }
+          if (query.wallet) response = { lane: p.lane, chain_id: p.id }
           else if (query.directory)
-            response = { home: "pledge-2", chains: ["pledge-2", "terra2"], revision: 7 }
-          else if (query.chain) response = { chain_name, chain_id: "phoenix-1" }
+            response = { home: p.home, chains: [p.home], revision: 7 }
+          else if (query.chain) response = { chain_name, chain_id: p.id }
           else if (query.metadata) response = { chain_name, revision: 7, assets: 1 }
           else if (query.listings) {
             assert.equal(query.listings.chain_name, chain_name)
@@ -183,7 +186,7 @@ try {
   })
   await click("My tokens")
   await click("Public registry")
-  await click("Terra")
+  if (terra) await click("Terra")
   assert.equal(reads, 0)
   await click("Load listings")
   await page.getByText("Unexpected registry chain or code checksum.").waitFor()
@@ -205,13 +208,14 @@ try {
   await click("Download unsigned message")
   submitMessage = JSON.parse(await readFile(await (await downloaded).path(), "utf8"))
   assert.equal(submitMessage.submit_listing.image.uri, "https://example.org/token.png")
-  assert.equal(submitMessage.submit_listing.subject.chain_name, "terra2")
+  assert.equal(submitMessage.submit_listing.subject.chain_name, chain_name)
   assert.equal(submitMessage.submit_listing.expected_revision, 0)
   assert.equal(submitMessage.submit_listing.expected_decision, undefined)
   assert.ok(!JSON.stringify(submitMessage).includes("pixels"))
   const name = "Sign and publish on Pledge-2"
   assert.equal(broadcasts, 0)
-  if (rehearsal) {
+  assert.equal(await page.locator(".registryPanel dl").getByText(p.address).count(), 1)
+  if (rehearsal && !terra) {
     // Keep the simulated RPC head fresh when the browser advances past review expiry.
     await page.clock.fastForward(120001)
     rpcTimeOffset = 120001

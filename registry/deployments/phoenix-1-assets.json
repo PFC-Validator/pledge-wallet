@@ -1,0 +1,43 @@
+{
+  "lane": "phoenix-1",
+  "chain_id": "phoenix-1",
+  "contract": "terra1zymz4ys6wnmhwa2939hfjd73qfsr8ccv9z50wrmpj8n2q02z397sjylq8f",
+  "publisher": "terra1hr7svdp2rga9vf3ry95sx7g5wyspgwmg94qac8",
+  "hash": "702C55F45F64082BDCDF8D604BA38396BDA428D4900654A8A3A7A5A3121DA979",
+  "height": "24214184",
+  "fee_uluna": 375000,
+  "gas_used": "11553273",
+  "funds": [],
+  "initial_revision": 0,
+  "final_revision": 3,
+  "chain_name": "terra2",
+  "assets": 65,
+  "versions": 15,
+  "sources": [
+    {
+      "url": "https://chains.cosmos.directory/terra2/chain",
+      "sha256": "9df76b7960764637a3592223181dbdbaa45871f12067b79094debc92d5a67880"
+    },
+    {
+      "url": "https://chains.cosmos.directory/terra2/assetlist",
+      "sha256": "f7a46373c94a9bec0df9fcbaa657fed8cb6bada4c72a6ff5632396b0164a6e5e"
+    },
+    {
+      "url": "https://chains.cosmos.directory/terra2/versions",
+      "sha256": "403ffed4e607fb847a45763a2508df6cf32dc3a62bc024202c466f169518db89"
+    }
+  ],
+  "additional_assets": [
+    {
+      "symbol": "STRD",
+      "base": "ibc/0EFC7B44625187BFB60AF09FF28A25FA49B68B959A505CC5313DF0498D8CF528",
+      "path": "transfer/channel-46/ustrd"
+    },
+    {
+      "symbol": "axlUSDC",
+      "base": "ibc/B3504E092456BA618CC28AC671A71FB08C6CA0FD0BE7C8A5B5A3E2DD933CC9E4",
+      "path": "transfer/channel-6/uusdc"
+    }
+  ],
+  "verified_height": "24214188"
+}

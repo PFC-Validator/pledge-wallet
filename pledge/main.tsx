@@ -384,6 +384,7 @@ function AccountPanel({
               {notice && <p role="status">{notice}</p>}
               {inExtension && visible && (
                 <HomeTabs
+                  key={focus === "terra2" ? "terra2" : "pledge-2"}
                   companion={companion}
                   focus={focus}
                   setFocus={setFocus}

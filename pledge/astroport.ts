@@ -198,7 +198,7 @@ export async function discover(
     fallback && fallback.at <= Date.now() && Date.now() - fallback.at < week
       ? fallback
       : savedPools(chain)
-  const directory = openRegistry(signal)
+  const directory = openRegistry(signal, chain)
     .then(async (s) => {
       if (!(await s.directory(chain, chains[chain].id)))
         throw Error("Missing directory")

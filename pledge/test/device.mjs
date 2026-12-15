@@ -164,7 +164,7 @@ try {
   if (live)
     await page
       .locator(".networkStatus")
-      .filter({ hasText: /Terra · Block [0-9]+.*assets.*Pledge-2 registry/ })
+      .filter({ hasText: /Terra · Block [0-9]+.*assets.*Terra registry/ })
       .waitFor()
   await click("My tokens")
   await click("Public registry")

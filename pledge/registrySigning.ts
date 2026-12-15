@@ -13,7 +13,13 @@ export async function prepareListing(
   item: Proposal,
 ) {
   const sender = account.address
-  if (!canBroadcast || item.sender !== sender || !sender.startsWith("terra1"))
+  if (
+    session.host !== "pledge-2" ||
+    item.chain !== "pledge-2" ||
+    !canBroadcast ||
+    item.sender !== sender ||
+    !sender.startsWith("terra1")
+  )
     throw Error("Use a Pledge rehearsal account.")
   const { info } = await session.auth.AccountInfo({ address: sender })
   if (!info || info.address !== sender) throw Error("Missing Pledge-2 account.")

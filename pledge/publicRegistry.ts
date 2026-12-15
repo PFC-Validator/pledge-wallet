@@ -1,6 +1,6 @@
 import { bech32 } from "bech32"
 import { QueryClientImpl as Auth } from "cosmjs-types/cosmos/auth/v1beta1/query"
-import { registry } from "./registry-pin.ts"
+import { registryFor } from "./registry-pin.ts"
 import { rpc } from "./registry-rpc.ts"
 import { chainId, rehearsalId, terraChain } from "./networks.ts"
 import { tokenFields, type Token } from "./tokenStore.ts"
@@ -12,13 +12,18 @@ export const chains = {
 }
 export type Chain = keyof typeof chains
 
-export async function request(path: string, tx?: string) {
-  const response = await chrome.runtime.sendMessage({ kind: "registry", path, tx })
+export async function request(path: string, tx?: string, slug: Chain = "pledge-2") {
+  const response = await chrome.runtime.sendMessage({
+    kind: "registry",
+    slug,
+    path,
+    tx,
+  })
   if (!response?.result)
-    throw Error("Could not reach the Pledge-2 registry. Try again.")
+    throw Error("Could not reach the " + chains[slug].name + " registry. Try again.")
   return response.result
 }
-const invalid = "Unexpected Pledge-2 registry response."
+const invalid = "Unexpected registry response."
 function number(value: unknown) {
   if (
     typeof value !== "number" ||
@@ -134,17 +139,16 @@ export function parsePage(
 }
 // A registry block belongs to its host. Only use a named directory for a
 // network whose consensus ID also matches the published chain.json.
-export function directoryReader(query: (q: object) => Promise<string>) {
+export function directoryReader(
+  query: (q: object) => Promise<string>,
+  home: Chain = "pledge-2",
+) {
   let directory: Promise<{ chains: string[]; revision: number }> | undefined
   const records = new Map<string, Promise<{ id: string; assets: number }>>()
   return async (slug: string, id: string) => {
     directory ??= query({ directory: {} }).then((raw) => {
       const d = JSON.parse(raw)
-      if (
-        d.home !== "pledge-2" ||
-        !Array.isArray(d.chains) ||
-        !d.chains.includes(d.home)
-      )
+      if (d.home !== home || !Array.isArray(d.chains) || !d.chains.includes(d.home))
         throw Error(invalid)
       return { chains: d.chains, revision: number(d.revision) }
     })
@@ -169,17 +173,18 @@ export function directoryReader(query: (q: object) => Promise<string>) {
     return r
   }
 }
-export async function openRegistry(signal: AbortSignal) {
-  const p = registry
-  const reader = rpc(p, signal, request)
+export async function openRegistry(signal: AbortSignal, host: Chain = "pledge-2") {
+  const p = registryFor(host)
+  const reader = rpc(p, signal, (path) => request(path, undefined, host))
   const height = await reader.pin(p.address, p.code, p.checksum, p.anchor, p.hash)
   const query = (q: object) => reader.smartText(p.address, q)
   const wallet = JSON.parse(await query({ wallet: {} }))
-  if (wallet.lane !== "pledge-2" || wallet.chain_id !== p.id) throw Error(invalid)
+  if (wallet.lane !== p.lane || wallet.chain_id !== p.id) throw Error(invalid)
   return {
     height,
     query,
-    directory: directoryReader(query),
+    host,
+    directory: directoryReader(query, host),
     wallet: wallet as unknown,
     transport: reader.transport,
     auth: new Auth(reader.transport),

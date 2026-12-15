@@ -315,9 +315,20 @@ try {
   if (process.env.PLEDGE_TEST_RPC === "1") {
     await click("My tokens")
     await click("Public registry")
+    await click("Terra")
     await click("Load listings")
-    await wait(() => ui("!!document.querySelector('.verified')"), "verified listing")
-    console.log("Pledge-2 verified listing loaded")
+    for (const chain of ["Terra", "Pledge-2"]) {
+      if (chain === "Pledge-2") await click(chain)
+      await wait(
+        () =>
+          ui(
+            `!!document.querySelector('.verified') && document.querySelector('.registryPanel').innerText.includes('${chain} block ')`,
+          ),
+        chain + " verified listing",
+        300,
+      )
+      console.log(chain, "verified listing loaded")
+    }
     await click("Back")
     await click("Back")
   }

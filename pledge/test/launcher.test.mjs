@@ -197,3 +197,25 @@ test("Vote and history messages only use the wallet window and the selected Pled
   assert.equal(sent[2].url.pathname, "/terra2/tx_search")
   assert.equal(sent[3].url.href, "https://rpc.cosmos.directory/terra2/")
 })
+
+test("Terra registry reads use the Terra RPC and reject writes and other hosts", async (t) => {
+  const { message } = await launcher(t)
+  const internal = { ...sender, url: "chrome-extension://wallet/wallet.html" }
+  const seen = []
+  t.mock.method(globalThis, "fetch", async (url) => {
+    seen.push(String(url))
+    return Response.json({ result: { ok: true } })
+  })
+  const dispatch = (slug, path, tx) =>
+    new Promise((resolve) =>
+      assert.equal(
+        message({ kind: "registry", slug, path, tx }, internal, resolve),
+        true,
+      ),
+    )
+  assert.deepEqual(await dispatch("terra2", "/status"), { result: { ok: true } })
+  assert.deepEqual(await dispatch("terra2", "/", "AQID"), { error: true })
+  assert.deepEqual(await dispatch("terra2", "/block?height=24197925"), { error: true })
+  assert.deepEqual(await dispatch("other", "/status"), { error: true })
+  assert.deepEqual(seen, ["https://terra-rpc.publicnode.com/status"])
+})

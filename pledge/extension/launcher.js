@@ -95,7 +95,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
                     ? balances(message.slug, message.path)
                     : message.kind === "swap"
                       ? swapRelay(message.slug, message.path, message.tx)
-                      : relay(message.path, message.tx)
+                      : relay(message.path, message.tx, message.slug)
     response.then(
       (result) => reply({ result }),
       (e) =>

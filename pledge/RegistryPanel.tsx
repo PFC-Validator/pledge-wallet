@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, type FormEvent } from "react"
 import { ChevronLeft, RefreshCw, ShieldCheck } from "lucide-react"
 import type { Account } from "./account.ts"
 import type { Token } from "./tokenStore.ts"
-import { registry } from "./registry-pin.ts"
+import { registryFor } from "./registry-pin.ts"
 import {
   asset,
   browse,
@@ -72,6 +72,9 @@ export function PublicRegistry({ account, profile, tokens, back, download }: Pro
   const [other, setOther] = useState(!!extra)
   const [absent, setAbsent] = useState(false)
   const current = other && extra ? extra.network : chains[chain]
+  const registry = registryFor(other ? "pledge-2" : chain)
+  const hostName = chains[registry.home].name
+  const terra = registry.home === "terra2"
   const [all, setAll] = useState(false)
   const [session, setSession] = useState<Session>()
   const [page, setPage] = useState<Page>()
@@ -132,7 +135,8 @@ export function PublicRegistry({ account, profile, tokens, back, download }: Pro
     setAll(trust)
     setCursors(history)
     await run(async () => {
-      const s = existing ?? (await openRegistry(abort.current.signal))
+      const s =
+        existing ?? (await openRegistry(abort.current.signal, name ?? "pledge-2"))
       const slug = name ?? extra!.slug
       if (!(await s.directory(slug, name ? chains[name].id : extra!.network.id))) {
         setAbsent(true)
@@ -168,9 +172,10 @@ export function PublicRegistry({ account, profile, tokens, back, download }: Pro
 
     void run(async () => {
       const image = imageRef(uri.trim(), digest.trim())
-      const s = await openRegistry(abort.current.signal)
+      const s = await openRegistry(abort.current.signal, chain)
       const item = await proposal(s, chain, draft, image)
-      const signing = canBroadcast ? await prepareListing(s, account, item) : undefined
+      const signing =
+        !terra && canBroadcast ? await prepareListing(s, account, item) : undefined
       setSeconds(120)
       setReview({ item, signing })
     })
@@ -214,7 +219,9 @@ export function PublicRegistry({ account, profile, tokens, back, download }: Pro
         <b>
           {current.name} · {current.id}
         </b>
-        <small>Registry hosted on Pledge-2 · Rehearsal</small>
+        <small>
+          {terra ? "Terra registry · Mainnet" : "Pledge-2 registry · Rehearsal"}
+        </small>
       </div>
       {hash ? (
         <>
@@ -305,15 +312,16 @@ export function PublicRegistry({ account, profile, tokens, back, download }: Pro
             </>
           ) : (
             <p>
-              This build prepares an unsigned execute message. Use the rehearsal
-              extension to sign and publish on Pledge-2.
+              {terra
+                ? "Unsigned message for Terra mainnet. Verify the contract before signing externally."
+                : "This build prepares an unsigned execute message. Use the rehearsal extension to sign and publish on Pledge-2."}
             </p>
           )}
           <button
             className="secondary"
             onClick={() =>
               download(
-                "pledge-2-submit-listing.json",
+                registry.lane + "-submit-listing.json",
                 JSON.stringify(review.item.message, null, 2),
               )
             }
@@ -328,7 +336,7 @@ export function PublicRegistry({ account, profile, tokens, back, download }: Pro
           </p>
           <code>{draft.denom}</code>
           <p>
-            Review sends your public address and token ID to the Pledge-2 RPC to check
+            Review sends your public address and token ID to the {hostName} RPC to check
             the current revision. Your saved image stays local.
           </p>
           <label>
@@ -414,7 +422,7 @@ export function PublicRegistry({ account, profile, tokens, back, download }: Pro
             <details className="registryAdd">
               <summary>Submit a saved token</summary>
               {!account.address.startsWith("terra1") ? (
-                <p>Switch to a Pledge account to submit.</p>
+                <p>Switch to a {hostName} account to submit.</p>
               ) : !eligible.length ? (
                 <p>Save a token in My tokens using {chains[chain].id} first.</p>
               ) : (
@@ -451,7 +459,7 @@ export function PublicRegistry({ account, profile, tokens, back, download }: Pro
             <>
               <div className="row">
                 <small>
-                  Pledge-2 block {String(session.height)} · Page {cursors.length + 1}
+                  {hostName} block {String(session.height)} · Page {cursors.length + 1}
                 </small>
                 <button
                   className="sub"
@@ -511,8 +519,8 @@ export function PublicRegistry({ account, profile, tokens, back, download }: Pro
             !busy && (
               <>
                 <p>
-                  Connect to rpc.pledge-v2.pfc.zone to read token metadata. Browsing
-                  sends no wallet address. The RPC sees your IP address.
+                  Connect to {registry.rpc} to read token metadata. Browsing sends no
+                  wallet address. The RPC sees your IP address.
                 </p>
                 <button onClick={() => void load(other ? null : chain, all)}>
                   <ShieldCheck />
@@ -523,7 +531,7 @@ export function PublicRegistry({ account, profile, tokens, back, download }: Pro
           )}
         </>
       )}
-      {busy && !hash && <p role="status">Checking Pledge-2…</p>}
+      {busy && !hash && <p role="status">Checking {hostName}…</p>}
       {error && <p role="alert">{error}</p>}
     </section>
   )
