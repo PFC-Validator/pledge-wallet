@@ -4,6 +4,7 @@ import { bech32 } from "bech32"
 import { base64, type Account } from "./account.ts"
 import { reviewDirect, type DirectRequest } from "./direct.ts"
 import { validatorRows } from "./validatorEdit"
+import { promptLimits } from "./promptLimits.ts"
 import { senderOrigin } from "./sender.ts"
 import {
   listGrants,
@@ -27,6 +28,7 @@ export const inExtension = location.protocol === "chrome-extension:"
 type Port = chrome.runtime.Port
 type Request = DirectRequest & {
   id: string
+  activated: boolean
   method:
     "enable" | "disable" | "key" | "sign" | "amino" | "suggest" | "message" | "verify"
   proof?: unknown
@@ -46,7 +48,7 @@ type Prompt = {
   rejectAndDisconnect: () => void
   decide: (
     accept: boolean,
-    options?: { reason?: string; confirmation?: symbol },
+    options?: { expired?: boolean; confirmation?: symbol },
   ) => void
 }
 
@@ -65,6 +67,7 @@ function keyOf(account: Account) {
 }
 
 export function useConnections(account?: Account, expireIfIdle?: () => boolean) {
+  const [limits] = useState(() => promptLimits())
   const current = useRef(account)
   const pending = useRef<Prompt | undefined>(undefined)
   const grants = useRef(new Map<Port, Set<string>>())
@@ -113,6 +116,8 @@ export function useConnections(account?: Account, expireIfIdle?: () => boolean) 
       const origin = senderOrigin(sender, chrome.runtime.id)
       if (!origin || !sender?.tab || port.name !== "pledge:" + tabId) return
       const suggested = new Map<string, Network>()
+      // Allow one approval flow (e.g. suggest, then enable) on this port.
+      let followUpUntil = 0
       let closed = false
       function close() {
         if (closed) return
@@ -173,6 +178,11 @@ export function useConnections(account?: Account, expireIfIdle?: () => boolean) 
             else throw Error("Unsupported method.")
           }
           if (pending.current) throw Error("Another wallet request is awaiting review.")
+          limits.start(
+            origin,
+            req.activated === true || performance.now() < followUpUntil,
+          )
+          followUpUntil = 0
           const approval = review ?? message
           // Wall time includes sleep. Monotonic time keeps a clock change from extending a review.
           const expires = Date.now() + requestLifetime
@@ -195,12 +205,14 @@ export function useConnections(account?: Account, expireIfIdle?: () => boolean) 
               clearTimeout(timer)
               pending.current = undefined
               setPrompt(undefined)
-              if (next.remaining() <= 0) {
+              const expired = next.remaining() <= 0 || options?.expired
+              if (expired || !accept || closed) limits.pause(origin)
+              if (expired) {
                 setExpiredOrigin(origin)
                 return send(undefined, "Request expired.")
               }
               if (!accept || closed) {
-                send(undefined, options?.reason || "Request rejected.")
+                send(undefined, "Request rejected.")
                 return
               }
               if (expireIfIdle?.())
@@ -228,13 +240,14 @@ export function useConnections(account?: Account, expireIfIdle?: () => boolean) 
                 refresh()
                 send()
               }
+              followUpUntil = performance.now() + 30_000
               void chrome.windows
                 .update(sender.tab!.windowId, { focused: true })
                 .catch(() => {})
             },
           }
           const timer = setTimeout(
-            () => next.decide(false, { reason: "Request expired." }),
+            () => next.decide(false, { expired: true }),
             requestLifetime,
           )
           pending.current = next
@@ -243,7 +256,11 @@ export function useConnections(account?: Account, expireIfIdle?: () => boolean) 
           window.scrollTo(0, 0)
           void chrome.windows
             .getCurrent()
-            .then((win) => chrome.windows.update(win.id!, { focused: true }))
+            .then((win) => {
+              if (pending.current === next && win.id !== undefined)
+                return chrome.windows.update(win.id, { focused: true })
+            })
+            .catch(() => {})
         } catch (error) {
           send(undefined, (error as Error).message)
         }
@@ -262,7 +279,7 @@ export function useConnections(account?: Account, expireIfIdle?: () => boolean) 
       document.removeEventListener("visibilitychange", expireRequest)
       chrome.runtime.onConnect.removeListener(attach)
     }
-  }, [expireIfIdle])
+  }, [expireIfIdle, limits])
   useEffect(() => {
     if (!expiredOrigin) return
     const timer = window.setTimeout(() => setExpiredOrigin(""), 12000)

@@ -54,6 +54,18 @@ try {
   assert.ok(winInfo.width <= 460, JSON.stringify(winInfo))
   await approve("Reject")
   await site.getByText("Request rejected.").waitFor()
+  // The pause covers another document on the same origin, even before setup.
+  const sibling = await context.newPage()
+  await sibling.goto(origin)
+  for (const tab of [site, sibling]) {
+    await assert.rejects(
+      tab.evaluate((id) => window.keplr.enable(id), chain),
+      /prompts paused/,
+    )
+    assert.equal(await wallet.locator(".approval").count(), 0)
+  }
+  await sibling.close()
+  await wallet.clock.fastForward(30_001)
   await request("Connect wallet")
   const legacy = process.argv.includes("--legacy")
   if (legacy) await recoverTestWallet(wallet, true)
@@ -80,6 +92,7 @@ try {
     )
     await approve("Reject")
     await blocked
+    await wallet.clock.fastForward(30_001)
   }
   const other = await context.newPage()
   await other.goto(origin)
@@ -98,6 +111,8 @@ try {
   await approve("Reject")
   await site.getByText("Request rejected.").waitFor()
   assert.equal(await site.locator("textarea").inputValue(), "")
+  await site.evaluate((id) => window.keplr.getKey(id), chain)
+  await wallet.clock.fastForward(30_001)
   await request("Request signature")
   await approve("Approve & sign")
   await site.getByText("Signature received. Nothing was broadcast.").waitFor()
@@ -141,6 +156,7 @@ try {
   await request("Request signature")
   await wallet.getByText("Pledge Wallet demo").waitFor()
   await approve("Reject and switch account")
+  await wallet.clock.fastForward(30_001)
   await approve("Add account")
   await wallet.getByLabel("Key type").selectOption(legacy ? "ml_dsa_65" : "secp256k1")
   await approve("Add and switch")
@@ -184,6 +200,7 @@ try {
     await wallet.getByText(/Wallet locked after 15 minutes/).waitFor()
     assert.equal(await wallet.locator(".approval").count(), 0)
     assert.equal(await wallet.locator(".wallet .address").count(), 0)
+    await wallet.clock.fastForward(30_001)
   } else {
     wallet.once("dialog", (dialog) => dialog.accept())
     await approve("Lock wallet")

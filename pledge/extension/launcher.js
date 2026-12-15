@@ -2,25 +2,29 @@ import { senderOrigin } from "../sender.ts"
 
 // Keep the signer alive in a small independent window when focus moves back to a dApp.
 let opening
-function openWallet() {
+function ensureWallet() {
   if (!opening)
-    opening = showWallet().finally(() => {
+    opening = findOrCreateWallet().finally(() => {
       opening = undefined
     })
   return opening
 }
 
-async function showWallet() {
+// Share startup with site requests, but keep focus tied to the user's action.
+async function openWallet() {
+  const wallet = await ensureWallet()
+  if (wallet.created) return
+  await chrome.tabs.update(wallet.tabId, { active: true })
+  await chrome.windows.update(wallet.windowId, { focused: true })
+}
+
+async function findOrCreateWallet() {
   const url = chrome.runtime.getURL("wallet.html")
   const [wallet] = await chrome.runtime.getContexts({
     contextTypes: ["TAB"],
     documentUrls: [url],
   })
-  if (wallet) {
-    await chrome.tabs.update(wallet.tabId, { active: true })
-    await chrome.windows.update(wallet.windowId, { focused: true })
-    return wallet.tabId
-  }
+  if (wallet) return wallet
   const owner = await chrome.windows
     .getLastFocused({ windowTypes: ["normal"] })
     .catch(() => null)
@@ -40,7 +44,7 @@ async function showWallet() {
     .catch(() =>
       chrome.windows.create({ type: "popup", url, width, height: 720, focused: true }),
     )
-  return win.tabs[0].id
+  return { tabId: win.tabs[0].id, created: true }
 }
 
 chrome.action.onClicked.addListener(openWallet)
@@ -49,8 +53,8 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 })
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message !== "open-pledge" || !senderOrigin(sender, chrome.runtime.id)) return
-  openWallet().then(
-    (tabId) => reply({ tabId }),
+  ensureWallet().then(
+    ({ tabId }) => reply({ tabId }),
     () => reply({ error: "Could not open Pledge Wallet." }),
   )
   return true

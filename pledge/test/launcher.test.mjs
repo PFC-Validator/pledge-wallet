@@ -1,0 +1,85 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+const sender = {
+  id: "wallet",
+  frameId: 0,
+  tab: { id: 5 },
+  origin: "https://example.org",
+  url: "https://example.org/app",
+}
+const wallet = { tabId: 42, windowId: 7 }
+const focus = [
+  ["tab", wallet.tabId, { active: true }],
+  ["window", wallet.windowId, { focused: true }],
+]
+
+async function launcher(t, contexts = [wallet]) {
+  const events = {}
+  const listener = (name) => ({
+    addListener(handler) {
+      events[name] = handler
+    },
+  })
+  const calls = []
+  globalThis.chrome = {
+    action: { onClicked: listener("click") },
+    runtime: {
+      id: sender.id,
+      onInstalled: listener("install"),
+      onMessage: listener("message"),
+      getURL: (path) => "chrome-extension://wallet/" + path,
+      getContexts: async () => {
+        calls.push(["lookup"])
+        return contexts
+      },
+    },
+    tabs: { update: async (...args) => calls.push(["tab", ...args]) },
+    windows: {
+      update: async (...args) => calls.push(["window", ...args]),
+      getLastFocused: async () => null,
+      create: async ({ type, focused }) => {
+        calls.push(["create", type, focused])
+        return { id: wallet.windowId, tabs: [{ id: wallet.tabId }] }
+      },
+    },
+  }
+  t.after(() => {
+    delete globalThis.chrome
+  })
+  await import("../extension/launcher.js?" + encodeURIComponent(t.name))
+  const connect = () =>
+    new Promise((reply) => {
+      assert.equal(events.message("open-pledge", sender, reply), true)
+    })
+  return { ...events, calls, connect }
+}
+
+test("site requests reuse an existing wallet without taking focus", async (t) => {
+  const { calls, connect } = await launcher(t)
+  assert.deepEqual(await connect(), { tabId: wallet.tabId })
+  assert.deepEqual(calls, [["lookup"]])
+})
+
+test("toolbar clicks and first install bring the wallet forward", async (t) => {
+  const { calls, click, install } = await launcher(t)
+  await click()
+  await install({ reason: "update" })
+  await install({ reason: "install" })
+  assert.deepEqual(calls, [["lookup"], ...focus, ["lookup"], ...focus])
+})
+
+test("a toolbar click keeps its focus request during a site lookup", async (t) => {
+  const { calls, connect, click } = await launcher(t)
+  const [reply] = await Promise.all([connect(), click()])
+  assert.deepEqual(reply, { tabId: wallet.tabId })
+  assert.deepEqual(calls, [["lookup"], ...focus])
+})
+
+test("simultaneous launches create a single focused popup", async (t) => {
+  const { calls, connect, click } = await launcher(t, [])
+  const [first, second] = await Promise.all([connect(), connect(), click()])
+  assert.deepEqual(first, { tabId: wallet.tabId })
+  assert.deepEqual(second, first)
+  assert.deepEqual(calls, [["lookup"], ["create", "popup", true]])
+})

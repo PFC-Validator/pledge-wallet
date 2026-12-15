@@ -17,7 +17,13 @@ import { suggestion, suggestionInfo } from "../networks.ts"
   }
   function project(data) {
     const { id, method, chainId } = data
-    const request = { id, method, chainId }
+    // Read activation in the isolated world before awaiting popup startup.
+    const request = {
+      id,
+      method,
+      chainId,
+      activated: navigator.userActivation.isActive,
+    }
     if (method === "suggest")
       request.info = suggestionInfo(suggestion(chainId, data.info))
     const amino = method === "amino" || method === "message" || method === "verify"
@@ -46,6 +52,8 @@ import { suggestion, suggestionInfo } from "../networks.ts"
   function disconnected(session, port) {
     if (session !== active || session.port !== port) return
     session.port = undefined
+    // Closing the wallet must not immediately reopen it on the same gesture.
+    session.reopenAfter = performance.now() + 5_000
     for (const id of session.pending)
       send({ id, error: "Wallet closed. Request rejected." })
     session.pending.clear()
@@ -143,6 +151,10 @@ import { suggestion, suggestionInfo } from "../networks.ts"
         }
         if (method !== "enable" && method !== "suggest")
           throw Error("Connect with enable() first.")
+        if (performance.now() < (session.reopenAfter ?? 0))
+          throw Error("Wallet closed. Wait five seconds before reconnecting.")
+        if (!request.activated)
+          throw Error("Interact with the site to open Pledge Wallet.")
         session.opening ??= connect(session).finally(() => {
           session.opening = undefined
         })

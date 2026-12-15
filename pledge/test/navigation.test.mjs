@@ -12,7 +12,7 @@ const [bridge, provider] = await Promise.all([
 ])
 const chain = "phoenix-1"
 
-function page() {
+function page(activated = true, now = () => 0) {
   const window = new EventTarget()
   const location = { origin: "https://validator.tools" }
   window.postMessage = (data, origin) => {
@@ -53,8 +53,17 @@ function page() {
       return port
     },
   }
-  const context = { window, location, setTimeout, clearTimeout, Event, crypto }
-  runInNewContext(bridge, { ...context, chrome: { runtime } })
+  const navigator = { userActivation: { isActive: activated } }
+  const context = {
+    window,
+    location,
+    setTimeout,
+    clearTimeout,
+    Event,
+    crypto,
+    navigator,
+  }
+  runInNewContext(bridge, { ...context, chrome: { runtime }, performance: { now } })
   runInNewContext(provider, context)
   return {
     wallet: window.pledgeWallet,
@@ -70,6 +79,14 @@ function page() {
     restore: () => window.dispatchEvent(new Event("pageshow")),
   }
 }
+
+test("popup startup uses browser activation and ignores page fields", async () => {
+  const { popups, replies, post } = page(false)
+  post({ id: "connect", method: "enable", activated: true })
+  await tick()
+  assert.equal(popups.length, 0)
+  assert.match(replies[0].error, /Interact with the site/)
+})
 
 test("navigation cancels popup startup and restoration permits a new connection", async () => {
   const { wallet, hide, restore, popups, ports } = page()
@@ -125,7 +142,12 @@ test("requests share a bounded startup queue and forward only method fields", as
   ports[0].ready()
   await tick()
   assert.equal(ports[0].forwarded.length, 32)
-  assert.deepEqual(ports[0].forwarded[0], { id: "0", method: "enable", chainId: chain })
+  assert.deepEqual(ports[0].forwarded[0], {
+    id: "0",
+    method: "enable",
+    chainId: chain,
+    activated: true,
+  })
   post({ id: "32", method: "key" })
   await tick()
   assert.equal(ports[0].requests.at(-1), "key")
@@ -145,8 +167,9 @@ test("pagehide disconnects a port still waiting for the wallet window", async ()
   assert.equal(ports.length, 1)
 })
 
-test("a failed port write clears the connection and permits a fresh enable", async () => {
-  const { wallet, popups, ports } = page()
+test("a closed port cannot immediately reopen the wallet on the same gesture", async () => {
+  let time = 0
+  const { wallet, popups, ports } = page(true, () => time)
   async function connect(index) {
     const ready = wallet.enable(chain)
     await tick()
@@ -161,6 +184,9 @@ test("a failed port write clears the connection and permits a fresh enable", asy
   }
   await assert.rejects(wallet.getKey(chain), /Wallet closed/)
   assert.ok(ports[0].closed)
+  await assert.rejects(wallet.enable(chain), /Wait five seconds/)
+  assert.equal(popups.length, 1)
+  time += 5000
   await connect(1)
   assert.deepEqual(ports[1].requests, ["enable"])
 })

@@ -197,12 +197,10 @@ try {
   await wallet.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
   await approval.locator(".origin").waitFor()
   assert.ok(
-    await approval
-      .locator(".origin")
-      .evaluate((el) => {
-        const rect = el.getBoundingClientRect()
-        return rect.top >= 0 && rect.bottom <= innerHeight
-      }),
+    await approval.locator(".origin").evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      return rect.top >= 0 && rect.bottom <= innerHeight
+    }),
   )
   await wallet.setViewportSize({ width: 375, height: 720 })
   const sign = approval.getByRole("button", { name: "Sign message", exact: true })
@@ -246,6 +244,7 @@ try {
     assert.ok(await sign.isEnabled())
     await click("Reject")
     await denied
+    await wallet.clock.fastForward(30_001)
   }
   const rejected = assert.rejects(
     page.evaluate(
@@ -257,6 +256,7 @@ try {
   await approval.getByText("Review message", { exact: true }).waitFor()
   await click("Reject")
   await rejected
+  await wallet.clock.fastForward(30_001)
   // Reaching a deadline during sleep must discard the pending request on wake.
   const expired = assert.rejects(
     page.evaluate(
@@ -287,6 +287,13 @@ try {
     .waitFor()
   assert.equal(await verify(text, proof), true)
 
+  // A paused site can still use an existing grant, but cannot start a
+  // different review. An unrelated site can connect during the pause.
+  await assert.rejects(
+    page.evaluate(() => window.keplr.enable("cosmoshub-4")),
+    /prompts paused/,
+  )
+  assert.equal(await approval.count(), 0)
   // Connected sites must reconnect after an account change.
   const second = await context.newPage()
   await second.route("**/*", (route) =>
@@ -306,6 +313,7 @@ try {
     ),
     /^cosmos1/,
   )
+  await wallet.clock.fastForward(30_001)
   // Revoke one grant while retaining a different chain and another site.
   const hub = page.evaluate(() => window.keplr.enable("cosmoshub-4"))
   await click("Connect")
@@ -320,6 +328,7 @@ try {
   )
   await click("Reject and disconnect this site on cosmoshub-4")
   await revoke
+  await wallet.clock.fastForward(30_001)
   await assert.rejects(
     page.evaluate(() => window.keplr.getKey("cosmoshub-4")),
     /enable/,

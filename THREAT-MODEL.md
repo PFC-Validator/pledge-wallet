@@ -1,0 +1,103 @@
+# Pledge Wallet threat model
+
+## Production requirements
+
+Pledge Wallet must protect real users and their funds, including on Terra
+mainnet (`phoenix-1`). Any HTTPS dApp may request
+Keplr-compatible signing on non-EVM Cosmos chains. Every script on the requesting
+page is untrusted, including third-party scripts and scripts on localhost.
+The recommendation to use disposable accounts during testing does not limit
+these production requirements.
+
+The wallet must protect recovery material, private keys, account privacy and
+the user's authority to decide what to sign. The browser and extension runtime
+provide isolation and identify the requesting document. The wallet must use
+that identity for approvals. Page-supplied names, chain details, transaction
+fields and messages are untrusted inputs.
+
+## Approval boundaries
+
+- **Prompt availability.** A site must not monopolize the review window.
+  The isolated bridge reads browser interaction state. The wallet limits
+  displayed reviews by the browser-provided origin across tabs and chains.
+  Rejection or expiry pauses further prompts for that site. The permission
+  to ask for a follow-up review never authorizes a signature.
+
+- **Network selection.** A suggested network requires its own approval.
+  The user needs the chain ID, address and validator prefixes, coin type,
+  staking currency and fee details to compare with independent records.
+  A site cannot establish network identity by supplying a name or endpoint.
+- **Account sharing.** Connection approval gives one page access to the selected
+  public account for one chain. It must not expose other accounts or grant
+  signing authority. Navigation ends that page's grant. Disconnecting a site
+  for a chain revokes that permission across tabs for the origin. Account
+  changes, locking and wallet closure end connections and pending approvals.
+- **Signing.** Each signature requires fresh approval in the wallet. Website
+  requests must show the requesting origin, network, signer, key type and path.
+  For transactions, the signed data must match the reviewed chain, actions,
+  destinations, amounts, denominations, fees, gas, account number, sequence
+  and memo as applicable. Unsupported chains, keys, modes and messages must
+  be rejected without falling back to another account or network.
+- **Off-chain proofs.** The user must be able to review the entire message,
+  including its exact bytes. ADR-36 signs the address and message in an
+  envelope with an empty chain ID. The displayed site and requested chain
+  are context only. A relying service that needs those restrictions must
+  include and verify them in the message along with a one-time challenge
+  and expiry.
+
+## Documented capabilities
+
+The [README](README.md) describes the following scope. Keplr compatibility
+covers a subset of methods and transaction types.
+
+| Build | Website access and signing |
+| --- | --- |
+| Release | The extension provides access on top-level HTTPS pages. Terra and Cosmos Hub (`cosmoshub-4`) are built in. Other eligible non-EVM Cosmos networks can be suggested for the current page connection. Supplied endpoints are ignored. |
+| Rehearsal | The separate rehearsal extension also runs on local HTTP demo pages. Multiple networks share the rehearsal chain ID `pledgeway-rehearsal-1`, so that ID cannot identify a unique destination network. Use test funds only. |
+
+The default release excludes the rehearsal ID from signing and suggestions.
+Pledge signing is disabled by default. Enabling it for production requires
+a build with `PLEDGE_CHAIN_ID` set to a unique ID that the operator confirms
+and the deployment enforces. The standalone page supports account management and manual transaction export for the
+configured Pledge network.
+
+The wallet supports selected direct transactions and a narrower set of
+secp256k1 Amino transactions, plus secp256k1 ADR-36 messages. It makes no
+balance queries and does not broadcast. A site or anyone holding an exported
+signed transaction can submit it.
+
+## Accounts and backups
+
+One phrase and its optional BIP39 passphrase define a seed wallet. Key type,
+derivation path and index determine the signing key. Different address prefixes
+can represent the same key. Recovery words, passphrases, derived seeds and
+imported private keys must remain private to the wallet.
+
+Treat incoming files and saved copies as untrusted. A password-encrypted
+single-account file restores only that key. An encrypted collection includes
+derived seeds, imported keys, account names and the active selection. It can
+derive sibling accounts for included seed wallets without revealing the
+original words. The backup password is separate from the BIP39 passphrase.
+
+Saving a collection and keeping an encrypted extension copy are explicit
+choices. Checking a backup must leave open wallets and the selected account
+unchanged. The wallet locks after 15 minutes without user input in the
+wallet. Site requests do not restart the timer. Locking closes all wallets
+and discards unsaved changes.
+
+## Implementation boundaries
+
+| Responsibility | Components |
+| --- | --- |
+| Page interaction and browser identity | `pledge/extension/provider.js`, `pledge/extension/bridge.js`, `pledge/extension/launcher.js`, `pledge/sender.ts` |
+| Network policy and review | `pledge/networks.ts`, `pledge/connections.tsx`, `pledge/promptLimits.ts`, `pledge/revocation.ts` |
+| Transaction and message signing | `pledge/direct.ts`, `pledge/amino.ts`, `pledge/transaction.ts`, `pledge/validatorEdit.ts` |
+| Key material and recovery | `pledge/account.ts`, `pledge/algorithms.ts`, `pledge/Wallets.tsx`, `pledge/CheckBackup.tsx`, `pledge/savedCopy.ts` |
+| Manual exports, locking and release packaging | `pledge/main.tsx`, `pledge/packaging.mjs`, `pledge/build.mjs`, `pledge/extension/manifest.json` |
+
+The extension and standalone builds must keep signing code and secrets separate
+from page scripts. Only the reviewed public account data and signed results may
+cross that boundary. The browser profile may hold an encrypted collection.
+A reader of the profile or a downloaded file must still need the backup
+password to recover its contents. The browser, OS and wallet distribution
+channel are trusted to deliver and isolate the intended code.

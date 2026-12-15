@@ -36,10 +36,18 @@ try {
   await page.route("**/*", (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: "<!doctype html><title>Offline dashboard</title>",
+      body: `<!doctype html><title>Offline dashboard</title>
+        <script>
+          if (location.hostname === "validator.tools") {
+            window.startup = window.keplr.enable("phoenix-1")
+              .then(() => "unexpected approval", error => error.message)
+          }
+        </script>`,
     }),
   )
   await page.goto(origin + "/dashboard")
+  // This request runs on initial page load, before any browser interaction.
+  assert.match(await page.evaluate(() => window.startup), /Interact with the site/)
   await page.evaluate(() => window.keplr.ping())
   assert.ok(!context.pages().some(isPopup))
   const opening = popup()
@@ -54,6 +62,7 @@ try {
     return { address: k.bech32Address, pubKey: Array.from(k.pubKey) }
   }, terra)
   const wallet = await opening
+  await wallet.clock.install()
   const click = (name) => wallet.getByRole("button", { name, exact: true }).click()
   await wallet.getByText(origin, { exact: true }).waitFor()
   await wallet.getByText("Terra mainnet", { exact: true }).waitFor()
@@ -182,6 +191,7 @@ try {
       await wallet.getByText("Edit validator", { exact: true }).waitFor()
       await click("Reject")
       await rejected
+      await wallet.clock.fastForward(30_001)
     }
     const request = sign()
     await wallet

@@ -10,7 +10,7 @@ The [CosmWasm registry guide](registry/README.md) covers wallet tabs, Explorer p
 
 ## Open the wallet
 
-Use Node.js 24 or newer. From this repository run
+Use Node.js 24 or newer. The root package only forwards commands. Run `npm run setup` from the root to install from `pledge/package-lock.json`, then `npm run build`. For a direct install and build, use the wallet directory.
 
 ```sh
 cd pledge
@@ -28,9 +28,15 @@ For the shared test network, run `npm run build:rehearsal` in `pledge/`. This cr
 
 1. Open `chrome://extensions` in Chrome. Enable **Developer mode** and choose **Load unpacked**.
 2. Select `pledge/dist/extension` from the build above. The source directory `pledge/extension` does not include the bundled signer.
-3. Chrome opens the wallet on first install. Pin **Pledge Wallet** from Chrome's Extensions menu. The toolbar button and site requests open or focus a compact wallet window. If you already loaded an older build, save your encrypted backup, reload the extension at `chrome://extensions` and refresh the site.
+3. Chrome opens the wallet on first install. Pin **Pledge Wallet** from Chrome's Extensions menu. The toolbar button opens or focuses the wallet. Website requests bring an existing wallet forward only when a review starts. If you already loaded an older build, save your encrypted backup, reload the extension at `chrome://extensions` and refresh the site.
 
 The popup holds unlocked wallets in memory. **Save your collection before stepping away.** The wallet locks after 15 minutes without input inside the wallet, with a warning during the last minute. A website request or a change of focus does not reset the timer. Locking closes every wallet, rejects pending requests and disconnects sites. Unsaved changes are lost. The standalone page has its own timer. Closing or refreshing either window also locks its wallets.
+
+### Website prompts
+
+Start a connection from a click or keyboard action on the site. Automatic connection requests on page load are declined. After you approve a request, that page can ask for the next review within 30 seconds without another click. Each signature still requires your approval.
+
+The wallet allows up to 12 reviews per minute for each site across its tabs and chains. Rejecting a request or letting it expire pauses new prompts from that site for 30 seconds. Blocked retries do not extend the pause. Other sites can still request review, and existing connections can still read their approved account or disconnect. When the pause ends, retry from the site. If you close the wallet, the same page must wait five seconds before reopening it.
 
 ### Create or recover an account
 
