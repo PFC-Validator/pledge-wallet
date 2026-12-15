@@ -747,7 +747,10 @@ function Wallet() {
         </div>
       </header>
       <main className={inExtension || !manual ? "compact" : undefined}>
-        <div className="network" hidden={!prompt && !chainId && !hub}>
+        <div
+          className="network"
+          hidden={panel === "tokens" || (!prompt && !chainId && !hub)}
+        >
           <b>
             {hub
               ? account?.custom
@@ -808,7 +811,9 @@ function Wallet() {
         {panel === "tokens" && account && (
           <LocalTokens
             key={account.address}
-            account={account.address}
+            signer={account}
+            online={inExtension}
+            download={download}
             back={() => setPanel("home")}
           />
         )}

@@ -2,7 +2,7 @@
   "name": "pledge-wallet",
   "private": true,
   "type": "module",
-  "version": "0.5.4",
+  "version": "0.6.0",
   "license": "MIT",
   "dependencies": {
     "@noble/curves": "2.5.0",
@@ -37,7 +37,7 @@
     "test": "node test/build.mjs && node --test dist/test/*.test.js test/provider-api.test.mjs test/navigation.test.mjs test/launcher.test.mjs test/promptLimits.test.mjs test/revocation.test.mjs test/registry-cli.test.mjs test/packaging.test.mjs",
     "browser": "npm run build:rehearsal && node test/browser.mjs && node test/browser.mjs --legacy",
     "start": "npm run build && node serve.mjs",
-    "extension": "npm run build && node test/cosmos.mjs && npm run build:rehearsal && node test/browser.mjs --extension && node test/browser.mjs --extension --legacy && node test/provider.mjs && node test/provider.mjs --legacy && node test/validator-tools.mjs",
+    "extension": "npm run build && node test/cosmos.mjs && node test/registry-browser.mjs && npm run build:rehearsal && node test/registry-browser.mjs --rehearsal && node test/browser.mjs --extension && node test/browser.mjs --extension --legacy && node test/provider.mjs && node test/provider.mjs --legacy && node test/validator-tools.mjs",
     "demo": "npm run build:rehearsal && node demo-server.mjs"
   }
 }

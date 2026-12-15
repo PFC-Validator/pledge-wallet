@@ -1,0 +1,472 @@
+import { useState, useEffect, useRef, type FormEvent } from "react"
+import { ChevronLeft, RefreshCw, ShieldCheck } from "lucide-react"
+import type { Account } from "./account.ts"
+import type { Token } from "./tokenStore.ts"
+import { registry } from "./registry-pin.ts"
+import {
+  asset,
+  browse,
+  canBroadcast,
+  chains,
+  imageRef,
+  openRegistry,
+  proposal,
+  type Chain,
+  type Session,
+  type Proposal,
+} from "./publicRegistry.ts"
+import { broadcast, fee, gas, prepareListing } from "./registrySigning.ts"
+import { useReviewReady } from "./reviewDecision.ts"
+
+type Page = Awaited<ReturnType<typeof browse>>
+type Review = { item: Proposal; signing?: Awaited<ReturnType<typeof prepareListing>> }
+type Props = {
+  account: Account
+  tokens: Token[]
+  back: () => void
+  download: (name: string, contents: string) => void
+}
+function Details({ row }: { row: Page["rows"][number] }) {
+  return (
+    <details className="listing">
+      <summary>
+        <span className={row.verified ? "verified" : "basic"}>
+          {row.verified ? "Verified" : "Basic"}
+        </span>
+        <bdi>{row.symbol}</bdi> · <bdi>{row.name}</bdi>
+        <code>{row.denom}</code>
+      </summary>
+      <small>
+        {row.decimals} decimals · Revision {row.revision}
+      </small>
+      <p>Publisher</p>
+      <code>{row.publisher}</code>
+      {row.reviewer && (
+        <>
+          <p>Verified by</p>
+          <code>{row.reviewer}</code>
+        </>
+      )}
+      {row.image && (
+        <>
+          <p>Image reference</p>
+          <code>{row.image.uri}</code>
+          <p>SHA-256</p>
+          <code>{row.image.sha256}</code>
+        </>
+      )}
+    </details>
+  )
+}
+
+export function PublicRegistry({ account, tokens, back, download }: Props) {
+  const [chain, setChain] = useState<Chain>("pledge-2")
+  const [all, setAll] = useState(false)
+  const [session, setSession] = useState<Session>()
+  const [page, setPage] = useState<Page>()
+  const [cursors, setCursors] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const [uri, setUri] = useState("")
+  const [digest, setDigest] = useState("")
+  const [draft, setDraft] = useState<Token>()
+  const [review, setReview] = useState<Review>()
+  const [hash, setHash] = useState("")
+  const [result, setResult] = useState("")
+  const heading = useRef<HTMLHeadingElement>(null)
+  const abort = useRef(new AbortController())
+  const ready = useReviewReady(review)
+  const eligible = tokens.filter(
+    (t) => t.account === account.address && t.chain === chains[chain].id,
+  )
+  const [seconds, setSeconds] = useState(120)
+  useEffect(() => {
+    const controller = (abort.current = new AbortController())
+    return () => controller.abort()
+  }, [])
+  useEffect(() => {
+    heading.current?.focus()
+    if (!review?.signing) return
+    const timer = setInterval(() => {
+      const left = Math.ceil(review.signing!.remaining() / 1000)
+      if (left <= 0) {
+        setReview(undefined)
+        setError("Review expired. Review again before signing.")
+      } else setSeconds(left)
+    }, 500)
+    return () => clearInterval(timer)
+  }, [draft, review, hash])
+  async function run(task: () => Promise<void>) {
+    if (busy) return
+    setError("")
+    setBusy(true)
+    try {
+      await task()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function load(
+    name: Chain,
+    trust: boolean,
+    history: string[] = [],
+    existing?: Session,
+  ) {
+    setPage(undefined)
+    setChain(name)
+    setAll(trust)
+    setCursors(history)
+    await run(async () => {
+      const s = existing ?? (await openRegistry(abort.current.signal))
+      const data = await browse(s, name, trust, history.at(-1))
+      setSession(s)
+      setPage(data)
+    })
+  }
+  function close() {
+    setError("")
+    if (review) {
+      setReview(undefined)
+      return
+    }
+    if (draft) {
+      setDraft(undefined)
+      return
+    }
+    if (hash) {
+      setDraft(undefined)
+      setHash("")
+      setResult("")
+      void load(chain, all)
+      return
+    }
+    back()
+  }
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!draft) return
+
+    void run(async () => {
+      const image = imageRef(uri.trim(), digest.trim())
+      const s = await openRegistry(abort.current.signal)
+      const item = await proposal(s, chain, draft, image)
+      const signing = canBroadcast ? await prepareListing(s, account, item) : undefined
+      setSeconds(120)
+      setReview({ item, signing })
+    })
+  }
+  async function send() {
+    if (!review?.signing || !ready || busy) return
+    await run(async () => {
+      const signed = review.signing!.sign()
+      setReview(undefined)
+      setDraft(undefined)
+      setHash(signed.hash)
+      setResult("Waiting for Pledge-2 confirmation…")
+      try {
+        setResult(await broadcast(signed, abort.current.signal))
+      } catch {
+        setResult(
+          "Confirmation unavailable. Check the transaction hash before trying again.",
+        )
+      }
+    })
+  }
+  const title = hash
+    ? "Transaction"
+    : review
+      ? "Review listing"
+      : draft
+        ? "Public submission"
+        : "Public registry"
+  return (
+    <section className="tx tokenManager registryPanel" aria-label="Public registry">
+      <div className="row">
+        <h2 ref={heading} tabIndex={-1}>
+          {title}
+        </h2>
+        <button className="sub" onClick={close} disabled={busy && (!!hash || !!draft)}>
+          <ChevronLeft />
+          Back
+        </button>
+      </div>
+      <div className="registryNote">
+        <b>Pledge-2 · Rehearsal</b>
+        <small>
+          Registry for {chains[chain].name} · {chains[chain].id}
+        </small>
+      </div>
+      {hash ? (
+        <>
+          <p role="status">{result}</p>
+          <code>{hash}</code>
+        </>
+      ) : review ? (
+        <>
+          <p>
+            <strong>
+              {review.item.verified ? "Verified publication" : "Basic submission"}
+            </strong>{" "}
+            · This listing will be public and permanent. Anyone can see your address and
+            token details.
+          </p>
+          <dl>
+            <dt>Publisher</dt>
+            <dd>
+              <code>{account.address}</code>
+            </dd>
+            <dt>Registry on {registry.id}</dt>
+            <dd>
+              <code>{registry.address}</code>
+            </dd>
+            <dt>
+              Token on {chains[chain].name} ({chain})
+            </dt>
+            <dd>
+              <bdi>{review.item.doc.name}</bdi> · {review.item.doc.symbol} ·{" "}
+              {draft?.decimals} decimals
+            </dd>
+            <dt>Base denomination</dt>
+            <dd>
+              <code>{review.item.doc.base}</code>
+            </dd>
+            <dt>Asset type and display unit</dt>
+            <dd>
+              {review.item.doc.type_asset} · {review.item.doc.display}
+            </dd>
+            <dt>Previous publisher revision</dt>
+            <dd>{review.item.message.submit_listing.expected_revision}</dd>
+            {review.item.verified && (
+              <>
+                <dt>Current decision</dt>
+                <dd>{review.item.message.submit_listing.expected_decision}</dd>
+              </>
+            )}
+            {review.item.message.submit_listing.image && (
+              <>
+                <dt>Public image and SHA-256</dt>
+                <dd>
+                  <code>{review.item.message.submit_listing.image.uri}</code>
+                  <code>{review.item.message.submit_listing.image.sha256}</code>
+                </dd>
+              </>
+            )}
+            <dt>Funds attached</dt>
+            <dd>None</dd>
+            {review.signing && (
+              <>
+                <dt>Network fee</dt>
+                <dd>
+                  {fee} uluna · {String(gas)} gas
+                </dd>
+                <dt>Signer</dt>
+                <dd>
+                  {account.label} · Account {String(review.signing.accountNumber)} ·
+                  Sequence {String(review.signing.sequence)}
+                </dd>
+                <dt>Last valid block</dt>
+                <dd>{String(review.signing.timeoutHeight)}</dd>
+              </>
+            )}
+          </dl>
+          <details>
+            <summary>Full token document</summary>
+            <pre>{JSON.stringify(review.item.doc, null, 2)}</pre>
+          </details>
+          {review.signing ? (
+            <>
+              <p>
+                Several test networks share this chain ID. Use a disposable Pledge-2
+                account. Review expires in {seconds}s.
+              </p>
+              <button disabled={busy || !ready} onClick={() => void send()}>
+                Sign and publish on Pledge-2
+              </button>
+            </>
+          ) : (
+            <p>
+              This build prepares an unsigned execute message. Use the rehearsal
+              extension to sign and publish on Pledge-2.
+            </p>
+          )}
+          <button
+            className="secondary"
+            onClick={() =>
+              download(
+                "pledge-2-submit-listing.json",
+                JSON.stringify(review.item.message, null, 2),
+              )
+            }
+          >
+            Download unsigned message
+          </button>
+        </>
+      ) : draft ? (
+        <form autoComplete="off" onSubmit={submit}>
+          <p>
+            <bdi>{draft.name}</bdi> · {draft.symbol} · {draft.decimals} decimals
+          </p>
+          <code>{draft.denom}</code>
+          <p>
+            Review sends your public address and token ID to the Pledge-2 RPC to check
+            the current revision. Your saved image stays local.
+          </p>
+          <label>
+            Public image URL (optional)
+            <input
+              name="uri"
+              value={uri}
+              onChange={(e) => setUri(e.target.value)}
+              maxLength={512}
+              placeholder="https://… or ipfs://…"
+              disabled={busy}
+            />
+          </label>
+          <label>
+            Image SHA-256
+            <input
+              name="digest"
+              value={digest}
+              onChange={(e) => setDigest(e.target.value)}
+              maxLength={64}
+              placeholder="Required with an image URL"
+              disabled={busy}
+            />
+          </label>
+          <small>
+            Use a public link you control. The wallet never uploads or retrieves the
+            image.
+          </small>
+          <button disabled={busy}>Review submission</button>
+        </form>
+      ) : (
+        <>
+          <div className="tabs">
+            {(["pledge-2", "terra2"] as const).map((k) => (
+              <button
+                key={k}
+                className={chain === k ? "active" : ""}
+                aria-pressed={chain === k}
+                disabled={busy}
+                onClick={() => (page ? void load(k, all) : setChain(k))}
+              >
+                {chains[k].name}
+              </button>
+            ))}
+          </div>
+          <label className="registryToggle">
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={all}
+              onChange={(e) =>
+                page ? void load(chain, e.target.checked) : setAll(e.target.checked)
+              }
+            />
+            Trust All
+          </label>
+          <small>
+            {all
+              ? "Includes unreviewed Basic entries. Check the exact token ID and publisher."
+              : "Only verified listings. Trust All also shows unreviewed submissions for this visit."}
+          </small>
+          <details className="registryAdd">
+            <summary>Submit a saved token</summary>
+            {!account.address.startsWith("terra1") ? (
+              <p>Switch to a Pledge account to submit.</p>
+            ) : !eligible.length ? (
+              <p>Save a token in My tokens using {chains[chain].id} first.</p>
+            ) : (
+              eligible.map((t) => (
+                <button
+                  disabled={busy}
+                  key={t.version}
+                  className="secondary"
+                  onClick={() => {
+                    try {
+                      asset(t, chain)
+                      setError("")
+                      setUri("")
+                      setDigest("")
+                      setDraft(t)
+                    } catch (e) {
+                      setError((e as Error).message)
+                    }
+                  }}
+                >
+                  <span>
+                    {t.symbol}
+                    <code>{t.denom}</code>
+                  </span>
+                </button>
+              ))
+            )}
+          </details>
+          {page && session ? (
+            <>
+              <div className="row">
+                <small>
+                  Block {String(session.height)} · Page {cursors.length + 1}
+                </small>
+                <button className="sub" onClick={() => void load(chain, all)}>
+                  <RefreshCw /> Refresh
+                </button>
+              </div>
+              <div>
+                {page.rows.map((row) => (
+                  <Details
+                    key={[row.denom, row.publisher, row.revision].join("|")}
+                    row={row}
+                  />
+                ))}
+              </div>
+              {!page.rows.length && <p>No matching entries on this page.</p>}
+              {page.skipped > 0 && (
+                <small>
+                  Skipped {page.skipped} unreadable or inconsistent entries.
+                </small>
+              )}
+              {(page.next || !!cursors.length) && (
+                <div className="pair">
+                  <button
+                    className="secondary"
+                    disabled={!cursors.length}
+                    onClick={() => void load(chain, all, cursors.slice(0, -1), session)}
+                  >
+                    Previous
+                  </button>
+                  <button
+                    className="secondary"
+                    disabled={!page.next}
+                    onClick={() =>
+                      void load(chain, all, [...cursors, page.next!], session)
+                    }
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            !busy && (
+              <>
+                <p>
+                  Connect to rpc.pledge-v2.pfc.zone to read token metadata. Browsing
+                  sends no wallet address. The RPC sees your IP address.
+                </p>
+                <button onClick={() => void load(chain, all)}>
+                  <ShieldCheck />
+                  Load listings
+                </button>
+              </>
+            )
+          )}
+        </>
+      )}
+      {busy && !hash && <p role="status">Checking Pledge-2…</p>}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  )
+}

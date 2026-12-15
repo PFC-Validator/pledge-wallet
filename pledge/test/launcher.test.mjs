@@ -83,3 +83,19 @@ test("simultaneous launches create a single focused popup", async (t) => {
   assert.deepEqual(second, first)
   assert.deepEqual(calls, [["lookup"], ["create", "popup", true]])
 })
+
+test("registry messages only come from the top-level extension wallet", async (t) => {
+  const { message } = await launcher(t)
+  const internal = { ...sender, url: "chrome-extension://wallet/wallet.html" }
+  const query = { kind: "registry", path: "/invalid" }
+  for (const from of [
+    sender,
+    { ...internal, frameId: 1 },
+    { ...internal, id: "another" },
+  ])
+    assert.equal(message(query, from, assert.fail), undefined)
+  const reply = await new Promise((resolve) =>
+    assert.equal(message(query, internal, resolve), true),
+  )
+  assert.deepEqual(reply, { error: true })
+})

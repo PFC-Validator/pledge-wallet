@@ -1,0 +1,68 @@
+import { registry } from "./registry-pin.ts"
+import { chainId, rehearsalId } from "./networks.ts"
+
+// Called only by the extension worker after checking the requesting document.
+const reads = new Set([
+  "/cosmwasm.wasm.v1.Query/CodeInfo",
+  "/cosmwasm.wasm.v1.Query/ContractInfo",
+  "/cosmwasm.wasm.v1.Query/SmartContractState",
+  "/cosmos.auth.v1beta1.Query/AccountInfo",
+])
+function allowed(path: string) {
+  if (path === "/status" || path === "/block?height=" + registry.anchor) return true
+  if (/^\/tx\?hash=0x[A-F0-9]{64}$/.test(path)) return true
+  if (!path.startsWith("/abci_query?") || path.length > 8000) return false
+  const q = new URLSearchParams(path.slice(path.indexOf("?") + 1))
+  return (
+    q.size === 3 &&
+    reads.has(JSON.parse(q.get("path") ?? "null")) &&
+    /^0x[0-9a-f]+$/.test(q.get("data") ?? "") &&
+    /^[1-9]\d{0,19}$/.test(q.get("height") ?? "")
+  )
+}
+
+export async function relay(path: string, tx?: string) {
+  const options: RequestInit = {
+    redirect: "error",
+    cache: "no-store",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    signal: AbortSignal.timeout(12000),
+  }
+  if (path === "/") {
+    if (
+      chainId !== rehearsalId ||
+      typeof tx !== "string" ||
+      !/^[a-zA-Z0-9+/]{1,20000}={0,2}$/.test(tx)
+    )
+      throw Error("Invalid broadcast.")
+    options.method = "POST"
+    options.headers = { "Content-Type": "text/plain" }
+    options.body = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "broadcast_tx_sync",
+      params: { tx },
+    })
+  } else if (typeof path !== "string" || !allowed(path) || tx !== undefined)
+    throw Error("Invalid query.")
+  const response = await fetch(registry.rpc + path, options)
+  if (!response.ok || !response.body) throw Error("Pledge-2 unavailable.")
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder("utf-8", { fatal: true })
+  let total = 0,
+    text = ""
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > 1024 * 1024) {
+      await reader.cancel()
+      throw Error("Response too large.")
+    }
+    text += decoder.decode(value, { stream: true })
+  }
+  const data = JSON.parse(text + decoder.decode())
+  if (!data.result) throw Error("No registry response.")
+  return data.result
+}

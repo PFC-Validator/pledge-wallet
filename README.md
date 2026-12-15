@@ -1,6 +1,6 @@
 # Pledge Wallet
 
-Review and sign supported Cosmos transactions in a Chrome extension. Terra (`phoenix-1`) and Cosmos Hub (`cosmoshub-4`) are built in. HTTPS dApps can suggest other non-EVM Cosmos networks. The wallet works offline and returns signatures to the requesting site. The standalone page supports account management and, when configured, manual Pledge transactions.
+Review and sign supported Cosmos transactions in a Chrome extension. Terra (`phoenix-1`) and Cosmos Hub (`cosmoshub-4`) are built in. HTTPS dApps can suggest other non-EVM Cosmos networks. The provider signs offline and returns signatures to the requesting site. The extension can also connect to the Pledge-2 registry when you choose to use it. The standalone page supports account management and, when configured, manual Pledge transactions.
 
 **Use disposable accounts while testing.** The wallet can sign real transactions. Keep funded recovery phrases and validator consensus keys out of test profiles.
 
@@ -10,9 +10,17 @@ Open an account, select **My tokens → Add token**, and enter the chain ID, bas
 
 These are display preferences in My tokens. They do not create a token, fetch balances, alter signing details or publish anything. The browser profile keeps unencrypted IndexedDB records and 80 × 80 thumbnails. Anyone with access to the profile may be able to read them. Locking the wallet or forgetting a saved wallet leaves them in place. They are excluded from wallet backups. Clearing browser data can erase them.
 
-## Registry contract
+## Pledge-2 public registry
 
-The [CosmWasm registry guide](registry/README.md) covers wallet tabs, Explorer pages, ownership transfer, basic community submissions and maintainer verification. Public submissions use the contract API. The wallet does not yet sync public listings. The contract can be built and tested independently of the wallet.
+Open **My tokens → Public registry**, select **Pledge-2** or **Terra**, then **Load listings**. The extension reads the [Pledge-2 deployment](registry/deployments/pledge-2.json) through `https://rpc.pledge-v2.pfc.zone`. The RPC can see your IP address. Browsing does not transmit your wallet address. Each page uses the same block until you change filters or refresh. Open a row to inspect the publisher, revision, reviewer and any submitted image reference. The wallet does not fetch remote images.
+
+Only verified entries appear by default. **Trust All** includes basic contributions for this visit. The same symbol or denomination can appear under different publishers. Metadata review makes no guarantees about an asset's value or issuer. Registry names and decimals never replace signing details.
+
+To propose a token, save it locally first using `phoenix-1` for Terra or `pledgeway-rehearsal-1` for Pledge-2. Several rehearsal networks use that ID. Check the selected lane. Open **Submit a saved token**, choose the matching entry and optionally supply a public HTTPS or IPFS URL and SHA-256 of the referenced file. The saved thumbnail stays private. Review sends the account address and asset identifier to the RPC to obtain current state. Publication permanently records the address, token details and any supplied image reference. Owners, admins and maintainers publish verified revisions directly. Other users submit basic entries.
+
+The release extension exports unsigned execute messages. Only the rehearsal extension offers **Sign and publish on Pledge-2** with a funded test account. Its review expires after two minutes. It signs a single registry execution with no attached funds, a 37,500 uluna fee, a gas limit of 1,500,000 and a timeout 25 blocks after the lookup. If confirmation is unavailable, check the displayed transaction hash before retrying. Paid registry submissions are disabled. The standalone wallet remains offline.
+
+The [CosmWasm registry guide](registry/README.md) covers administration, ownership transfer and maintainer approval.
 
 ## Open the wallet
 

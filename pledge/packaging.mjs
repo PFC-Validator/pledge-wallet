@@ -35,7 +35,7 @@ export function checkManifest(manifest, rehearsal) {
       background: { service_worker: "launcher.js" },
       content_security_policy: {
         extension_pages:
-          "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; frame-ancestors 'none'",
+          "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src https://rpc.pledge-v2.pfc.zone; frame-ancestors 'none'",
       },
     },
     "Extension manifest or version differs from the approved package policy.",
@@ -60,6 +60,8 @@ export function checkPublicBundles({ inputs, outputs }) {
     "algorithms.ts",
     "networks.ts",
     "sender.ts",
+    "registry-relay.ts",
+    "registry-pin.ts",
     "package.json",
   ])
   const entries = new Set(Object.values(outputs).map((output) => output.entryPoint))

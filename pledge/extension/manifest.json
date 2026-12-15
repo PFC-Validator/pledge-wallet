@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Pledge Wallet",
-  "version": "0.5.4",
+  "version": "0.6.0",
   "minimum_chrome_version": "116",
   "description": "Review and sign Cosmos transactions from HTTPS sites with per-site and per-chain approval.",
   "icons": {
@@ -17,7 +17,7 @@
     "service_worker": "launcher.js"
   },
   "content_security_policy": {
-    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; frame-ancestors 'none'"
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src https://rpc.pledge-v2.pfc.zone; frame-ancestors 'none'"
   },
   "content_scripts": [
     {

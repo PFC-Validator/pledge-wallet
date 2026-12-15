@@ -1,3 +1,4 @@
+import { relay } from "../registry-relay.ts"
 import { senderOrigin } from "../sender.ts"
 
 // Keep the signer alive in a small independent window when focus moves back to a dApp.
@@ -52,6 +53,18 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") return openWallet()
 })
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (
+    message?.kind === "registry" &&
+    sender.id === chrome.runtime.id &&
+    sender.frameId === 0 &&
+    sender.url === chrome.runtime.getURL("wallet.html")
+  ) {
+    relay(message.path, message.tx).then(
+      (result) => reply({ result }),
+      () => reply({ error: true }),
+    )
+    return true
+  }
   if (message !== "open-pledge" || !senderOrigin(sender, chrome.runtime.id)) return
   ensureWallet().then(
     ({ tabId }) => reply({ tabId }),

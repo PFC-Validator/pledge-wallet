@@ -1,3 +1,5 @@
+import { PublicRegistry } from "./RegistryPanel"
+import type { Account } from "./account"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { ChevronLeft, ChevronRight, Coins, Plus } from "lucide-react"
 import { tokens, thumbnail, tokenFields, type Token } from "./tokenStore"
@@ -15,7 +17,19 @@ function Logo({ pixels }: { pixels?: Token["pixels"] }) {
   )
 }
 
-export function LocalTokens({ account, back }: { account: string; back: () => void }) {
+export function LocalTokens({
+  signer,
+  back,
+  download,
+  online,
+}: {
+  signer: Account
+  back: () => void
+  download: (name: string, contents: string) => void
+  online: boolean
+}) {
+  const account = signer.address
+  const [registry, setRegistry] = useState(false)
   const [list, setList] = useState<Token[]>([])
   const [mode, setMode] = useState<"list" | "add" | Token>("list")
   const [pixels, setPixels] = useState<Token["pixels"]>()
@@ -93,7 +107,16 @@ export function LocalTokens({ account, back }: { account: string; back: () => vo
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     heading.current?.focus()
-  }, [mode])
+  }, [mode, registry])
+  if (registry)
+    return (
+      <PublicRegistry
+        account={signer}
+        tokens={list}
+        back={() => setRegistry(false)}
+        download={download}
+      />
+    )
   return (
     <section className="tx tokenManager" aria-label="My tokens">
       <div className="row">
@@ -116,6 +139,11 @@ export function LocalTokens({ account, back }: { account: string; back: () => vo
       </p>
       {mode === "list" ? (
         <>
+          {online && (
+            <button className="secondary" onClick={() => setRegistry(true)}>
+              Public registry <ChevronRight />
+            </button>
+          )}
           {!busy && ready && !list.length && (
             <p className="tokenEmpty">
               Add a token by chain ID and denomination or contract address.

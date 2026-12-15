@@ -32,9 +32,15 @@ type Status = {
 type Result = { response: { code: number; value: string | null; height: string } }
 const hex = (data: Uint8Array) =>
   Array.from(data, (b) => b.toString(16).padStart(2, "0")).join("")
-export function rpc(c: Chain, signal: AbortSignal) {
+export function rpc(
+  c: Chain,
+  signal: AbortSignal,
+  relay?: (path: string) => Promise<unknown>,
+) {
   let height: bigint | undefined
   async function get<T>(path: string): Promise<T> {
+    signal.throwIfAborted()
+    if (relay) return (await relay(path)) as T
     const r = await fetch(c.rpc + path, {
       signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
       redirect: "error",
@@ -90,5 +96,27 @@ export function rpc(c: Chain, signal: AbortSignal) {
     })
     return new TextDecoder("utf-8", { fatal: true }).decode(res.data)
   }
-  return { head, check, smartText }
+  async function pin(
+    a: string,
+    id: string,
+    checksum: string,
+    anchor: string,
+    hash: string,
+  ) {
+    const at = await head()
+    if (at < BigInt(anchor)) throw Error("RPC is behind the registry deployment.")
+    const [block, code] = await Promise.all([
+      get<{ block_id: { hash: string } }>("/block?height=" + anchor),
+      wasm.CodeInfo({ codeId: BigInt(id) }),
+      check(a, id),
+    ])
+    if (
+      block.block_id.hash !== hash ||
+      String(code.codeId) !== id ||
+      hex(code.checksum) !== checksum
+    )
+      throw Error("Unexpected registry chain or code checksum.")
+    return at
+  }
+  return { head, check, smartText, pin, transport }
 }

@@ -1,6 +1,6 @@
 # Wallet, Explorer and chain metadata registry
 
-This CosmWasm contract has one owner and three independently versioned sets of data. Use a smart query over CometBFT RPC to read them. The contract holds no wallet keys. The owner can enable a submission fee for basic listings. Client integration and deployment are separate steps.
+This CosmWasm contract has one owner and three independently versioned sets of data. Use a smart query over CometBFT RPC to read them. The contract holds no wallet keys. The owner can enable a submission fee for basic listings. The [Pledge-2 deployment record](deployments/pledge-2.json) contains the contract address, Wasm checksum, six confirmed transaction hashes, fees and verification block for v0.3.0. Code ID 4111 holds Pledge-2 and Terra records on the Pledge-2 rehearsal lane. No Terra mainnet transaction was required.
 
 | Query | Initial revision | Write message | Purpose |
 | --- | --- | --- | --- |

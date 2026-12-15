@@ -66,8 +66,9 @@ configured Pledge network.
 
 The wallet supports selected direct transactions and a narrower set of
 secp256k1 Amino transactions, plus secp256k1 ADR-36 messages. It makes no
-balance queries and does not broadcast. A site or anyone holding an exported
-signed transaction can submit it.
+balance queries. Website and manual signatures are returned for external
+submission. The rehearsal extension can also broadcast a registry submission
+after the user reviews and approves it in My tokens.
 
 ## Accounts and backups
 
@@ -89,6 +90,12 @@ wallet, including during setup and recovery. Site requests do not restart
 the timer. Locking closes all wallets
 and discards unsaved changes.
 
+## Public registry boundary
+
+Token preferences are unencrypted browser data, separate from backups and signing inputs. The public registry is optional. The signer document and standalone file keep direct networking disabled. The extension worker accepts registry requests only from the top-level wallet document. It contacts one fixed HTTPS RPC, omits credentials and rejects redirects. The selected node remains a trust assumption. The pinned block, Wasm checksum, code ID, address, chain and lane checks do not independently prove consensus. The registry cannot set network permissions or change signing displays.
+
+Browsing exposes the client IP to the RPC. A submission lookup also exposes the publisher and subject. Only the rehearsal build may sign and broadcast the explicit listing action. This operation is unavailable to sites. A listing references public image bytes by URI and digest. Clients must treat remote media and metadata as untrusted. Basic contributions stay hidden unless the user opts in. Blocking and removal cannot erase public history.
+
 ## Implementation boundaries
 
 | Responsibility | Components |
@@ -97,6 +104,7 @@ and discards unsaved changes.
 | Network policy and review | `pledge/networks.ts`, `pledge/connections.tsx`, `pledge/promptLimits.ts`, `pledge/revocation.ts` |
 | Transaction and message signing | `pledge/direct.ts`, `pledge/amino.ts`, `pledge/transaction.ts`, `pledge/validatorEdit.ts` |
 | Key material and recovery | `pledge/account.ts`, `pledge/algorithms.ts`, `pledge/Wallets.tsx`, `pledge/CheckBackup.tsx`, `pledge/savedCopy.ts` |
+| Public registry, relay and rehearsal submissions | `pledge/RegistryPanel.tsx`, `pledge/publicRegistry.ts`, `pledge/registry-rpc.ts`, `pledge/registry-pin.ts`, `pledge/registry-relay.ts`, `pledge/registrySigning.ts` |
 | Manual exports, locking and release packaging | `pledge/main.tsx`, `pledge/packaging.mjs`, `pledge/build.mjs`, `pledge/extension/manifest.json` |
 
 The extension and standalone builds must keep signing code and secrets separate

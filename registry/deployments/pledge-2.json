@@ -1,0 +1,88 @@
+{
+  "contract": "pledge-portfolio-registry",
+  "version": "0.3.0",
+  "wallet_commit": "b401db9be0fdf59f0e93f2e73d577577e87a9204",
+  "wasm_sha256": "a98d117f1214139d0149647d3f8aff37c3ae3a2d74c2f1d0dd0dcfb474e4fcb3",
+  "lane": "pledge-2",
+  "chain_id": "pledgeway-rehearsal-1",
+  "rpc": [
+    "https://rpc.pledge-v2.pfc.zone",
+    "https://rpc-2.pledge-v2.pfc.zone"
+  ],
+  "owner": "terra1hr7svdp2rga9vf3ry95sx7g5wyspgwmg94qac8",
+  "admin": "terra1hr7svdp2rga9vf3ry95sx7g5wyspgwmg94qac8",
+  "source": {
+    "url": "https://github.com/cosmos/chain-registry",
+    "branch": "master",
+    "commit": "e9e9013ad0a1cc7cd9f1d2c85da9079324c9f4cf",
+    "timestamp": 1797258222
+  },
+  "records": {
+    "pledge-2": {
+      "source": "Pledge-2 RPC, staking and node parameters, PFC Explorer lane configuration",
+      "network_type": "testnet",
+      "assets": 1
+    },
+    "terra2": {
+      "sources": [
+        "https://chains.cosmos.directory/terra2/chain",
+        "https://chains.cosmos.directory/terra2/assetlist",
+        "https://chains.cosmos.directory/terra2/versions"
+      ],
+      "chain_id": "phoenix-1",
+      "assets": 63,
+      "versions": 15
+    }
+  },
+  "publication_count": 4,
+  "initial_policy": {
+    "admins": [],
+    "maintainers": [],
+    "submission_fee": null
+  },
+  "address": "terra17884sxgxfcyz22f2k9hnvwqs4w0ckrdjpmkpdpxhcv7ukzpcpgmq0twqq2",
+  "code_id": "4111",
+  "initial_revision": 4,
+  "transactions": [
+    {
+      "action": "store",
+      "hash": "DA2539BC1C1FF5D2E760FC1FAE38726FCEB39F08548DF6C882254C4868F6A47F",
+      "height": "24197902",
+      "fee_uluna": 96417
+    },
+    {
+      "action": "init",
+      "hash": "E6DD0E161780ABBD214F9EDCCC308DA3AB4EFD7C8F685A04163790E69943D30E",
+      "height": "24197908",
+      "fee_uluna": 5563
+    },
+    {
+      "action": "batch1",
+      "hash": "D14A541DD1587F3ECB852A7D580B91705C11EFC4B03D006F877B801E93E6CE6C",
+      "height": "24197916",
+      "fee_uluna": 10409
+    },
+    {
+      "action": "batch2",
+      "hash": "B76A9FC790E2B373DB30C1B10D70081E5B3D0D52330278C2D6D956DA3DEE1DD4",
+      "height": "24197917",
+      "fee_uluna": 124268
+    },
+    {
+      "action": "batch3",
+      "hash": "7E8BA4B47E6DFE87F048910BCDC2A1060EA649A6D1DF9C42A0B6A0FA794158EC",
+      "height": "24197919",
+      "fee_uluna": 147885
+    },
+    {
+      "action": "batch4",
+      "hash": "41C3D8B24E83004879BD0A0CEA1B46959190A1F9BB9D192EDD1CACD7A8EBF9C8",
+      "height": "24197924",
+      "fee_uluna": 108200
+    }
+  ],
+  "fees_uluna": 492742,
+  "verified_height": "24197925",
+  "verified_block": "A9DC34FAA40819C3AD61995DB7F49C50A2252981A632D3C44A99F44F350BDB0E",
+  "publications_sha256": "3bbb852a404ed7cb9ddde31a85bd61d6df61f5d316259c3bc77e22b199864ab8"
+}
