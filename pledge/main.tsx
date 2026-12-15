@@ -1,3 +1,4 @@
+import { LocalTokens } from "./LocalTokens"
 import { useReviewReady } from "./reviewDecision"
 import { reviewRemaining } from "./reviewTime"
 import { takeFormData } from "./privateForm"
@@ -13,6 +14,7 @@ import {
   ArrowUpRight,
   Check,
   Copy as CopyIcon,
+  Coins,
   Download,
   FileKey2,
   KeyRound,
@@ -89,7 +91,7 @@ function Copy({ text, label }: { text: string; label: string }) {
   )
 }
 
-type Panel = "home" | "backup" | "restore" | "saved" | "qr"
+type Panel = "tokens" | "home" | "backup" | "restore" | "saved" | "qr"
 
 function AccountPanel({
   panel,
@@ -282,6 +284,9 @@ function AccountPanel({
               <button onClick={manage}>
                 <Layers />
                 Wallets <ChevronRight className="next" aria-hidden="true" />
+              </button>
+              <button className="secondary" onClick={() => setPanel("tokens")}>
+                <Coins /> My tokens <ChevronRight className="next" aria-hidden="true" />
               </button>
               <button className="secondary" onClick={() => setPanel("backup")}>
                 <Download />
@@ -800,6 +805,13 @@ function Wallet() {
             open={(a, root, name) => change(addAccount(book, a, root, name))}
           />
         )}
+        {panel === "tokens" && account && (
+          <LocalTokens
+            key={account.address}
+            account={account.address}
+            back={() => setPanel("home")}
+          />
+        )}
         {manage && book && !setup && (
           <Wallets
             book={book}
@@ -822,7 +834,7 @@ function Wallet() {
         <div
           className={hub ? "layout hubLayout" : "layout"}
           key={session}
-          hidden={!!setup || manage}
+          hidden={!!setup || manage || panel === "tokens"}
         >
           <div hidden={(!!prompt && !!account) || compose}>
             <AccountPanel

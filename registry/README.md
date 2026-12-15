@@ -1,6 +1,6 @@
 # Wallet, Explorer and chain metadata registry
 
-This CosmWasm contract has one owner and three independently versioned sets of data. Use a smart query over CometBFT RPC to read them. The contract accepts no funds, sends no messages and holds no wallet keys. Client integration and deployment are separate steps.
+This CosmWasm contract has one owner and three independently versioned sets of data. Use a smart query over CometBFT RPC to read them. The contract holds no wallet keys. The owner can enable a submission fee for basic listings. Client integration and deployment are separate steps.
 
 | Query | Initial revision | Write message | Purpose |
 | --- | --- | --- | --- |
@@ -9,7 +9,60 @@ This CosmWasm contract has one owner and three independently versioned sets of d
 | `{"directory":{}}` | 0 | `publish_metadata` | Home chain, registered names, shared metadata revision and memo-key availability |
 | `{"config":{}}` | — | Ownership operations below | Current `owner` and pending `new_owner` |
 
-Each publication must include its own current `expected_revision`. The owner or the chain's privileged sudo entry point can publish. Each change increments only the corresponding revision. Acceptance of a new owner advances all three revisions to invalidate outstanding drafts.
+Each publication must include its own current `expected_revision`. The owner and the chain's privileged sudo entry point can publish all three sets. Delegates can update metadata as described below. Each change increments only the corresponding revision. Acceptance of a new owner advances all three revisions to invalidate outstanding drafts.
+
+## Community listings in 0.3.0
+
+The public registry has two trust levels. **Verified** is the default. **Basic** is visible to clients that opt in with `trust_all: true`. A basic entry can coexist with an approved one for the same token. Preserve the trust label, publisher and exact identity in the UI. Never merge by symbol. A registry decision describes metadata review only. Local wallet preferences stay outside this contract.
+
+| Role | Metadata operations |
+| --- | --- |
+| Publisher (any address) | Submit or update its own basic entry |
+| Maintainer | Publish verified entries, approve a publisher revision, revoke approval and upsert batches |
+| Admin | All maintainer operations plus removal, blocking, reinstatement, global memo keys and maintainer appointments |
+| Owner | All admin operations plus admin appointments, fee policy, menus and ownership transfer |
+
+Query `{"policy":{}}` for admins, maintainers and the optional fee. Use `config` for the owner. Assign a delegate with `{"set_role":{"address":"<address>","role":"maintainer"}}`. The other role values are `admin` and `publisher` (remove delegation). Only the owner can change an admin's role. There are up to 64 delegates. Ownership acceptance clears the incoming owner's delegated role and leaves other delegates and existing approvals intact.
+
+Publishers pay no contract fee by default. Only the owner can configure one, for example with `{"set_submission_fee":{"fee":{"denom":"uluna","amount":"1000"}}}`. If enabled, a publisher must attach exactly that coin to each submission. The contract forwards it to the current owner. Set `fee` to `null` to disable it. Delegate and owner submissions, other operations and instantiation reject funds. Chain transaction fees are separate.
+
+### Submit and review a token
+
+1. Identify the entry by a registry name, kind and ID. For an asset, use its exact base denomination. The parent chain must already be verified. Query the current state for the submitting address.
+
+   ```json
+   {"listing_status":{"subject":{"chain_name":"pledge-2","kind":"asset","id":"uexample"},"publisher":"<address>"}}
+   ```
+
+2. Start with [the example submission](examples/submit-asset.json). Replace the sample document, image URI and placeholder digest. Use `publisher_revision` as `expected_revision` (zero for a new entry). Delegates and the owner also supply the current `state.decision` as `expected_decision` because their writes are immediately verified. Public edits preserve the prior approved revision until the new one is reviewed.
+
+   The document is base64 of a UTF-8 JSON object, up to 24 KiB before encoding. The optional `image` contains an HTTPS or IPFS URI and the SHA-256 of the referenced bytes as 64 hexadecimal characters. The contract records the claim without retrieving the file. Verify the bytes before displaying an image. Optional `source` text is limited to 256 bytes. Submitted data and history are public and persistent.
+
+3. Read `listing` with the same subject, publisher and `trust_all: true`. Review the exact returned revision. A maintainer can approve the first submission for a previously undecided subject as follows.
+
+   ```json
+   {"moderate_listing":{"subject":{"chain_name":"pledge-2","kind":"asset","id":"uexample"},"expected_decision":0,"action":{"approve":{"publisher":"<address>","revision":1}}}}
+   ```
+
+   Use the latest decision and publisher revision from the chain for every action. Decisions use the subject's event sequence, so the approval in this example sets the decision to 2. A stale approval fails. Re-read and review before retrying.
+
+4. Query the default view or opt into community entries.
+
+   ```json
+   {"listings":{"chain_name":"pledge-2","kind":"asset","limit":10}}
+   ```
+
+   ```json
+   {"listings":{"chain_name":"pledge-2","kind":"asset","trust_all":true,"limit":10}}
+   ```
+
+   Responses contain `listings` and `next`. Pass the opaque cursor as `start_after` with the same filters until `next` is null, even after an empty page. Limits range from 1 to 30. The opt-in view includes the approved entry plus each publisher's latest distinct contribution. Use `listing` with only the subject for a single verified result. Verified changes to chain, asset, version and IBC records also update the existing directory queries. Basic submissions leave the directory revision unchanged.
+
+### Other records and moderation
+
+For `chain`, use the registry name as ID. For `version`, use the release name. For `ibc`, use the counterparty name. A `collection`, `contract`, `validator` or `dapp` profile includes a matching `id` and a nonempty `name`.
+
+Other moderation actions require a top-level `reason` inside `moderate_listing` (1–256 bytes). Use `{"revoke":{}}` to withdraw verification, `{"remove":{"publisher":"<address>","revision":1}}` to remove a particular live revision, or `{"block":{}}` to hide the entire subject and prevent new submissions and imports. Blocking a chain also hides its child records. `{"reinstate":{}}` lifts the block. Eligible basic entries become visible again and verification requires a new decision. Use `listing_history` with the subject and a one-based `sequence` for the original action, actor, height and state. Removal cannot erase past transactions or history.
 
 ## Deployment example
 
@@ -40,7 +93,7 @@ The contract still accepts the v1 `manifest` query and `controller` remains the 
 
 | Operation | Who can perform it | Result |
 | --- | --- | --- |
-| Publish a menu or metadata | Current owner through execute, or chain authority through sudo | Same revision checks and record validation on both paths |
+| Publish a menu | Current owner through execute, or chain authority through sudo | Same revision checks and record validation on both paths |
 | Nominate or replace a nominee | Current owner | The owner retains authority until acceptance |
 | Cancel a transfer | Current owner | Clears the pending nominee |
 | Accept ownership | Latest nominee only | Emits previous and new owner, clears nomination, advances revisions |

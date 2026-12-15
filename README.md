@@ -4,9 +4,15 @@ Review and sign supported Cosmos transactions in a Chrome extension. Terra (`pho
 
 **Use disposable accounts while testing.** The wallet can sign real transactions. Keep funded recovery phrases and validator consensus keys out of test profiles.
 
+## Personal tokens and images
+
+Open an account, select **My tokens → Add token**, and enter the chain ID, base denomination or contract address, name, symbol and decimals. Optionally choose a PNG, JPEG or WebP image up to 1 MB and 4096 pixels per side. Select **Save locally**. Open a saved row to edit the label, replace or remove the image, or remove the entry. Each address can have up to 64 entries, keyed by chain ID and denomination or contract address. Networks that share an ID also share that namespace.
+
+These are display preferences in My tokens. They do not create a token, fetch balances, alter signing details or publish anything. The browser profile keeps unencrypted IndexedDB records and 80 × 80 thumbnails. Anyone with access to the profile may be able to read them. Locking the wallet or forgetting a saved wallet leaves them in place. They are excluded from wallet backups. Clearing browser data can erase them.
+
 ## Registry contract
 
-The [CosmWasm registry guide](registry/README.md) covers wallet tabs, Explorer pages, ownership transfer and chain metadata. The contract can be built and tested independently of the wallet.
+The [CosmWasm registry guide](registry/README.md) covers wallet tabs, Explorer pages, ownership transfer, basic community submissions and maintainer verification. Public submissions use the contract API. The wallet does not yet sync public listings. The contract can be built and tested independently of the wallet.
 
 ## Open the wallet
 

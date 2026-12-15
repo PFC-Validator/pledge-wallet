@@ -1,0 +1,15 @@
+{
+  "submit_listing": {
+    "subject": {
+      "chain_name": "pledge-2",
+      "kind": "asset",
+      "id": "uexample"
+    },
+    "expected_revision": 0,
+    "document": "eyJiYXNlIjoidWV4YW1wbGUiLCJkaXNwbGF5IjoiZXhhbXBsZSIsIm5hbWUiOiJFeGFtcGxlIiwic3ltYm9sIjoiRVgiLCJ0eXBlX2Fzc2V0Ijoic2RrLmNvaW4iLCJkZW5vbV91bml0cyI6W3siZGVub20iOiJ1ZXhhbXBsZSIsImV4cG9uZW50IjowfSx7ImRlbm9tIjoiZXhhbXBsZSIsImV4cG9uZW50Ijo2fV19",
+    "image": {
+      "uri": "https://example.org/token.png",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+}

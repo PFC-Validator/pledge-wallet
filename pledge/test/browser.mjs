@@ -1,3 +1,4 @@
+import { testTokens } from "./tokens.mjs"
 import { testCollection } from "./collection.mjs"
 import { createTestWallet, recoverTestWallet } from "./setup.mjs"
 import metadata from "../package.json" with { type: "json" }
@@ -105,6 +106,7 @@ try {
     assert.equal(await address(), original)
     await page.waitForFunction(() => document.hasFocus())
   }
+  if (!legacy) await testTokens(page, "add")
   await click("Receive")
   await click("Close QR code")
   await click("Save encrypted backup")
@@ -120,6 +122,12 @@ try {
   const backup = await save("Download backup")
   assert.ok(!backup.toString().includes(password))
   await click("Lock wallet")
+  if (!legacy) {
+    await recoverTestWallet(page)
+    assert.notEqual(await address(), original)
+    await testTokens(page, "other")
+    await click("Lock wallet")
+  }
   await click("Restore from file")
   await page.locator('input[type="file"]').setInputFiles({
     name: "wallet.json",
@@ -128,6 +136,7 @@ try {
   })
   await fill("password", password)
   await click("Unlock account")
+  if (!legacy) await testTokens(page, "restore")
   assert.equal(await address(), original)
   assert.equal(await page.locator("aside").count(), 1)
   if (extension) await click("New transaction")

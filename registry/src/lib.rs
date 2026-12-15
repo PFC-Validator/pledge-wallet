@@ -1,13 +1,17 @@
-//! Declarative wallet and explorer menus. No user funds or outbound calls.
+//! Declarative wallet and explorer menus. Optional submission fees go directly to the owner.
 use cosmwasm_std::{
     entry_point, from_json, to_json_binary, to_json_vec, Addr, Binary, Deps, DepsMut, Env, Event,
     MessageInfo, Response, StdError, StdResult, Storage,
 };
 use serde::{Deserialize, Serialize};
 mod explorer;
+mod listings;
 mod metadata;
+mod roles;
 use explorer::{Explorer, Page};
+use listings::{Browse, Import, Moderation, Subject, Submission};
 use metadata::Update;
+use roles::{Policy, Role};
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -31,6 +35,15 @@ pub struct Init {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Execute {
+    SetRole {
+        address: String,
+        role: Role,
+    },
+    SetSubmissionFee {
+        fee: Option<cosmwasm_std::Coin>,
+    },
+    SubmitListing(Submission),
+    ModerateListing(Moderation),
     PublishMetadata(Update),
     PublishExplorer {
         expected_revision: u32,
@@ -51,7 +64,7 @@ pub enum Execute {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum SudoMsg {
-    PublishMetadata(Update),
+    PublishMetadata(Box<Update>),
     PublishExplorer {
         expected_revision: u32,
         pages: Vec<Page>,
@@ -65,6 +78,22 @@ pub enum SudoMsg {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Query {
+    Policy {},
+    ListingStatus {
+        subject: Subject,
+        publisher: Option<String>,
+    },
+    ListingHistory {
+        subject: Subject,
+        sequence: u32,
+    },
+    Listing {
+        subject: Subject,
+        publisher: Option<String>,
+        #[serde(default)]
+        trust_all: bool,
+    },
+    Listings(Browse),
     Wallet {},
     Explorer {},
     Manifest {},
@@ -229,15 +258,31 @@ pub fn instantiate(deps: DepsMut, env: Env, info: MessageInfo, init: Init) -> St
 }
 
 #[entry_point]
-pub fn execute(deps: DepsMut, _env: Env, info: MessageInfo, msg: Execute) -> StdResult<Response> {
-    nonpayable(&info)?;
+pub fn execute(deps: DepsMut, env: Env, info: MessageInfo, msg: Execute) -> StdResult<Response> {
+    if !matches!(msg, Execute::SubmitListing(_)) {
+        nonpayable(&info)?;
+    }
     let mut m = read(deps.storage)?;
+    let height = env.block.height;
     match msg {
+        Execute::SetRole { address, role } => roles::set_role(deps, &m, info.sender, address, role),
+        Execute::SetSubmissionFee { fee } => roles::set_fee(deps.storage, &m, info.sender, fee),
+        Execute::SubmitListing(sub) => listings::submit(deps, &m, height, info, sub),
+        Execute::ModerateListing(change) => listings::moderate(deps, &m, height, info, change),
         Execute::PublishMetadata(update) => {
-            m.assert_owner(&info.sender)?;
-            Ok(metadata::publish(deps.storage, &m, update)?
-                .add_attribute("authority", "owner")
-                .add_attribute("sender", info.sender))
+            let role = Policy::read(deps.storage)?.role(&m, &info.sender);
+            role.require(update.removes() || update.global())?;
+            Ok(metadata::publish(
+                deps.storage,
+                &m,
+                update,
+                Some(Import {
+                    actor: info.sender.as_str(),
+                    height,
+                }),
+            )?
+            .add_attribute("authority", role.label())
+            .add_attribute("sender", info.sender))
         }
         Execute::PublishExplorer {
             expected_revision,
@@ -300,6 +345,7 @@ pub fn execute(deps: DepsMut, _env: Env, info: MessageInfo, msg: Execute) -> Std
                 .add_attribute("metadata_revision", directory.revision.to_string());
             explorer.save(deps.storage)?;
             directory.save(deps.storage)?;
+            Policy::on_handoff(deps.storage, &m.owner)?;
             deps.storage.remove(NOMINEE);
             Ok(response
                 .add_attribute("action", "accept_ownership")
@@ -313,10 +359,18 @@ pub fn execute(deps: DepsMut, _env: Env, info: MessageInfo, msg: Execute) -> Std
 }
 
 #[entry_point]
-pub fn sudo(deps: DepsMut, _env: Env, msg: SudoMsg) -> StdResult<Response> {
+pub fn sudo(deps: DepsMut, env: Env, msg: SudoMsg) -> StdResult<Response> {
     let m = read(deps.storage)?;
     let result = match msg {
-        SudoMsg::PublishMetadata(update) => metadata::publish(deps.storage, &m, update)?,
+        SudoMsg::PublishMetadata(update) => metadata::publish(
+            deps.storage,
+            &m,
+            *update,
+            Some(Import {
+                actor: "@sudo",
+                height: env.block.height,
+            }),
+        )?,
         SudoMsg::Publish {
             expected_revision,
             tabs,
@@ -333,6 +387,19 @@ pub fn sudo(deps: DepsMut, _env: Env, msg: SudoMsg) -> StdResult<Response> {
 pub fn query(deps: Deps, _env: Env, msg: Query) -> StdResult<Binary> {
     let m = read(deps.storage)?;
     match msg {
+        Query::Policy {} => to_json_binary(&Policy::read(deps.storage)?),
+        Query::ListingStatus { subject, publisher } => {
+            listings::status(deps.storage, subject, publisher)
+        }
+        Query::ListingHistory { subject, sequence } => {
+            listings::history(deps.storage, subject, sequence)
+        }
+        Query::Listing {
+            subject,
+            publisher,
+            trust_all,
+        } => listings::one(deps.storage, subject, publisher, trust_all),
+        Query::Listings(q) => listings::browse(deps.storage, q),
         Query::Directory {} => to_json_binary(&metadata::directory(deps.storage, &m)?),
         Query::Metadata { chain_name } => metadata::summary(deps.storage, &m, chain_name),
         Query::Chain { chain_name } => metadata::one(deps.storage, &m, chain_name, "chain", ""),
@@ -382,3 +449,6 @@ pub fn query(deps: Deps, _env: Env, msg: Query) -> StdResult<Binary> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod trust_tests;

@@ -944,3 +944,59 @@ input[type="checkbox"] {
     content: "Pledge Wallet hides private information when printing.";
   }
 }
+
+.tokenManager {
+  max-width: 480px;
+  margin: 0 auto;
+  min-width: 0;
+}
+.tokenManager h2:focus {
+  outline: none;
+}
+.tokenManager > p {
+  font-size: 14px;
+}
+.tokenManager .tokenEmpty {
+  padding: 18px;
+  text-align: center;
+  border: 1px dashed #b5b9cc;
+  border-radius: 12px;
+}
+.tokenRow,
+.tokenImage {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.tokenImage {
+  grid-template-columns: 42px minmax(0, 1fr);
+}
+.tokenLogo {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  background: #eef0ff;
+  color: var(--accent);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.tokenLogo canvas {
+  width: 40px;
+  height: 40px;
+}
+.tokenRow small,
+.tokenRow code {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 400;
+  margin-top: 4px;
+}
+.tokenManager input:read-only:not([type="file"]) {
+  color: var(--muted);
+  background: #f6f5f0;
+}

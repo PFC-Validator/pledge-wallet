@@ -1,0 +1,275 @@
+import { useEffect, useRef, useState, type FormEvent } from "react"
+import { ChevronLeft, ChevronRight, Coins, Plus } from "lucide-react"
+import { tokens, thumbnail, tokenFields, type Token } from "./tokenStore"
+
+function Logo({ pixels }: { pixels?: Token["pixels"] }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    if (pixels && canvas.current)
+      canvas.current.getContext("2d")?.putImageData(new ImageData(pixels, 80, 80), 0, 0)
+  }, [pixels])
+  return (
+    <span className="tokenLogo" aria-hidden="true">
+      {pixels ? <canvas width={80} height={80} ref={canvas} /> : <Coins />}
+    </span>
+  )
+}
+
+export function LocalTokens({ account, back }: { account: string; back: () => void }) {
+  const [list, setList] = useState<Token[]>([])
+  const [mode, setMode] = useState<"list" | "add" | Token>("list")
+  const [pixels, setPixels] = useState<Token["pixels"]>()
+  const [error, setError] = useState("")
+  const [imageError, setImageError] = useState("")
+  const [busy, setBusy] = useState(true)
+  const [ready, setReady] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const editing = typeof mode === "object" ? mode : undefined
+  useEffect(() => {
+    let active = true
+    tokens(account)
+      .then((rows) => {
+        if (active) {
+          setList(rows)
+          setReady(true)
+        }
+      })
+      .catch(() => {
+        if (active) setError("Local storage unavailable in this browser profile.")
+      })
+      .finally(() => {
+        if (active) setBusy(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [account])
+  function change(next: typeof mode) {
+    setPixels(typeof next === "object" ? next.pixels : undefined)
+    setError("")
+    setImageError("")
+    setMode(next)
+  }
+  async function update(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault()
+    if (busy || !ready || (event && imageError)) return
+    if (
+      !event &&
+      (!editing || !confirm("Remove this local token and its image from this browser?"))
+    )
+      return
+    setBusy(true)
+    setError("")
+    try {
+      const after = event
+        ? {
+            ...tokenFields(new FormData(event.currentTarget)),
+            account,
+            pixels,
+            version: crypto.randomUUID(),
+          }
+        : undefined
+      setList(await tokens(account, { before: editing, after }))
+      change("list")
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function image(file: File) {
+    setBusy(true)
+    setError("")
+    try {
+      setPixels(await thumbnail(file))
+      setImageError("")
+    } catch (e) {
+      setImageError((e as Error).message)
+    } finally {
+      if (fileInput.current) fileInput.current.value = ""
+      setBusy(false)
+    }
+  }
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    heading.current?.focus()
+  }, [mode])
+  return (
+    <section className="tx tokenManager" aria-label="My tokens">
+      <div className="row">
+        <h2 tabIndex={-1} ref={heading}>
+          {mode === "list" ? "My tokens" : editing ? "Edit token" : "Add token"}
+        </h2>
+        <button
+          className="sub"
+          disabled={busy && ready}
+          onClick={() => (mode === "list" ? back() : change("list"))}
+        >
+          <ChevronLeft />
+          Back
+        </button>
+      </div>
+      <p>
+        <strong>Local only.</strong> Saved for this account in this browser profile.
+        Anyone using this profile can access this data. Tokens stay out of backups and
+        signing reviews.
+      </p>
+      {mode === "list" ? (
+        <>
+          {!busy && ready && !list.length && (
+            <p className="tokenEmpty">
+              Add a token by chain ID and denomination or contract address.
+            </p>
+          )}
+          {list.map((t) => (
+            <button
+              className="secondary tokenRow"
+              key={t.version}
+              onClick={() => change(t)}
+              aria-label={"Edit " + t.symbol + " on " + t.chain}
+            >
+              <Logo pixels={t.pixels} />
+              <span>
+                <b>
+                  <bdi>{t.symbol}</bdi>
+                </b>{" "}
+                · <bdi>{t.name}</bdi>
+                <small>
+                  {t.chain} · {t.decimals} decimals
+                </small>
+                <code>{t.denom}</code>
+              </span>
+              <ChevronRight />
+            </button>
+          ))}
+          <button disabled={busy || !ready} onClick={() => change("add")}>
+            <Plus />
+            Add token
+          </button>
+        </>
+      ) : (
+        <form autoComplete="off" onSubmit={update}>
+          <label>
+            Chain ID
+            <input
+              name="chain"
+              required
+              readOnly={!!editing}
+              defaultValue={editing?.chain}
+              placeholder="phoenix-1"
+              maxLength={64}
+            />
+          </label>
+          <label>
+            Base denom or contract address
+            <input
+              name="denom"
+              required
+              readOnly={!!editing}
+              defaultValue={editing?.denom}
+              placeholder="uluna, ibc/… or terra1…"
+              maxLength={512}
+            />
+          </label>
+          <label>
+            Token name
+            <input
+              name="name"
+              required
+              defaultValue={editing?.name}
+              maxLength={64}
+              placeholder="Luna"
+            />
+          </label>
+          <div className="pair">
+            <label>
+              Symbol
+              <input
+                name="symbol"
+                required
+                defaultValue={editing?.symbol}
+                placeholder="LUNA"
+                maxLength={20}
+              />
+            </label>
+            <label>
+              Decimals
+              <input
+                name="decimals"
+                required
+                inputMode="numeric"
+                maxLength={2}
+                defaultValue={editing?.decimals}
+                placeholder="6"
+              />
+            </label>
+          </div>
+          <div className="tokenImage">
+            <Logo pixels={pixels} />
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => fileInput.current?.click()}
+            >
+              {pixels ? "Replace image" : "Choose image"}
+            </button>
+            <input
+              hidden
+              aria-label="Token image"
+              ref={fileInput}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              disabled={busy}
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f) void image(f)
+              }}
+            />
+          </div>
+          {imageError && (
+            <div>
+              <p role="alert">{imageError}</p>
+              <button
+                type="button"
+                className="sub"
+                disabled={busy}
+                onClick={() => setImageError("")}
+              >
+                {pixels ? "Keep current image" : "Continue without image"}
+              </button>
+            </div>
+          )}
+          <small>
+            Optional PNG, JPEG or WebP up to 1 MB. Only a thumbnail is saved.
+          </small>
+          {pixels && (
+            <button
+              type="button"
+              className="sub"
+              disabled={busy}
+              onClick={() => {
+                setPixels(undefined)
+                setImageError("")
+              }}
+            >
+              Remove image
+            </button>
+          )}
+          <button disabled={busy || !!imageError}>Save locally</button>
+          {editing && (
+            <button
+              type="button"
+              className="sub"
+              disabled={busy}
+              onClick={() => void update()}
+            >
+              Remove token
+            </button>
+          )}
+        </form>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  )
+}

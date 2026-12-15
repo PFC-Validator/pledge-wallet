@@ -1,6 +1,9 @@
 //! Chain Registry v1 documents. Only identity and indexing fields are decoded.
 //! Original JSON bytes retain extension fields and decimal numbers exactly.
-use super::{next_revision, Manifest};
+use super::{
+    listings::{self, Import, Kind, Subject},
+    next_revision, Manifest,
+};
 use cosmwasm_std::{
     from_json, to_json_binary, to_json_vec, Binary, Response, StdError, StdResult, Storage,
 };
@@ -17,11 +20,12 @@ const MAX_RECORDS: usize = 32;
 const MAX_INDEX: usize = 128 * 1024;
 const MAX_RESULT: usize = 96 * 1024;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Update {
     expected_revision: u32,
     chain_name: String,
+    source: Option<String>,
     chain: Option<Binary>,
     #[serde(default)]
     assets: Vec<Binary>,
@@ -198,7 +202,106 @@ fn record_key(kind: &str, doc: &Binary, chain: &str) -> StdResult<String> {
     }
 }
 
-pub(super) fn publish(s: &mut dyn Storage, m: &Manifest, u: Update) -> StdResult<Response> {
+impl Update {
+    pub fn removes(&self) -> bool {
+        !(self.remove_assets.is_empty()
+            && self.remove_versions.is_empty()
+            && self.remove_ibc.is_empty())
+    }
+    pub fn global(&self) -> bool {
+        self.memo_keys.is_some()
+    }
+}
+
+fn validate_chain(doc: &Binary, dir: &Directory, m: &Manifest, name: &str) -> StdResult<()> {
+    let c: Chain = decode(doc)?;
+    if c.chain_name != name
+        || c.chain_type.is_empty()
+        || c.status.is_empty()
+        || (name == dir.home && c.chain_id.as_deref() != Some(&m.chain_id))
+        || (name != dir.home && c.chain_id.as_deref() == Some(&m.chain_id))
+    {
+        return Err(invalid("chain identity mismatch"));
+    }
+    Ok(())
+}
+
+pub fn validate_listing(s: &dyn Storage, m: &Manifest, k: &Subject, doc: &Binary) -> StdResult<()> {
+    if doc.len() > MAX_BYTES {
+        return Err(invalid("listing exceeds 24 KiB"));
+    }
+    let dir = directory(s, m)?;
+    if k.kind == Kind::Chain {
+        return validate_chain(doc, &dir, m, &k.chain_name);
+    }
+    if !dir.chains.contains(&k.chain_name) {
+        return Err(invalid("register chain first"));
+    }
+    let id = match k.kind {
+        Kind::Asset | Kind::Ibc | Kind::Version => record_key(k.kind.name(), doc, &k.chain_name)?,
+        _ => {
+            #[derive(Deserialize)]
+            struct Profile {
+                id: String,
+                name: String,
+            }
+            let profile: Profile = decode(doc)?;
+            if profile.name.trim().is_empty()
+                || profile.name.len() > 128
+                || profile.name.chars().any(char::is_control)
+            {
+                return Err(invalid("invalid profile name"));
+            }
+            profile.id
+        }
+    };
+    if id != k.id {
+        return Err(invalid("listing identity mismatch"));
+    }
+    Ok(())
+}
+
+// Keep the v1 verified-only queries consistent with moderation decisions.
+pub fn mirror(
+    s: &mut dyn Storage,
+    m: &Manifest,
+    k: &Subject,
+    doc: Option<Binary>,
+) -> StdResult<()> {
+    let mut dir = directory(s, m)?;
+    let mut u = Update {
+        chain_name: k.chain_name.clone(),
+        expected_revision: dir.revision,
+        ..Update::default()
+    };
+    match (k.kind, doc) {
+        (Kind::Chain, None) => {
+            dir.chains.retain(|n| n != &k.chain_name);
+            dir.advance()?;
+            return dir.save(s);
+        }
+        (Kind::Chain, d) => u.chain = d,
+        (Kind::Asset, Some(d)) => u.assets.push(d),
+        (Kind::Version, Some(d)) => u.versions.push(d),
+        (Kind::Ibc, Some(d)) => u.ibc.push(d),
+        (Kind::Asset, None) => u.remove_assets.push(k.id.clone()),
+        (Kind::Version, None) => u.remove_versions.push(k.id.clone()),
+        (Kind::Ibc, None) => u.remove_ibc.push(k.id.clone()),
+        _ => {
+            dir.advance()?;
+            return dir.save(s);
+        }
+    }
+    publish(s, m, u, None)?;
+    Ok(())
+}
+
+pub(super) fn publish(
+    s: &mut dyn Storage,
+    m: &Manifest,
+    u: Update,
+    import: Option<Import>,
+) -> StdResult<Response> {
     let mut dir = directory(s, m)?;
     if u.expected_revision != dir.revision {
         return Err(invalid("stale metadata revision"));
@@ -228,19 +331,42 @@ pub(super) fn publish(s: &mut dyn Storage, m: &Manifest, u: Update) -> StdResult
             ));
         }
         dir.chains.push(name.clone());
-        Index::default()
+        // A temporarily hidden chain can only return under its original identity.
+        if s.get(&key(name, "index", "")).is_some() {
+            idx(s, name)?
+        } else {
+            Index::default()
+        }
     };
     let mut changes = Vec::new();
-    if let Some(doc) = u.chain {
-        let c: Chain = decode(&doc)?;
-        if c.chain_name != *name
-            || c.status.is_empty()
-            || c.chain_type.is_empty()
-            || (name == &dir.home && c.chain_id.as_deref() != Some(&m.chain_id))
-            || (name != &dir.home && c.chain_id.as_deref() == Some(&m.chain_id))
-        {
-            return Err(invalid("chain identity mismatch"));
+    let mut writes = vec![];
+    let mut record = |kind, id: &str, doc: Option<&Binary>| -> StdResult<()> {
+        if let Some(by) = &import {
+            listings::import(
+                s,
+                &mut writes,
+                Subject {
+                    chain_name: name.clone(),
+                    kind,
+                    id: id.into(),
+                },
+                doc,
+                by,
+                &u.source,
+            )?;
         }
+        Ok(())
+    };
+    if let Some(doc) = u.chain {
+        validate_chain(&doc, &dir, m, name)?;
+        if let Some(previous) = s.get(&key(name, "chain", "")) {
+            let old: Chain = decode(&Binary::from(previous))?;
+            let new: Chain = decode(&doc)?;
+            if old.chain_id != new.chain_id {
+                return Err(invalid("registered chain ID cannot change"));
+            }
+        }
+        record(Kind::Chain, name, Some(&doc))?;
         changes.push((key(name, "chain", ""), Some(doc)));
     }
     if let Some(doc) = u.memo_keys {
@@ -248,16 +374,17 @@ pub(super) fn publish(s: &mut dyn Storage, m: &Manifest, u: Update) -> StdResult
         dir.has_memo_keys = true;
         changes.push((MEMO.to_vec(), Some(doc)));
     }
-    for (kind, keys, add, remove) in [
-        ("asset", &mut index.assets, u.assets, u.remove_assets),
+    for (tag, keys, add, remove) in [
+        (Kind::Asset, &mut index.assets, u.assets, u.remove_assets),
         (
-            "version",
+            Kind::Version,
             &mut index.versions,
             u.versions,
             u.remove_versions,
         ),
-        ("ibc", &mut index.ibc, u.ibc, u.remove_ibc),
+        (Kind::Ibc, &mut index.ibc, u.ibc, u.remove_ibc),
     ] {
+        let kind = tag.name();
         let mut seen = BTreeSet::new();
         for id in remove {
             let i = keys
@@ -265,6 +392,7 @@ pub(super) fn publish(s: &mut dyn Storage, m: &Manifest, u: Update) -> StdResult
                 .position(|k| k == &id)
                 .ok_or_else(|| StdError::not_found(kind))?;
             keys.remove(i);
+            record(tag, &id, None)?;
             changes.push((key(name, kind, &id), None));
             seen.insert(id);
         }
@@ -277,6 +405,7 @@ pub(super) fn publish(s: &mut dyn Storage, m: &Manifest, u: Update) -> StdResult
             {
                 return Err(invalid("invalid or duplicate record key"));
             }
+            record(tag, &id, Some(&doc))?;
             changes.push((key(name, kind, &id), Some(doc)));
             if !keys.contains(&id) {
                 keys.push(id)
@@ -290,6 +419,7 @@ pub(super) fn publish(s: &mut dyn Storage, m: &Manifest, u: Update) -> StdResult
     dir.advance()?;
     // All records pass validation before the first write.
     dir.save(s)?;
+    listings::apply(s, writes);
     s.set(&key(name, "index", ""), &encoded);
     for (k, v) in changes {
         match v {
@@ -310,6 +440,9 @@ fn resolve(s: &dyn Storage, m: &Manifest, name: Option<String>) -> StdResult<Str
         None => directory(s, m)?.home,
     };
     validate_name(&name)?;
+    if !directory(s, m)?.chains.contains(&name) {
+        return Err(StdError::not_found("chain"));
+    }
     Ok(name)
 }
 pub(super) fn one(

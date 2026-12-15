@@ -187,7 +187,7 @@ fn sudo_can_only_publish_and_preserves_both_owner_roles() {
 }
 
 #[test]
-fn all_execute_paths_and_instantiate_reject_funds() {
+fn ownership_menu_and_instantiate_reject_funds() {
     let mut d = mock_dependencies();
     let old = br#"{"controller":"dao","lane":"pledge-2","tabs":[{"query":"bank.v1"}]}"#;
     let paid = |sender| mock_info(sender, &coins(1, "uluna"));
