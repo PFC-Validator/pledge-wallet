@@ -1,3 +1,4 @@
+import { takeFormData } from "./privateForm"
 import { useState, type FormEvent } from "react"
 import { ChevronLeft } from "lucide-react"
 import { lockAll, maxBackupSize, restoreCollection, type Collection } from "./account"
@@ -118,11 +119,8 @@ export function CheckBackup({ book, back }: { book: Collection; back: () => void
     event.preventDefault()
     if (busy) return
     clear()
-    const form = event.currentTarget
-    const data = new FormData(form)
+    const data = takeFormData(event.currentTarget)
     const file = data.get("file") as File
-    const password = form.elements.namedItem("password") as HTMLInputElement
-    password.value = ""
     if (file.size > maxBackupSize) {
       setError("Choose a Pledge Wallet backup no larger than 1 MB.")
       return

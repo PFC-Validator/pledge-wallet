@@ -934,3 +934,13 @@ input[type="checkbox"] {
     gap: 4px 10px;
   }
 }
+
+/* Keep recovery material, account details and signed exports off printouts. */
+@media print {
+  #root {
+    display: none !important;
+  }
+  body::before {
+    content: "Pledge Wallet hides private information when printing.";
+  }
+}

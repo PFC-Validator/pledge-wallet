@@ -1,3 +1,4 @@
+import { takeFormData } from "./privateForm"
 import {
   AddressPathPicker,
   KeyTypePicker,
@@ -192,7 +193,7 @@ export function Wallets({ book, change, setup, close, download }: Props) {
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (busy) return
-    const data = new FormData(e.currentTarget)
+    const data = takeFormData(e.currentTarget)
     setError("")
     setBusy(true)
     try {

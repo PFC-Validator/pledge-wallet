@@ -1,3 +1,6 @@
+import { useReviewReady } from "./reviewDecision"
+import { reviewRemaining } from "./reviewTime"
+import { takeFormData } from "./privateForm"
 import { idleMinutes, useIdleLock } from "./idle"
 import { SignerRows, MemoRow } from "./ReviewRows.tsx"
 import { builtins, rehearsalId } from "./networks.ts"
@@ -86,7 +89,11 @@ function Copy({ text, label }: { text: string; label: string }) {
   )
 }
 
+type Panel = "home" | "backup" | "restore" | "saved" | "qr"
+
 function AccountPanel({
+  panel,
+  setPanel,
   setup,
   account,
   onChange,
@@ -98,10 +105,9 @@ function AccountPanel({
   onChange: (book?: Collection) => void
   manage: () => void
   title?: string
+  panel: Panel
+  setPanel: (panel: Panel) => void
 }) {
-  const [panel, setPanel] = useState<"home" | "backup" | "restore" | "saved" | "qr">(
-    "home",
-  )
   const [snapshot, setSnapshot] = useState(readSavedCopy)
   const saved = snapshot != null
   useEffect(() => {
@@ -141,7 +147,8 @@ function AccountPanel({
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const data = new FormData(e.currentTarget)
+    if (busy) return
+    const data = takeFormData(e.currentTarget)
     const password = String(data.get("password"))
     void run(async () => {
       if (account) {
@@ -413,9 +420,12 @@ function Field({
 
 function Transaction({ account }: { account?: Account }) {
   const [draft, setDraft] = useState(defaults)
-  const [pending, setPending] = useState<ReturnType<typeof prepare>>()
+  const [pending, setPending] = useState<
+    ReturnType<typeof prepare> & { remaining: () => number }
+  >()
   const [result, setResult] = useState<ReturnType<ReturnType<typeof prepare>["sign"]>>()
   const [error, setError] = useState("")
+  const ready = useReviewReady(result ? undefined : pending)
   const isVote = draft.action === "Vote"
   const destination = isVote
     ? "Proposal ID"
@@ -443,15 +453,37 @@ function Transaction({ account }: { account?: Account }) {
     e.preventDefault()
     if (!account) return
     try {
-      setPending(prepare(account, draft))
+      setPending({ ...prepare(account, draft), remaining: reviewRemaining() })
       setError("")
     } catch (e) {
       setError((e as Error).message)
     }
   }
+  function expireReview() {
+    setPending(undefined)
+    setError("Review expired. Check your transaction again before signing.")
+  }
+  useEffect(() => {
+    if (!pending || result) return
+    const check = () => {
+      if (pending.remaining() <= 0) expireReview()
+    }
+    const timer = window.setTimeout(expireReview, Math.max(0, pending.remaining()))
+    window.addEventListener("focus", check)
+    window.addEventListener("pageshow", check)
+    document.addEventListener("visibilitychange", check)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener("focus", check)
+      window.removeEventListener("pageshow", check)
+      document.removeEventListener("visibilitychange", check)
+    }
+  }, [pending, result])
   function sign() {
+    if (!pending || result || !ready) return
+    if (pending.remaining() <= 0) return expireReview()
     try {
-      setResult(pending!.sign())
+      setResult(pending.sign())
       setError("")
     } catch (e) {
       setError((e as Error).message)
@@ -535,7 +567,8 @@ function Transaction({ account }: { account?: Account }) {
             <p className="warning">
               {chainId === rehearsalId
                 ? "Other rehearsal networks share this chain ID. A signature may work on more than one network."
-                : "Verify the network and transaction before signing."}
+                : "Verify the network and transaction before signing."}{" "}
+              This review expires after two minutes.
             </p>
             {error && <p role="alert">{error}</p>}
             <div className="row">
@@ -549,7 +582,7 @@ function Transaction({ account }: { account?: Account }) {
                 <ChevronLeft />
                 Edit
               </button>
-              <button onClick={sign}>
+              <button disabled={!ready} onClick={sign}>
                 <PenLine />
                 Sign with {account.label}
               </button>
@@ -642,13 +675,17 @@ function Wallet() {
   const [setup, setSetup] = useState<SetupMode>()
   const [session, setSession] = useState(0)
   const [timedOut, setTimedOut] = useState(false)
-  const { warning, expireIfIdle } = useIdleLock(!!book, () => {
+  const [panel, setPanel] = useState<Panel>("home")
+  const [compose, setCompose] = useState(false)
+  const privateScreen = !!setup || manage || panel !== "home" || compose
+  const { warning, expireIfIdle } = useIdleLock(!!book || privateScreen, () => {
     change()
     setTimedOut(true)
   })
   const { prompt, sites, disconnect, disconnectSite, expiredOrigin } = useConnections(
     account,
     expireIfIdle,
+    privateScreen,
   )
   const hub = (account?.hub || account?.custom) && !prompt && !setup && !manage
   const manual = !!chainId && !account?.hub && !account?.custom
@@ -657,8 +694,8 @@ function Wallet() {
       ? prompt.network.coin
       : undefined
   const terraRequest = prompt?.chainId === terraChain
-  const [compose, setCompose] = useState(false)
   function change(next?: Collection) {
+    setPanel("home")
     setTimedOut(false)
     if (!next && book) lockAll(book)
     setSetup(undefined)
@@ -789,6 +826,8 @@ function Wallet() {
         >
           <div hidden={(!!prompt && !!account) || compose}>
             <AccountPanel
+              panel={panel}
+              setPanel={setPanel}
               manage={showWallets}
               title={group?.name}
               setup={setSetup}

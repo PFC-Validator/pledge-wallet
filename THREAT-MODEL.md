@@ -21,7 +21,9 @@ fields and messages are untrusted inputs.
   The isolated bridge reads browser interaction state. The wallet limits
   displayed reviews by the browser-provided origin across tabs and chains.
   Rejection or expiry pauses further prompts for that site. The permission
-  to ask for a follow-up review never authorizes a signature.
+  to ask for a follow-up review never authorizes a signature. Private tasks
+  take precedence over new website reviews. A declined request must never
+  appear later as a queued approval.
 
 - **Network selection.** A suggested network requires its own approval.
   The user needs the chain ID, address and validator prefixes, coin type,
@@ -32,7 +34,8 @@ fields and messages are untrusted inputs.
   signing authority. Navigation ends that page's grant. Disconnecting a site
   for a chain revokes that permission across tabs for the origin. Account
   changes, locking and wallet closure end connections and pending approvals.
-- **Signing.** Each signature requires fresh approval in the wallet. Website
+- **Signing.** Each signature requires fresh approval in the wallet. Manual
+  and site reviews expire after two minutes, including time asleep. Website
   requests must show the requesting origin, network, signer, key type and path.
   For transactions, the signed data must match the reviewed chain, actions,
   destinations, amounts, denominations, fees, gas, account number, sequence
@@ -82,7 +85,8 @@ original words. The backup password is separate from the BIP39 passphrase.
 Saving a collection and keeping an encrypted extension copy are explicit
 choices. Checking a backup must leave open wallets and the selected account
 unchanged. The wallet locks after 15 minutes without user input in the
-wallet. Site requests do not restart the timer. Locking closes all wallets
+wallet, including during setup and recovery. Site requests do not restart
+the timer. Locking closes all wallets
 and discards unsaved changes.
 
 ## Implementation boundaries

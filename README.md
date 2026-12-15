@@ -32,11 +32,17 @@ For the shared test network, run `npm run build:rehearsal` in `pledge/`. This cr
 
 The popup holds unlocked wallets in memory. **Save your collection before stepping away.** The wallet locks after 15 minutes without input inside the wallet, with a warning during the last minute. A website request or a change of focus does not reset the timer. Locking closes every wallet, rejects pending requests and disconnects sites. Unsaved changes are lost. The standalone page has its own timer. Closing or refreshing either window also locks its wallets.
 
+The inactivity timer also covers wallet creation, phrase recovery and unlocking from a file. Visible words and quiz choices hide after one minute or when the wallet loses focus. Use **Show words** or **Resume word check** to continue. Backup passwords clear when you submit. If you need to retry recovery, re-enter the words and any BIP39 passphrase. The print layout hides wallet contents.
+
 ### Website prompts
 
 Start a connection from a click or keyboard action on the site. Automatic connection requests on page load are declined. After you approve a request, that page can ask for the next review within 30 seconds without another click. Each signature still requires your approval.
 
 The wallet allows up to 12 reviews per minute for each site across its tabs and chains. Rejecting a request or letting it expire pauses new prompts from that site for 30 seconds. Blocked retries do not extend the pause. Other sites can still request review, and existing connections can still read their approved account or disconnect. When the pause ends, retry from the site. If you close the wallet, the same page must wait five seconds before reopening it.
+
+Finish setup, recovery, wallet management, backup, the receive screen or manual transaction entry before starting a new website review. While these screens are open, new prompts are declined immediately. No request is queued for later.
+
+Approval becomes available 750 milliseconds after a review opens. You can always reject immediately. Website and manual reviews expire after two minutes. If the manual review expires, your draft stays available for another review while the wallet remains unlocked. Leaving a flagged ADR-36 message clears its confirmation checkbox.
 
 ### Create or recover an account
 

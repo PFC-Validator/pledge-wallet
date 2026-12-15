@@ -128,6 +128,12 @@ export async function testCollection(page, extension) {
   await click("Wallets")
   await click("Save all wallets")
   await fill("password", password)
+  await fill("confirm", randomUUID())
+  await click("Download collection")
+  await page.getByText("Passwords do not match.").waitFor()
+  for (const field of ["password", "confirm"])
+    assert.equal(await page.locator('.manager [name="' + field + '"]').inputValue(), "")
+  await fill("password", password)
   await fill("confirm", password)
   if (extension) await page.locator('[name="remember"]').check()
   const download = page.waitForEvent("download")
@@ -187,13 +193,11 @@ export async function testCollection(page, extension) {
     await click("Unlock saved wallets")
   } else {
     await click("Restore from file")
-    await page
-      .locator('input[type="file"]')
-      .setInputFiles({
-        name: "wallets.json",
-        mimeType: "application/json",
-        buffer: file,
-      })
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "wallets.json",
+      mimeType: "application/json",
+      buffer: file,
+    })
   }
   await page.locator('input[name="password"]').fill(password)
   await click("Unlock account")

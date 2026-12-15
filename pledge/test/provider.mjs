@@ -66,6 +66,13 @@ try {
   }
   await sibling.close()
   await wallet.clock.fastForward(30_001)
+  await approve("Recover from seed phrase")
+  await assert.rejects(
+    site.evaluate((id) => window.keplr.enable(id), chain),
+    /Finish the current wallet task/,
+  )
+  assert.equal(await wallet.locator(".approval").count(), 0)
+  await approve("Cancel")
   await request("Connect wallet")
   const legacy = process.argv.includes("--legacy")
   if (legacy) await recoverTestWallet(wallet, true)
@@ -81,6 +88,21 @@ try {
   }, chain)
   assert.equal(key.algo, legacy ? "secp256k1" : "ml_dsa_65")
   assert.equal(key.bytes.length, legacy ? 33 : 1952)
+  // A new prompt cannot interrupt a private task or appear when it finishes.
+  for (const [start, finish] of [
+    ["Save encrypted backup", "Cancel"],
+    ["Wallets", "Back"],
+    ["New transaction", "Wallet"],
+  ]) {
+    await approve(start)
+    await assert.rejects(
+      site.evaluate(() => window.keplr.enable("phoenix-1")),
+      /Finish the current wallet task/,
+    )
+    await site.evaluate((id) => window.keplr.getKey(id), chain)
+    await approve(finish)
+    assert.equal(await wallet.locator(".approval").count(), 0)
+  }
   if (!legacy) {
     const blocked = assert.rejects(
       site.evaluate(() => window.keplr.enable("phoenix-1")),

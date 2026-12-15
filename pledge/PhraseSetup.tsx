@@ -206,6 +206,11 @@ export function PhraseSetup({
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [stage])
+  useEffect(() => {
+    if (!show) return
+    const timer = window.setTimeout(() => setShow(false), 60_000)
+    return () => clearTimeout(timer)
+  }, [show, stage])
 
   function choose(account: Account) {
     candidates.current = candidates.current.filter((c) => c !== account)
@@ -226,7 +231,10 @@ export function PhraseSetup({
       if (!/^(0|[1-9][0-9]{0,6})$/.test(index) || Number(index) > 1000000)
         throw Error("Use a wallet index from 0 to 1000000.")
       if (name.trim()) walletName(name)
-      const root = await rootFromPhrase(text, passphrase.current?.value)
+      const extra = passphrase.current?.value
+      if (passphrase.current) passphrase.current.value = ""
+      if (input.current) input.current.value = ""
+      const root = await rootFromPhrase(text, extra)
       if (!active.current) {
         root.lock()
         return
@@ -326,8 +334,8 @@ export function PhraseSetup({
         <>
           <h2>Write down your seed phrase</h2>
           <p>
-            Keep these {length} words in order with the key type and path. You won’t see
-            them again after setup.
+            Keep these {length} words in order with the key type and path. The words
+            hide after a minute. You can show them again until setup ends.
           </p>
           <small>
             {hub ? "Cosmos Hub · " : ""}
@@ -431,7 +439,7 @@ export function PhraseSetup({
               </label>
               <small>
                 Leave blank unless you used one when creating this wallet. A different
-                passphrase gives different addresses.
+                passphrase gives different addresses. Enter it again on every retry.
               </small>
             </details>
             <button disabled={busy || !Number.isFinite(coin)}>

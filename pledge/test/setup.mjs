@@ -101,6 +101,7 @@ export async function recoverTestWallet(page, connecting = false) {
   assert.equal(await phrase.getAttribute("type"), "password")
   await click("Find addresses")
   await page.getByText("Enter 12 or 24 words.").waitFor()
+  assert.equal(await phrase.inputValue(), "")
   const { entropyToMnemonic } = await import("@scure/bip39")
   const { wordlist } = await import("@scure/bip39/wordlists/english.js")
   await phrase.fill(entropyToMnemonic(new Uint8Array(16), wordlist))

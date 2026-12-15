@@ -1,9 +1,11 @@
+import { useReviewReady } from "./reviewDecision"
 import { SignerRows, MemoRow } from "./ReviewRows.tsx"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { bech32 } from "bech32"
 import { base64, type Account } from "./account.ts"
 import { reviewDirect, type DirectRequest } from "./direct.ts"
 import { validatorRows } from "./validatorEdit"
+import { reviewLifetime, reviewRemaining } from "./reviewTime"
 import { promptLimits } from "./promptLimits.ts"
 import { senderOrigin } from "./sender.ts"
 import {
@@ -35,7 +37,6 @@ type Request = DirectRequest & {
   info?: unknown
   amino: string
 }
-const requestLifetime = 120_000
 type Prompt = {
   remaining: () => number
   network: Network
@@ -66,7 +67,15 @@ function keyOf(account: Account) {
   }
 }
 
-export function useConnections(account?: Account, expireIfIdle?: () => boolean) {
+export function useConnections(
+  account?: Account,
+  expireIfIdle?: () => boolean,
+  privateScreen = false,
+) {
+  const reviewingLocally = useRef(privateScreen)
+  useLayoutEffect(() => {
+    reviewingLocally.current = privateScreen
+  }, [privateScreen])
   const [limits] = useState(() => promptLimits())
   const current = useRef(account)
   const pending = useRef<Prompt | undefined>(undefined)
@@ -178,18 +187,18 @@ export function useConnections(account?: Account, expireIfIdle?: () => boolean) 
             else throw Error("Unsupported method.")
           }
           if (pending.current) throw Error("Another wallet request is awaiting review.")
+          // Reject instead of queuing a prompt that could appear later, out
+          // of context. Existing public-key reads and disconnects still work.
+          if (reviewingLocally.current)
+            throw Error("Finish the current wallet task, then try again.")
           limits.start(
             origin,
             req.activated === true || performance.now() < followUpUntil,
           )
           followUpUntil = 0
           const approval = review ?? message
-          // Wall time includes sleep. Monotonic time keeps a clock change from extending a review.
-          const expires = Date.now() + requestLifetime
-          const deadline = performance.now() + requestLifetime
           const next: Prompt = {
-            remaining: () =>
-              Math.min(expires - Date.now(), deadline - performance.now()),
+            remaining: reviewRemaining(),
             network,
             method: req.method,
             chainId: req.chainId,
@@ -248,7 +257,7 @@ export function useConnections(account?: Account, expireIfIdle?: () => boolean) 
           }
           const timer = setTimeout(
             () => next.decide(false, { expired: true }),
-            requestLifetime,
+            reviewLifetime,
           )
           pending.current = next
           setExpiredOrigin("")
@@ -318,6 +327,7 @@ function describe(c: Network["stakeCurrency"]) {
 }
 
 export function Approval({ prompt, account }: { prompt: Prompt; account?: Account }) {
+  const ready = useReviewReady(prompt)
   const heading = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true })
@@ -328,6 +338,16 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
   const { network, message } = prompt
   // Confirmation belongs to this exact review, even if the next payload is identical.
   const [confirmed, setConfirmed] = useState<symbol>()
+  useEffect(() => {
+    if (!message?.confirmation) return
+    const reset = () => setConfirmed(undefined)
+    window.addEventListener("blur", reset)
+    document.addEventListener("visibilitychange", reset)
+    return () => {
+      window.removeEventListener("blur", reset)
+      document.removeEventListener("visibilitychange", reset)
+    }
+  }, [message])
   const needsConfirmation =
     !!message?.confirmation && confirmed !== message.confirmation
   const adding = prompt.method === "suggest"
@@ -532,7 +552,7 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
           Reject
         </button>
         <button
-          disabled={(!adding && !signer) || needsConfirmation}
+          disabled={!ready || (!adding && !signer) || needsConfirmation}
           onClick={() => prompt.decide(true, { confirmation: confirmed })}
         >
           {message
