@@ -34,7 +34,19 @@ try {
   const fill = (field, value) => page.locator('[name="' + field + '"]').fill(value)
   const password = randomUUID()
   await recoverTestWallet(page, false, true)
-  const address = await page.locator(".wallet .address").innerText()
+  const address = await page.locator(".wallet .address").textContent()
+  const summary = page.locator(".accountDetails summary")
+  assert.equal(
+    await summary.locator("code").innerText(),
+    address.slice(0, 5) + "…" + address.slice(-5),
+  )
+  assert.ok(await page.locator(".wallet .address").isHidden())
+  assert.ok((await page.locator(".wallet").boundingBox()).height <= 64)
+  await summary.focus()
+  await page.keyboard.press("Enter")
+  assert.ok(await page.locator(".wallet .address").isVisible())
+  assert.equal(await page.locator(".wallet .address").innerText(), address)
+  await page.keyboard.press("Enter")
   await fill("password", password)
   await fill("confirm", randomUUID())
   await click("Encrypt and save")
@@ -57,8 +69,8 @@ try {
   await page.getByRole("alert").filter({ hasText: "Check your password" }).waitFor()
   await fill("password", password)
   await click("Unlock account")
-  await page.locator(".wallet .address").waitFor()
-  assert.equal(await page.locator(".wallet .address").innerText(), address)
+  await page.locator(".wallet .address").waitFor({ state: "attached" })
+  assert.equal(await page.locator(".wallet .address").textContent(), address)
   await page
     .locator(".homeTabs")
     .getByText(live ? /On-chain/ : /Saved menu/)
@@ -100,6 +112,19 @@ try {
   assert.ok(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   )
+  if (!live) {
+    await page.locator(".amount summary").filter({ hasText: "Terra" }).click()
+    await page.evaluate(() => {
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime)
+      chrome.runtime.sendMessage = (m) =>
+        m.kind === "balances" && m.slug === "terra2"
+          ? Promise.resolve({ error: "limited" })
+          : send(m)
+    })
+    await click("Retry Terra")
+    await page.getByText(/RPC rate limit/).waitFor()
+    assert.equal(await coins.first().innerText(), "Unavailable")
+  }
   await click("Lock wallet")
   assert.equal(await page.locator(".amount").count(), 0)
   console.log(

@@ -1,6 +1,14 @@
 import { bech32 } from "bech32"
 import { QueryClientImpl as Wasm } from "cosmjs-types/cosmwasm/wasm/v1/query"
 
+// Keep trusted, user-facing read errors distinct from decoder and network exceptions.
+export class RpcReadError extends Error {
+  readonly retryable: boolean
+  constructor(message: string, retryable = false) {
+    super(message)
+    this.retryable = retryable
+  }
+}
 type Chain = { id: string; rpc: string }
 
 function address(s: string) {
@@ -56,10 +64,13 @@ export function rpc(
   async function head() {
     const { node_info, sync_info } = await get<Status>("/status")
     if (node_info.network !== c.id)
-      throw Error("Unexpected chain ID. Check the network profile.")
+      throw new RpcReadError("Unexpected chain ID. Check the network profile.")
     const age = Date.now() - Date.parse(sync_info.latest_block_time)
     if (sync_info.catching_up || !Number.isFinite(age) || Math.abs(age) > 120000)
-      throw Error("RPC block is stale. Check the network and device clock.")
+      throw new RpcReadError(
+        "RPC block is stale. Check the network and device clock.",
+        true,
+      )
     height = uint(sync_info.latest_block_height)
     if (!height) throw Error("Missing block height.")
     return height
@@ -77,8 +88,9 @@ export function rpc(
     })
     const { response: r } = await get<Result>("/abci_query?" + q)
     if (r.code !== 0 || r.height !== String(at))
-      throw Error(
+      throw new RpcReadError(
         "Could not read " + method + " at block " + at + ". Refresh to retry.",
+        true,
       )
     return Uint8Array.from(atob(r.value ?? ""), (s) => s.charCodeAt(0))
   }

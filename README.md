@@ -16,7 +16,7 @@ When you open an account, the extension checks the public Pledge-2 contract menu
 
 Under **Manage chains**, enable Pledge-2, Terra or Cosmos Hub. You can also add, edit and remove non-EVM profiles routed through Cosmos Directory. Supply the chain ID, directory name, account prefix, BIP44 coin type and native currency fields. A changed profile must be enabled again. These settings are local to this profile, separate from wallet backups, token images and dApp permissions.
 
-Balance requests are off by default. Enabling a chain shares each compatible selected address and your IP with the corresponding RPC. Bank loads automatically for enabled chains. Expand a row for its address, query height and other denominations in base units. Balances exclude staking positions and contract tokens. A failed read appears as unavailable. Check network identity and current state independently before making decisions.
+Balance requests are off by default. Enabling a chain shares each compatible selected address and your IP with the corresponding RPC. Bank loads automatically for enabled chains. Expand a row for its address, query height and other denominations in base units. Balances exclude staking positions and contract tokens. The wallet retries transient read errors up to twice. Expand an unavailable balance to see the reason and retry only that chain. Check network identity and current state independently before making decisions.
 
 ## Personal tokens and images
 
@@ -182,7 +182,7 @@ Open `pledge/dist/pledge-wallet.html` directly in a modern browser. You can copy
 ## Sign a Pledge rehearsal transaction
 
 1. Create or restore an account. Verify that you can recover the same address before sending it test tokens.
-2. Use **Receive** or **Copy address** to get the `terra1…` account address. For a live rehearsal, fund it with test tokens and look up its account number and sequence on the intended Pledge-2 node. For example, read `GET /cosmos/auth/v1beta1/accounts/{address}` from the node's REST API. Use the exact decimal strings under `account_number` and `sequence`. The wallet does no network lookups.
+2. Expand the account row, then use **Receive** or **Copy address** to get the `terra1…` account address. For a live rehearsal, fund it with test tokens and look up its account number and sequence on the intended Pledge-2 node. For example, read `GET /cosmos/auth/v1beta1/accounts/{address}` from the node's REST API. Use the exact decimal strings under `account_number` and `sequence`. The wallet does no network lookups.
 3. Select **Send**, **Delegate** or **Vote**. Amounts and fees are in whole `uluna`. A delegation needs a `terravaloper1…` address. A vote needs a proposal ID and vote choice. Confirm the gas limit and fee with the node. The prefilled values are examples.
 4. Review the full signer, destination or vote, amount, public memo, account data and fee. Choose **Sign with ML-DSA-65** or **Sign with secp256k1**. The page checks the signature locally.
 5. Copy the Base64 protobuf `TxRaw` or download the REST request JSON containing `tx_bytes` and `mode`. The file is ready for the Cosmos `/cosmos/tx/v1beta1/txs` endpoint. Keep the signed transaction private until ready to submit. Refresh the sequence after a transaction is included.

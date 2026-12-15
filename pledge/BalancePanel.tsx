@@ -6,9 +6,11 @@ import {
   defaults,
   profile,
   spendable,
+  relayFailure,
   type ChainFields,
   type Profile,
 } from "./balances.ts"
+import { RpcReadError } from "./registry-rpc.ts"
 import { balanceEndpoint } from "./balance-route.ts"
 
 const store = "pledge-wallet.balance-chains.v1"
@@ -38,25 +40,35 @@ function read() {
 
 function Amount({ chain, address }: { chain: Profile; address: string }) {
   const [result, setResult] = useState<Awaited<ReturnType<typeof spendable>>>()
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState("")
+  const [attempt, retry] = useState(0)
   const { network: n, slug } = chain
   useEffect(() => {
     const abort = new AbortController()
+    setFailed("")
+    setResult(undefined)
     spendable(chain, address, abort.signal, async (path) => {
       abort.signal.throwIfAborted()
-      const r = await chrome.runtime.sendMessage({ kind: "balances", slug, path })
-      if (!r?.result) throw Error()
+      const r = await chrome.runtime
+        .sendMessage({ kind: "balances", slug, path })
+        .catch(() => null)
+      if (!r?.result) throw relayFailure(r?.error)
       return r.result
     }).then(
       (value) => {
         if (!abort.signal.aborted) setResult(value)
       },
-      () => {
-        if (!abort.signal.aborted) setFailed(true)
+      (e) => {
+        if (!abort.signal.aborted)
+          setFailed(
+            e instanceof RpcReadError
+              ? e.message
+              : "Could not verify the balance. Please retry.",
+          )
       },
     )
     return () => abort.abort()
-  }, [address, slug])
+  }, [address, slug, attempt])
   return (
     <details className="amount">
       <summary>
@@ -92,9 +104,13 @@ function Amount({ chain, address }: { chain: Profile; address: string }) {
         </>
       )}
       {failed && (
-        <small>
-          Could not confirm a current balance. Check the chain settings and refresh.
-        </small>
+        <>
+          <small role="status">{failed}</small>
+          <button className="sub" onClick={() => retry((n) => n + 1)}>
+            <RefreshCw />
+            Retry {n.name}
+          </button>
+        </>
       )}
     </details>
   )
@@ -176,7 +192,7 @@ export function Balances({
           <>
             {available.map((c) => (
               <Amount
-                key={c.slug + "-" + refresh}
+                key={c.slug + "-" + refresh + "-" + account.address}
                 chain={c}
                 address={balanceAddress(account, c)!}
               />

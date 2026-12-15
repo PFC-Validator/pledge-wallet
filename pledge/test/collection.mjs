@@ -61,7 +61,7 @@ async function checkChangedCopy(page, password) {
 // Run on the disposable browser test's imported 12-word fixture.
 export async function testCollection(page, extension) {
   const click = (name) => page.getByRole("button", { name, exact: true }).click()
-  const addr = () => page.locator(".wallet .address").innerText()
+  const addr = () => page.locator(".wallet .address").textContent()
   const fill = (field, text) =>
     page.locator('.manager [name="' + field + '"]').fill(text)
   const first = await addr()
@@ -102,6 +102,7 @@ export async function testCollection(page, extension) {
   const hub = await addr()
   assert.match(hub, /^cosmos1/)
   await page.getByText("cosmoshub-4", { exact: true }).waitFor()
+  await page.locator(".accountDetails summary").click()
   await click("Receive")
   await click("Close QR code")
   assert.equal(await page.getByRole("button", { name: "New transaction" }).count(), 0)
@@ -112,7 +113,7 @@ export async function testCollection(page, extension) {
   await click("Wallets")
   await click("Add wallet")
   await createTestWallet(page)
-  await page.locator(".wallet .address").waitFor()
+  await page.locator(".wallet .address").waitFor({ state: "attached" })
   const last = await addr()
   assert.notEqual(last, third)
   await click("Wallets")
@@ -201,7 +202,7 @@ export async function testCollection(page, extension) {
   }
   await page.locator('input[name="password"]').fill(password)
   await click("Unlock account")
-  await page.locator(".wallet .address").waitFor()
+  await page.locator(".wallet .address").waitFor({ state: "attached" })
   assert.equal(await addr(), first)
   await click("Wallets")
   await page.locator(".manager").getByText("Operator", { exact: true }).waitFor()

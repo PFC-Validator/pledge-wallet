@@ -46,7 +46,7 @@ try {
   await page.setViewportSize({ width: 360, height: 760 })
   await page.clock.install()
   await recoverTestWallet(page)
-  const sender = await page.locator(".address").innerText()
+  const sender = await page.locator(".address").textContent()
   await testTokens(page, "add")
   // No real RPC access or network submission. Only a synthetic profile is used.
   await page.exposeFunction("simulateRegistry", ({ path, tx }) => {

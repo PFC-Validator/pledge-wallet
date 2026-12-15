@@ -210,6 +210,7 @@ try {
     await wallet.clock.fastForward(14 * 60_000 + 1000)
     const warning = wallet.getByText(/Wallet locks in under a minute/)
     await warning.waitFor()
+    await wallet.locator(".accountDetails summary").click()
     await wallet.getByRole("button", { name: "Receive", exact: true }).click()
     await warning.waitFor({ state: "hidden" })
     await approve("Close QR code")

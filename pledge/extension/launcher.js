@@ -1,4 +1,4 @@
-import { relay, balances } from "../registry-relay.ts"
+import { relay, balances, relayReason } from "../registry-relay.ts"
 import { senderOrigin } from "../sender.ts"
 
 // Keep the signer alive in a small independent window when focus moves back to a dApp.
@@ -65,7 +65,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         : relay(message.path, message.tx)
     response.then(
       (result) => reply({ result }),
-      () => reply({ error: true }),
+      (e) => reply({ error: message.kind === "balances" ? relayReason(e) : true }),
     )
     return true
   }

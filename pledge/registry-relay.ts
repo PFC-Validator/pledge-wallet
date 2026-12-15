@@ -25,6 +25,20 @@ function allowed(path: string, balance = false) {
   )
 }
 
+// Only send stable failure codes to the wallet. Never forward remote text or URLs.
+export class RelayError extends Error {
+  readonly reason: "limited" | "busy" | "http" | "invalid"
+  constructor(reason: RelayError["reason"]) {
+    super("RPC request failed.")
+    this.reason = reason
+  }
+}
+export function relayReason(e: unknown) {
+  if (e instanceof RelayError) return e.reason
+  if (e instanceof DOMException && e.name === "TimeoutError") return "timeout"
+  if (e instanceof SyntaxError) return "invalid"
+  return "network"
+}
 export async function balances(slug: string, path: string) {
   if (typeof path !== "string" || !allowed(path, true))
     throw Error("Invalid balance request.")
@@ -60,7 +74,9 @@ async function request(endpoint: string, path: string, tx?: string) {
     })
   }
   const response = await fetch(endpoint + path, options)
-  if (!response.ok || !response.body) throw Error("RPC unavailable.")
+  if (response.status === 429) throw new RelayError("limited")
+  if (!response.ok || !response.body)
+    throw new RelayError(response.status >= 500 ? "busy" : "http")
   const reader = response.body.getReader()
   const decoder = new TextDecoder("utf-8", { fatal: true })
   let total = 0,
@@ -71,11 +87,11 @@ async function request(endpoint: string, path: string, tx?: string) {
     total += value.byteLength
     if (total > 1024 * 1024) {
       await reader.cancel()
-      throw Error("Response too large.")
+      throw new RelayError("invalid")
     }
     text += decoder.decode(value, { stream: true })
   }
   const data = JSON.parse(text + decoder.decode())
-  if (!data.result) throw Error("No registry response.")
+  if (!data?.result) throw new RelayError("invalid")
   return data.result
 }

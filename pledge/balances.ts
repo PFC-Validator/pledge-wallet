@@ -6,7 +6,7 @@ import { chainAccount } from "./chainAccount.ts"
 import { builtins, terraChain, hubChain, suggestion, type Network } from "./networks.ts"
 import type { Account } from "./account.ts"
 import { registry } from "./registry-pin.ts"
-import { rpc } from "./registry-rpc.ts"
+import { rpc, RpcReadError } from "./registry-rpc.ts"
 import { balanceEndpoint } from "./balance-route.ts"
 
 export interface Profile {
@@ -75,7 +75,64 @@ export function formatAmount(amount: string, decimals: number) {
     .replace(/\.$/, "")
 }
 
+export function relayFailure(code: unknown) {
+  switch (code) {
+    case "limited":
+      return new RpcReadError("RPC rate limit reached. Wait a minute before retrying.")
+    case "busy":
+      return new RpcReadError(
+        "The RPC is temporarily unavailable. Try again shortly.",
+        true,
+      )
+    case "timeout":
+      return new RpcReadError("The RPC timed out. Check your connection and retry.")
+    case "http":
+      return new RpcReadError(
+        "The RPC rejected the request. Check the directory name and endpoint.",
+      )
+    case "invalid":
+      return new RpcReadError(
+        "The RPC returned an unreadable response. Try again shortly.",
+        true,
+      )
+    case "network":
+      return new RpcReadError(
+        "Could not reach the RPC. Check your connection and browser settings.",
+        true,
+      )
+    default:
+      return new RpcReadError(
+        "The extension could not contact its background process. Reopen the wallet and retry.",
+      )
+  }
+}
+
 export async function spendable(
+  p: Profile,
+  address: string,
+  signal: AbortSignal,
+  relay: (path: string) => Promise<unknown>,
+) {
+  // Directory requests can land on different nodes. Restart the complete read
+  // at a newly checked head, never mix pages or move to another provider.
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted()
+    try {
+      const result = await readBalances(p, address, signal, relay)
+      signal.throwIfAborted()
+      return result
+    } catch (e) {
+      signal.throwIfAborted()
+      const failure = e instanceof RpcReadError ? e : relayFailure("invalid")
+      if (!failure.retryable || attempt >= 2) throw failure
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, attempt === 0 ? 350 : 1100),
+      )
+    }
+  }
+}
+
+async function readBalances(
   p: Profile,
   address: string,
   signal: AbortSignal,
@@ -89,7 +146,9 @@ export async function spendable(
       block_id: { hash: string }
     }
     if (height < BigInt(registry.anchor) || anchor.block_id.hash !== registry.hash)
-      throw Error("Unexpected Pledge rehearsal network.")
+      throw new RpcReadError(
+        "Unexpected Pledge rehearsal network. Check the Pledge-2 deployment.",
+      )
   }
   const coins = new Map<string, string>()
   let key: Uint8Array = new Uint8Array()
@@ -104,8 +163,21 @@ export async function spendable(
       "SpendableBalances",
       request,
     )
-    const response = QuerySpendableBalancesResponse.decode(bytes)
-    if (response.balances.length > 100) throw Error("Unexpected balance page.")
+    let response
+    try {
+      response = QuerySpendableBalancesResponse.decode(bytes)
+      // Some RPCs return success with unrelated bytes, which protobuf may
+      // silently skip. Require an actual bank page before displaying zero.
+      if (!response.balances.length && !response.pagination) throw Error()
+      if (response.balances.length > 100) throw Error()
+    } catch {
+      throw new RpcReadError(
+        "The RPC returned an invalid balance page at block " +
+          height +
+          ". Try refreshing shortly.",
+        true,
+      )
+    }
     for (const { denom, amount } of response.balances) {
       if (!/^[A-Za-z][A-Za-z0-9/:._-]{2,127}$/.test(denom) || coins.has(denom))
         throw Error("Unexpected denomination.")
@@ -122,5 +194,7 @@ export async function spendable(
       return { height: String(height), coins, main: coins.get(network.denom) ?? "0" }
     if (key.length > 1024) break
   }
-  throw Error("Too many balances to display.")
+  throw new RpcReadError(
+    "The balance list exceeds the display limit. No partial total is shown.",
+  )
 }

@@ -108,3 +108,96 @@ test("spendable balances page at one height and preserve integer precision", asy
     /block/,
   )
 })
+
+test("retry a malformed success response from a new head and discard previous pages", async () => {
+  const signal = new AbortController().signal
+  let head = 40,
+    requests = 0
+  const result = await spendable(defaults[1], "synthetic", signal, async (path) => {
+    if (path === "/status")
+      return {
+        node_info: { network: "phoenix-1" },
+        sync_info: {
+          latest_block_height: String(++head),
+          latest_block_time: new Date().toISOString(),
+          catching_up: false,
+        },
+      }
+    requests++
+    const q = new URL(path, "https://example.org").searchParams
+    assert.equal(q.get("height"), String(head))
+    const req = QuerySpendableBalancesRequest.decode(
+      Buffer.from(q.get("data").slice(2), "hex"),
+    )
+    assert.equal(req.pagination.key.length, requests === 2 ? 1 : 0)
+    // The node returned this 32-byte value with ABCI code 0 for an empty account.
+    const raw =
+      requests === 2
+        ? Buffer.from(
+            "61e138b3f6ee80d8e46e3d669979bcedfead98dc46da8535308d0ac9b6a8659c",
+            "hex",
+          )
+        : QuerySpendableBalancesResponse.encode({
+            balances: [{ denom: "uluna", amount: head === 41 ? "10" : "2300000" }],
+            pagination: {
+              nextKey: head === 41 ? Uint8Array.of(1) : new Uint8Array(),
+              total: 0n,
+            },
+          }).finish()
+    return {
+      response: {
+        height: String(head),
+        code: 0,
+        value: Buffer.from(raw).toString("base64"),
+      },
+    }
+  })
+  assert.equal(requests, 3)
+  assert.equal(result.height, "42")
+  assert.equal(result.main, "2.3")
+})
+
+test("missing or unrecognized bytes never mean zero and retries are bounded", async () => {
+  let queries = 0
+  const call = async (path) => {
+    if (path === "/status")
+      return {
+        node_info: { network: "phoenix-1" },
+        sync_info: {
+          latest_block_height: "47",
+          latest_block_time: new Date().toISOString(),
+          catching_up: false,
+        },
+      }
+    queries++
+    return { response: { height: "47", code: 0, value: queries === 1 ? null : "GAE=" } }
+  }
+  await assert.rejects(
+    spendable(defaults[1], "synthetic", new AbortController().signal, call),
+    /invalid balance page/,
+  )
+  assert.equal(queries, 3)
+})
+
+test("abort prevents a retry and rate limits do not trigger extra requests", async () => {
+  const abort = new AbortController()
+  const { relayFailure } = await import("../balances.ts")
+  let calls = 0
+  await assert.rejects(
+    spendable(defaults[0], "synthetic", abort.signal, async () => {
+      calls++
+      throw relayFailure("limited")
+    }),
+    /rate limit/,
+  )
+  assert.equal(calls, 1)
+  await assert.rejects(
+    spendable(defaults[0], "synthetic", abort.signal, async () => {
+      calls++
+      abort.abort()
+      throw relayFailure("network")
+    }),
+    { name: "AbortError" },
+  )
+  assert.equal(calls, 2)
+})

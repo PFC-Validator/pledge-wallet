@@ -64,7 +64,7 @@ try {
     await click(name)
     return readFile(await (await download).path())
   }
-  const address = () => page.locator(".address").innerText()
+  const address = () => page.locator(".address").textContent()
   assert.ok(await page.getByText("Review transaction").isDisabled())
   const legacy = process.argv.includes("--legacy")
   await page.clock.install()
@@ -107,6 +107,7 @@ try {
     await page.waitForFunction(() => document.hasFocus())
   }
   if (!legacy) await testTokens(page, "add")
+  await page.locator(".accountDetails summary").click()
   await click("Receive")
   await click("Close QR code")
   await click("Save encrypted backup")

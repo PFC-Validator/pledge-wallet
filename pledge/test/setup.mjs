@@ -79,7 +79,7 @@ export async function createTestWallet(page, legacy = false, checkRecovery = fal
     await page.locator(".wallet .address").waitFor({ state: "attached" })
     await sessionOnly(page)
     if (checkRecovery) {
-      const address = await page.locator(".wallet .address").innerText()
+      const address = await page.locator(".wallet .address").textContent()
       await click("Lock wallet")
       await click("Recover from seed phrase")
       await page.getByLabel("Seed phrase", { exact: true }).evaluate((input, words) => {
@@ -90,7 +90,7 @@ export async function createTestWallet(page, legacy = false, checkRecovery = fal
       await page.locator(".candidate").filter({ hasText: address }).click()
       await page.locator(".wallet .address").waitFor({ state: "attached" })
       await sessionOnly(page)
-      assert.equal(await page.locator(".wallet .address").innerText(), address)
+      assert.equal(await page.locator(".wallet .address").textContent(), address)
     }
   } finally {
     await answers.dispose()

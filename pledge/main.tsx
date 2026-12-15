@@ -225,39 +225,59 @@ function AccountPanel({
             />
           ))}
         </svg>
-        <div className="walletTop">
-          <span>
-            {account ? <KeyRound /> : <LockKeyhole />}
-            {account ? "Active account" : "Locked"}
-          </span>
-          {account && <code>{account.label}</code>}
-        </div>
         {account ? (
-          <>
-            <h2>
+          <details
+            className="accountDetails"
+            onToggle={(e) => {
+              if (!e.currentTarget.open && panel === "qr") home()
+            }}
+          >
+            <summary>
               <bdi>{title}</bdi>
-            </h2>
-            {account.custom ? (
-              <p>Connect a dApp to see your chain address.</p>
-            ) : (
-              <code className="address">{account.address}</code>
-            )}
-            {account.path && <small className="path">{account.path}</small>}
-            {!account.custom && (
-              <div className="row">
-                <Copy text={account.address} label="Copy address" />
-                <button
-                  className="sub"
-                  onClick={() => setPanel(panel === "qr" ? "home" : "qr")}
-                >
-                  <QrCode />
-                  Receive
-                </button>
+              <code>
+                {account.address.slice(0, 5) + "…" + account.address.slice(-5)}
+              </code>
+              <ChevronRight aria-hidden="true" />
+            </summary>
+            <div className="accountBody">
+              <div className="walletTop">
+                <span>
+                  <KeyRound />
+                  Active account
+                </span>
+                <code>{account.label}</code>
               </div>
-            )}
-          </>
+              {account.custom ? (
+                <p>
+                  This short ID uses the wallet’s Cosmos prefix. Connect a dApp to see
+                  the address for its chain.
+                </p>
+              ) : (
+                <code className="address">{account.address}</code>
+              )}
+              {account.path && <small className="path">{account.path}</small>}
+              {!account.custom && (panel === "home" || panel === "qr") && (
+                <div className="row">
+                  <Copy text={account.address} label="Copy address" />
+                  <button
+                    className="sub"
+                    onClick={() => setPanel(panel === "qr" ? "home" : "qr")}
+                  >
+                    <QrCode />
+                    Receive
+                  </button>
+                </div>
+              )}
+            </div>
+          </details>
         ) : (
           <>
+            <div className="walletTop">
+              <span>
+                <LockKeyhole />
+                Locked
+              </span>
+            </div>
             <h2>{saved ? "Unlock your wallets" : "Set up your wallet"}</h2>
             <p>
               {saved
