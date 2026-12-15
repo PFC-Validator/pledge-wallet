@@ -1,13 +1,9 @@
+import { SpendableAmount } from "./BalancePanel"
 import { useEffect, useRef, useState } from "react"
-import {
-  ChevronLeft,
-  ChevronRight,
-  ArrowRightLeft,
-  BookUser,
-  RefreshCw,
-} from "lucide-react"
+import { ChevronLeft, BookUser, RefreshCw } from "lucide-react"
 import { type Account } from "./account.ts"
 import {
+  originAssets,
   contacts,
   saveContact,
   recipient,
@@ -32,22 +28,6 @@ import { SwapError } from "./astroport.ts"
 import { formatAmount } from "./balances.ts"
 import { useReviewReady } from "./reviewDecision.ts"
 
-export function BridgeCard({ open, focus }: { focus: string; open: () => void }) {
-  return (
-    <button aria-label="Bridge via Skip" className="bridgeCard" onClick={open}>
-      <ArrowRightLeft />
-      <span>
-        Bridge via Skip
-        <small>
-          {isSource(focus)
-            ? "From " + sources[focus].name + " to Ethereum, Base and more"
-            : "Cosmos, Ethereum, Base and Solana"}
-        </small>
-      </span>
-      <ChevronRight className="next" />
-    </button>
-  )
-}
 function Network({ d, choose }: { d: Destination; choose: (d: Destination) => void }) {
   const destinations = Object.values(targets).find((list) => list.includes(d))!
   return (
@@ -542,7 +522,18 @@ export function BridgePanel({
               </button>
             </div>
             <div className="swapAsset">
-              <label htmlFor="bridgePay">You send</label>
+              <div className="amountHeading">
+                <label htmlFor="bridgePay">You send</label>
+                <SpendableAmount
+                  slug={source}
+                  account={account}
+                  asset={{
+                    denom: originAssets[source][coin]!,
+                    symbol: coin,
+                    decimals: 6,
+                  }}
+                />
+              </div>
               <div>
                 <input
                   id="bridgePay"

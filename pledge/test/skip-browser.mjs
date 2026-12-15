@@ -8,6 +8,8 @@ import { MsgTransfer } from "cosmjs-types/ibc/applications/transfer/v1/tx"
 import { TxRaw, TxBody, AuthInfo, SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx"
 import { QueryAccountInfoResponse } from "cosmjs-types/cosmos/auth/v1beta1/query"
 import {
+  QuerySpendableBalancesRequest,
+  QuerySpendableBalancesResponse,
   QuerySpendableBalanceByDenomRequest,
   QuerySpendableBalanceByDenomResponse,
 } from "cosmjs-types/cosmos/bank/v1beta1/query"
@@ -49,8 +51,9 @@ try {
     hash,
     bad = true,
     submits = 0
+  let balanceReads = 0
   await page.exposeFunction("skipFixture", ({ kind, path, data, slug }) => {
-    if (kind === "bridge-rpc") {
+    if (kind === "bridge-rpc" || kind === "balances") {
       assert.equal(slug, source)
       if (path === "/status")
         return {
@@ -65,6 +68,17 @@ try {
         }
       const p = new URL(path, "https://example.org").searchParams
       assert.equal(p.get("height"), height)
+      if (kind === "balances") {
+        const request = Buffer.from(p.get("data").slice(2), "hex")
+        assert.equal(QuerySpendableBalancesRequest.decode(request).address, sender)
+        if (++balanceReads === 1) return { error: "limited" }
+        const balances = [{ denom: feeDenom, amount: "12001234" }]
+        if (denom !== feeDenom) balances.push({ denom, amount: "98765000" })
+        const value = Buffer.from(
+          QuerySpendableBalancesResponse.encode({ balances }).finish(),
+        ).toString("base64")
+        return { result: { response: { height, code: 0, value } } }
+      }
       if (!bad && path.includes("AccountInfo")) {
         if (!laggingPath) {
           laggingPath = path
@@ -216,6 +230,16 @@ try {
   }
   sender = await page.locator(".wallet .address").textContent()
   assert.ok(sender.startsWith(terra ? "terra1" : hub ? "cosmos1" : "osmo1"))
+  assert.equal(balanceReads, 0)
+  await click("Check balance")
+  await page.getByText("Balance unavailable").waitFor()
+  await click("Retry balance")
+  const bal = page.locator(".spendable bdi")
+  await bal.waitFor()
+  assert.equal(
+    await bal.innerText(),
+    terra ? "12.001234 LUNA" : hub ? "12.001234 ATOM" : "12.001234 OSMO",
+  )
   for (const [id, name] of [
     ["1", "Ethereum"],
     ["8453", "Base"],
@@ -226,8 +250,20 @@ try {
     await input.fill("0x" + "17".repeat(20))
     await page.getByText("Receive USDC on " + name, { exact: false }).waitFor()
   }
+  if (!hub) {
+    await page.getByLabel("Send token").selectOption("USDC.n")
+    assert.equal(await bal.innerText(), "0 USDC.n")
+  }
   await page.getByLabel("Destination network").selectOption(target)
   if (source === "osmosis") await page.getByLabel("Send token").selectOption("LUNA")
+  assert.equal(
+    await bal.innerText(),
+    terra ? "98.765 ATOM" : hub ? "12.001234 ATOM" : "98.765 LUNA",
+  )
+  assert.equal(balanceReads, 2)
+  await click("Refresh balance")
+  await bal.waitFor()
+  assert.equal(balanceReads, 3)
   await page.getByLabel("You send").fill("10")
   await page
     .getByLabel(terra ? "Cosmos Hub recipient" : "Terra recipient")

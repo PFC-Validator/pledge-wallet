@@ -1,10 +1,10 @@
-import { BridgeCard, BridgePanel } from "./BridgePanel"
+import { BridgePanel } from "./BridgePanel"
 import { Voting } from "./GovernancePanel"
 import { SwapPanel } from "./SwapPanel"
 import type { Tab } from "./walletTabs.ts"
 import { HomeTabs, savedPanels } from "./HomeTabs"
 import { balanceAddress } from "./balances.ts"
-import { Balances, bankProfiles } from "./BalancePanel"
+import { Balances, bankProfiles, SpendableAmount } from "./BalancePanel"
 import { LocalTokens } from "./LocalTokens"
 import { useReviewReady } from "./reviewDecision"
 import { reviewRemaining } from "./reviewTime"
@@ -404,15 +404,6 @@ function AccountPanel({
                   manage={() => setPanel("chains")}
                 />
               )}
-              {inExtension && visible && panels.includes("bridge") && (
-                <BridgeCard
-                  focus={focus}
-                  open={() => {
-                    setPanel("bridge")
-                    window.scrollTo(0, 0)
-                  }}
-                />
-              )}
               <button onClick={manage}>
                 <Layers />
                 Wallets <ChevronRight className="next" aria-hidden="true" />
@@ -665,7 +656,13 @@ function Field({
   )
 }
 
-function Transaction({ account }: { account?: Account }) {
+function Transaction({
+  account,
+  showBalance,
+}: {
+  account?: Account
+  showBalance: boolean
+}) {
   const [draft, setDraft] = useState(defaults)
   const [pending, setPending] = useState<
     ReturnType<typeof prepare> & { remaining: () => number }
@@ -885,9 +882,18 @@ function Transaction({ account }: { account?: Account }) {
             </select>
           </Field>
         ) : (
-          <Field label="Amount" unit="uluna">
-            {input("amount", "0")}
-          </Field>
+          <div className="manualAmount">
+            <Field label="Amount" unit="uluna">
+              {input("amount", "0")}
+            </Field>
+            {showBalance && account && (
+              <SpendableAmount
+                slug="pledge-2"
+                account={account}
+                asset={{ denom: "uluna", symbol: "uluna", decimals: 0 }}
+              />
+            )}
+          </div>
         )}
         <Field label="Memo (optional)">{input("memo", "Public message", false)}</Field>
         <div className="pair">
@@ -1158,7 +1164,14 @@ function Wallet() {
                 Wallet
               </button>
             )}
-            {manual && <Transaction account={account} />}
+            {manual && (
+              <Transaction
+                account={account}
+                showBalance={
+                  inExtension && compose && !prompt && chainId === rehearsalId
+                }
+              />
+            )}
           </div>
         </div>
         <footer>

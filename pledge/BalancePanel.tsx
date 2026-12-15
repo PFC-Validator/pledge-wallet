@@ -144,50 +144,11 @@ function read() {
 export function bankProfiles() {
   return [...defaults, ...(read()?.custom ?? []).map(profile)]
 }
-function Amount({
-  add,
-  chain,
-  address,
-  session,
-  loadingMenu,
-  local,
-}: {
-  add: (denom: string) => void
-  chain: Profile
-  address: string
-  session?: Session
-  loadingMenu?: boolean
-  local: Token[]
-}) {
+function useBankBalance(chain: Profile, address: string) {
+  const slug = chain.slug
   const [result, setResult] = useState<Awaited<ReturnType<typeof spendable>>>()
   const [failed, setFailed] = useState("")
   const [attempt, retry] = useState(0)
-  const { network: n, slug } = chain
-  const [metadata, setMetadata] = useState<{
-    session: Session
-    assets?: Directory | null
-  }>()
-
-  useEffect(() => {
-    if (!session) return
-    const task = new AbortController()
-    session
-      .directory(slug, n.id)
-      .then((record) => (record ? bankDirectory(session, slug, task.signal) : null))
-      .then(
-        (assets) => {
-          if (!task.signal.aborted) setMetadata({ session, assets })
-        },
-        () => {
-          if (!task.signal.aborted) setMetadata({ session })
-        },
-      )
-    return () => task.abort()
-  }, [slug, n.id, session])
-  const data = metadata?.session === session ? metadata : undefined
-  const assets = data?.assets ?? undefined
-  const checking = loadingMenu || (!!session && !data)
-  const native = bankMetadata(chain, n.denom, local, assets)!
   useEffect(() => {
     const abort = new AbortController()
     setFailed("")
@@ -214,6 +175,130 @@ function Amount({
     )
     return () => abort.abort()
   }, [address, slug, attempt])
+  return { result, failed, retry }
+}
+
+type DisplayAsset = { denom: string; symbol: string; decimals: number }
+
+// Only an enabled network or an explicit one-time check can send an address.
+// Key the check by source and account. All coins come from one bank snapshot.
+export function SpendableAmount({
+  slug,
+  account,
+  asset,
+}: {
+  slug: string
+  account: Account
+  asset: DisplayAsset
+}) {
+  const chain = defaults.find((p) => p.slug === slug)!
+  const address = balanceAddress(account, chain)
+  if (!address) return <small>Choose a compatible account</small>
+  return (
+    <BalanceChoice
+      key={slug + ":" + address}
+      chain={chain}
+      address={address}
+      asset={asset}
+    />
+  )
+}
+type AmountProps = { chain: Profile; address: string; asset: DisplayAsset }
+function BalanceChoice(props: AmountProps) {
+  const { chain } = props
+  const [enabled, setEnabled] = useState(() => !!read()?.enabled.includes(chain.slug))
+  useEffect(() => {
+    const sync = (e: StorageEvent) => {
+      if (!e.key || e.key === store) setEnabled(!!read()?.enabled.includes(chain.slug))
+    }
+    window.addEventListener("storage", sync)
+    return () => window.removeEventListener("storage", sync)
+  }, [chain.slug])
+  if (!enabled)
+    return (
+      <span className="balanceOptIn">
+        <button type="button" className="sub" onClick={() => setEnabled(true)}>
+          Check balance
+        </button>
+        <small>Shares your address with {chain.network.name} RPC</small>
+      </span>
+    )
+  return <AmountBalance {...props} />
+}
+function AmountBalance({ chain, address, asset }: AmountProps) {
+  const { result, failed, retry } = useBankBalance(chain, address)
+  return (
+    <span className="spendable" aria-live="polite">
+      {result ? (
+        <span>
+          Available{" "}
+          <bdi>
+            {formatAmount(result.coins.get(asset.denom) ?? "0", asset.decimals)}{" "}
+            {asset.symbol}
+          </bdi>
+        </span>
+      ) : failed ? (
+        "Balance unavailable"
+      ) : (
+        "Checking balance…"
+      )}
+      {(result || failed) && (
+        <button
+          type="button"
+          className="sub"
+          aria-label={failed ? "Retry balance" : "Refresh balance"}
+          title={result ? "Before fees · Block " + result.height : failed}
+          onClick={() => retry((n) => n + 1)}
+        >
+          <RefreshCw />
+        </button>
+      )}
+    </span>
+  )
+}
+
+function Amount({
+  add,
+  chain,
+  address,
+  session,
+  loadingMenu,
+  local,
+}: {
+  add: (denom: string) => void
+  chain: Profile
+  address: string
+  session?: Session
+  loadingMenu?: boolean
+  local: Token[]
+}) {
+  const { result, failed, retry } = useBankBalance(chain, address)
+  const { network: n, slug } = chain
+  const [metadata, setMetadata] = useState<{
+    session: Session
+    assets?: Directory | null
+  }>()
+
+  useEffect(() => {
+    if (!session) return
+    const task = new AbortController()
+    session
+      .directory(slug, n.id)
+      .then((record) => (record ? bankDirectory(session, slug, task.signal) : null))
+      .then(
+        (assets) => {
+          if (!task.signal.aborted) setMetadata({ session, assets })
+        },
+        () => {
+          if (!task.signal.aborted) setMetadata({ session })
+        },
+      )
+    return () => task.abort()
+  }, [slug, n.id, session])
+  const data = metadata?.session === session ? metadata : undefined
+  const assets = data?.assets ?? undefined
+  const checking = loadingMenu || (!!session && !data)
+  const native = bankMetadata(chain, n.denom, local, assets)!
   return (
     <details className="amount">
       <summary>

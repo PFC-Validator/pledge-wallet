@@ -1,3 +1,4 @@
+import { SpendableAmount } from "./BalancePanel"
 import { useReviewReady } from "./reviewDecision.ts"
 import { useEffect, useRef, useState } from "react"
 import { ArrowDownUp, ChevronLeft, RefreshCw } from "lucide-react"
@@ -339,7 +340,14 @@ export function SwapPanel({
               )}
               <div className="swapPair">
                 <div className="swapAsset">
-                  <label htmlFor="pay">You pay</label>
+                  <div className="amountHeading">
+                    <label htmlFor="pay">You pay</label>
+                    <SpendableAmount
+                      slug={chain}
+                      account={account}
+                      asset={market!.assets.get(from)!}
+                    />
+                  </div>
                   <div>
                     <input
                       id="pay"

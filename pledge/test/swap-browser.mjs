@@ -13,6 +13,8 @@ import {
   QueryAccountInfoResponse,
 } from "cosmjs-types/cosmos/auth/v1beta1/query"
 import {
+  QuerySpendableBalancesRequest,
+  QuerySpendableBalancesResponse,
   QuerySpendableBalanceByDenomRequest,
   QuerySpendableBalanceByDenomResponse,
 } from "cosmjs-types/cosmos/bank/v1beta1/query"
@@ -60,7 +62,7 @@ try {
   const click = (name) => page.getByRole("button", { name, exact: true }).click()
   let address
   await page.exposeFunction("fakeSwap", ({ kind, slug, path, tx }) => {
-    if (kind !== "swap") return { error: true }
+    if (kind !== "swap" && kind !== "balances") return { error: true }
     const id = slug === "pledge-2" ? registry.id : "phoenix-1"
     if (path === "/status")
       return {
@@ -126,7 +128,22 @@ try {
     const method = JSON.parse(q.get("path")).split("/").pop()
     const data = Buffer.from(q.get("data").slice(2), "hex")
     let response, encoder
-    if (method === "AccountInfo") {
+    if (method === "SpendableBalances") {
+      assert.equal(kind, "balances")
+      assert.equal(slug, "pledge-2")
+      assert.equal(QuerySpendableBalancesRequest.decode(data).address, address)
+      response = {
+        balances: [
+          { denom: "uluna", amount: "9007199254740993" },
+          {
+            denom:
+              "ibc/2C962DAB9F57FE0921435426AE75196009FAA1981BF86991203C8411F8980FDB",
+            amount: "2180000",
+          },
+        ],
+      }
+      encoder = QuerySpendableBalancesResponse
+    } else if (method === "AccountInfo") {
       privateQueries++
       assert.equal(QueryAccountInfoRequest.decode(data).address, address)
       response = { info: { address, sequence: 3n, accountNumber: 7n } }
@@ -212,6 +229,10 @@ try {
   })
   await recoverTestWallet(page, false, false, pq ? "ML-DSA-65 · Terra 330" : undefined)
   address = await page.locator(".wallet .address").textContent()
+  const bridge = page
+    .getByRole("group", { name: "Wallet tabs" })
+    .getByRole("button", { name: "Bridge via Skip" })
+  assert.equal(await bridge.innerText(), "Bridge")
   const swap = page.getByRole("button", { name: "Swap", exact: true })
   assert.equal(await swap.count(), 1)
   await click("Panels")
@@ -230,9 +251,21 @@ try {
   await pay.waitFor()
   assert.equal(malformedLookup, false)
   assert.equal(pages, 2)
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "pledge-wallet.balance-chains.v1",
+      JSON.stringify({ enabled: ["pledge-2"], custom: [] }),
+    ),
+  )
   await click("Wallet")
   await click("Swap")
   await pay.waitFor()
+  const balance = page.locator(".swapPanel .spendable bdi")
+  await balance.waitFor()
+  assert.equal(await balance.innerText(), "9007199254.740993 LUNA")
+  await click("Reverse tokens")
+  assert.equal(await balance.innerText(), "2.18 USDC.n")
+  await click("Reverse tokens")
   assert.equal(pages, 2)
   const poolKey = "pledge-wallet.astroport-pools.v1.pledge-2"
   const oldStamp = await page.evaluate(
@@ -271,6 +304,8 @@ try {
   assert.equal(await page.getByText("Review swap").count(), 1)
   if (terra) {
     await click("Terra")
+    await page.getByRole("button", { name: "Check balance" }).waitFor()
+    assert.equal(await balance.count(), 0)
     assert.equal(await page.getByText("0.039801 USDC.n").count(), 0)
   }
   await click("Reverse tokens")
@@ -329,7 +364,7 @@ try {
   )
   await click("Panels")
   await click("Remove Bridge via Skip")
-  assert.equal(await page.locator(".bridgeCard").count(), 0)
+  assert.equal(await bridge.count(), 0)
   await click("Panels")
   await click("Remove Swap")
   assert.equal(await swap.count(), 0)
@@ -339,13 +374,13 @@ try {
   })
   await recoverTestWallet(page)
   assert.equal(await swap.count(), 0)
-  assert.equal(await page.locator(".bridgeCard").count(), 0)
+  assert.equal(await bridge.count(), 0)
   await page.getByLabel("Active chain").selectOption(":bridge")
   await page.locator(".bridgePanel").waitFor()
   await click("Wallet")
   await click("Add panel")
   await click("Add Bridge via Skip")
-  assert.equal(await page.locator(".bridgeCard").count(), 1)
+  assert.equal(await bridge.count(), 1)
   await click("Panels")
   await click("Add Swap")
   const count = pages

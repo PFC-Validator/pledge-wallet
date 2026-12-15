@@ -18,7 +18,7 @@ The active chain selector above Bank starts on **Pledge-2** when you open the wa
 
 Under **Manage chains**, enable Pledge-2, Terra, Cosmos Hub or Osmosis. You can also add, edit and remove non-EVM profiles routed through Cosmos Directory. Choose **Add chain** to search live Cosmos Directory networks and review the suggested fields, or choose **Enter manually**. Use **Save and enable** to request balances or **Save only** to keep the chain visible but off. For coin type 118, the selector reuses or derives the matching secp256k1 account from the current wallet at the same index. Switching back restores the previous account. A standalone key cannot derive a different path. Verify the displayed address before receiving funds. These settings are local to this profile, separate from wallet backups, token images and dApp permissions.
 
-Balance requests are off by default. Enabling a chain shares each compatible selected address and your IP with the corresponding RPC. Bank loads automatically for enabled chains. Expand a chain to see the query height and other spendable assets. Balances exclude staking positions and contract tokens. The wallet retries transient read errors up to twice. Expand an unavailable balance to see the reason and retry only that chain. Check network identity and current state independently before making decisions.
+Balance requests are off by default. Bridge and Swap show the selected token’s spendable balance before fees for enabled chains. **Check balance** reads it once for this panel without enabling automatic balance requests. The network RPC receives your public address and IP. Enabling a chain shares each compatible selected address and your IP with the corresponding RPC. Bank loads automatically for enabled chains. Expand a chain to see the query height and other spendable assets. Balances exclude staking positions and contract tokens. The wallet retries transient read errors up to twice. Expand an unavailable balance to see the reason and retry only that chain. Check network identity and current state independently before making decisions.
 
 ### How Bank labels tokens
 
@@ -38,7 +38,7 @@ On Pledge-2 use a Pledge ML-DSA-65 or secp256k1 account with test funds. Terra r
 
 ## Bridge via Skip
 
-Open **Bridge via Skip** from the chain dropdown or the card below the tabs. Use **Panels** or **Add panel** to remove or restore the card. The dropdown stays available. **From** changes the active network. Signing requires a secp256k1 account on the source network. All bridge routes use real funds. Pledge-2 has no supported Skip route.
+Choose **Bridge** beside Swap, or **Bridge via Skip** in the chain dropdown. Use **Panels** or **Add panel** to remove or restore the tab. The dropdown stays available. **From** changes the active network. Signing requires a secp256k1 account on the source network. All bridge routes use real funds. Pledge-2 has no supported Skip route.
 
 | Source | Send | Destination | Receive |
 | --- | --- | --- | --- |

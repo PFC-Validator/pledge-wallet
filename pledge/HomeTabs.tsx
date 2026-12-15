@@ -15,7 +15,7 @@ const options = {
   swap: { label: "Swap", description: "Astroport · Terra and Pledge-2" },
   bridge: {
     label: "Bridge via Skip",
-    description: "Show a bridge card below the tabs",
+    description: "Send across networks from the Bridge tab",
   },
   tokens: { label: "My tokens", description: "Move your token list into the tabs" },
 }
@@ -248,13 +248,15 @@ export function HomeTabs({
           </button>
         ))}
         {installed
-          .filter(
-            (key) =>
-              key !== "bridge" && panels.includes(key) && (actions || key !== "swap"),
-          )
+          .filter((key) => panels.includes(key) && (actions || key !== "swap"))
           .map((key) => (
-            <button key={key} onClick={() => open(key)}>
-              {options[key].label}
+            <button
+              key={key}
+              onClick={() => open(key)}
+              aria-label={options[key].label}
+              title={key === "bridge" ? options[key].label : undefined}
+            >
+              {key === "bridge" ? "Bridge" : options[key].label}
             </button>
           ))}
       </div>

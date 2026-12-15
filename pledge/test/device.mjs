@@ -77,6 +77,26 @@ try {
     .locator(".homeTabs")
     .getByText(live ? /On-chain/ : /Saved menu/)
     .waitFor()
+  if (!live) {
+    await page.setViewportSize({ width: 320, height: 760 })
+    const tabs = page.getByRole("group", { name: "Wallet tabs" }).getByRole("button")
+    assert.deepEqual(await tabs.allTextContents(), [
+      "Bank",
+      "Governance",
+      "Swap",
+      "Bridge",
+    ])
+    assert.equal(
+      await tabs.evaluateAll(
+        (buttons) => new Set(buttons.map((b) => b.offsetTop)).size,
+      ),
+      1,
+    )
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    )
+    await page.setViewportSize({ width: 360, height: 760 })
+  }
   await click("Governance")
   if (live) await page.getByText("Open for voting").waitFor()
   else await page.getByText(/Refresh the wallet tabs/).waitFor()

@@ -144,6 +144,13 @@ try {
   if (extension) await click("New transaction")
   for (const action of ["Send", "Delegate", "Vote"]) {
     await click(action)
+    assert.equal(
+      await page
+        .locator(".manualAmount")
+        .getByRole("button", { name: "Check balance" })
+        .count(),
+      extension && action !== "Vote" ? 1 : 0,
+    )
     if (action === "Send") {
       await fill("target", "terra1invalid")
       await fill("amount", "252")
