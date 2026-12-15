@@ -9,6 +9,10 @@ const reads = new Set([
   "/cosmwasm.wasm.v1.Query/SmartContractState",
   "/cosmos.auth.v1beta1.Query/AccountInfo",
   "/cosmos.gov.v1.Query/Proposals",
+  "/cosmos.gov.v1.Query/Proposal",
+  "/cosmos.gov.v1.Query/TallyResult",
+  "/cosmos.gov.v1.Query/Vote",
+  "/cosmos.bank.v1beta1.Query/SpendableBalanceByDenom",
 ])
 const swapReads = new Set([
   "/cosmwasm.wasm.v1.Query/CodeInfo",
@@ -55,6 +59,35 @@ export async function relay(path: string, tx?: string) {
   if (path !== "/" && (typeof path !== "string" || !allowed(path) || tx !== undefined))
     throw Error("Invalid query.")
   return request(registry.rpc, path, tx, chainId === rehearsalId)
+}
+// Only the wallet's governance panel submits a signed vote. Historical
+// queries are built here from a proposal ID and voter, never a supplied URL.
+export async function voteRelay(path: string, tx?: string) {
+  if (
+    path !== "/" &&
+    (typeof path !== "string" ||
+      !/^\/tx\?hash=0x[A-F0-9]{64}$/.test(path) ||
+      tx !== undefined)
+  )
+    throw Error("Invalid vote request.")
+  return request(registry.rpc, path, tx, true)
+}
+export async function voteHistory(id: string, voter: string) {
+  if (
+    typeof id !== "string" ||
+    !/^[1-9]\d{0,19}$/.test(id) ||
+    typeof voter !== "string" ||
+    !/^terra1[a-z0-9]{38}$/.test(voter)
+  )
+    throw Error("Invalid vote lookup.")
+  const query =
+    "proposal_vote.proposal_id='" + id + "' AND proposal_vote.voter='" + voter + "'"
+  const q = new URLSearchParams({
+    query: JSON.stringify(query),
+    per_page: "10",
+    order_by: '"desc"',
+  })
+  return request(registry.rpc, "/tx_search?" + q)
 }
 export async function swapRelay(slug: string, path: string, tx?: string) {
   if (

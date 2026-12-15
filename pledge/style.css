@@ -1215,3 +1215,28 @@ input[type="checkbox"] {
 .panelPicker .row span { flex: 1 1 120px; }
 .panelPicker .row + .row { border-top: 1px solid var(--line); padding-top: 8px; }
 .actions[data-panel="home"] .homeTabs .tabs button { flex: 1 0 auto; }
+
+.proposalList, .govPanel, .govCard, .tally {display:grid;gap:10px;min-width:0}
+.proposalList .proposalRow {text-align:left;border-top:1px solid var(--line);border-radius:0;justify-content:space-between;gap:10px;padding-block:10px;line-height:1.45;font-size:14px}
+.proposalRow span {display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.actions[data-panel="home"] .proposalRow small {text-align:left}
+.govCard {padding:16px;border:1px solid var(--line);background:white;border-radius:15px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.govCard > * {min-width:0}
+.govCard .row {flex-wrap:wrap}
+.govCard strong {color:var(--accent)}
+.govCard code,.govCard small,.proposalList small {font-size:12px}
+.govCard summary {font-size:13px;color:var(--accent);cursor:pointer}
+.govCard details p {font-size:14px;margin-top:8px}
+.tally {gap:6px;border-block:1px solid var(--line);padding-block:10px}
+.tallyRow {display:grid;grid-template-columns:auto 1fr 56px;font-size:12px;gap:4px;text-align:right}
+.tallyRow progress {grid-column:1/-1;width:100%;height:6px;accent-color:var(--accent)}
+.voteOptions {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.voteOptions button {padding:6px}
+.voteOptions button[aria-pressed=true] {color:white;background:var(--accent)}
+
+.bankCoin {margin-top:10px;overflow-wrap:anywhere}
+.bankCoin>div {display:flex;align-items:center;gap:6px}
+.bankCoin b {min-width:0;font-variant-numeric:tabular-nums}
+.bankCoin .tokenLogo {width:26px;height:26px;flex:none;border-radius:50%}
+.bankCoin canvas {width:100%;height:100%}
+.bankCoin small {margin:0}

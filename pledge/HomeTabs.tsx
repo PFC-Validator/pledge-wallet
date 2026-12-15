@@ -1,50 +1,10 @@
+import { ProposalList } from "./GovernancePanel"
 import { useState, useEffect } from "react"
 import { Plus, SlidersHorizontal, RefreshCw } from "lucide-react"
 import type { Account } from "./account.ts"
 import { openRegistry, type Session } from "./publicRegistry.ts"
-import {
-  bundledTabs,
-  governance,
-  parseTabs,
-  tabLabels,
-  type Tab,
-} from "./walletTabs.ts"
+import { bundledTabs, parseTabs, tabLabels, type Tab } from "./walletTabs.ts"
 import { Balances } from "./BalancePanel"
-
-function Governance({ session }: { session: Session }) {
-  const [result, setResult] = useState<Awaited<ReturnType<typeof governance>>>()
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    let active = true
-    governance(session).then(
-      (r) => {
-        if (active) setResult(r)
-      },
-      () => {
-        if (active) setFailed(true)
-      },
-    )
-    return () => {
-      active = false
-    }
-  }, [session])
-  if (failed)
-    return <small>Could not read Pledge-2 proposals. Refresh the menu to retry.</small>
-  if (!result) return <small>Checking for proposals…</small>
-  return (
-    <div className="proposalList">
-      <strong>Open for voting</strong>
-      {!result.rows.length && <small>No proposals in the voting period.</small>}
-      {result.rows.map((p) => (
-        <p key={p.id}>
-          #{p.id} · <bdi>{p.title || "Untitled proposal"}</bdi>
-        </p>
-      ))}
-      {result.more && <small>Showing the latest 20 proposals.</small>}
-      <small>Read only · Block {String(session.height)}</small>
-    </div>
-  )
-}
 
 // Only installed wallet components are available here. Local panels cannot
 // be selected or configured by a remote wallet menu.
@@ -65,12 +25,18 @@ export function savedPanels(): LocalPanel[] {
 }
 
 export function HomeTabs({
+  viewProposal,
+  selection,
+  setSelection,
   open,
   panels,
   update,
   account,
   manage,
 }: {
+  viewProposal: (id: string) => void
+  selection?: Tab
+  setSelection: (tab: Tab) => void
   account: Account
   open: (panel: LocalPanel) => void
   panels: LocalPanel[]
@@ -93,7 +59,6 @@ export function HomeTabs({
     }
   }
   const [live, setLive] = useState<typeof bundledTabs & { session: Session }>()
-  const [selection, setSelection] = useState<Tab>()
   const [attempt, retry] = useState(0)
   const [loading, setLoading] = useState(true)
   useEffect(() => {
@@ -187,7 +152,7 @@ export function HomeTabs({
         <Balances account={account} manage={manage} />
       ) : selected === "gov.v1" ? (
         live ? (
-          <Governance session={live.session} />
+          <ProposalList session={live.session} open={viewProposal} />
         ) : (
           <small>
             {loading

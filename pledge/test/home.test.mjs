@@ -245,3 +245,75 @@ test("Astroport routes stay within installed assets and the selected network", a
   await assert.rejects(swapRelay("terra2", "/broadcast_tx_commit"))
   await assert.rejects(swapRelay("pledge-2", "/", ""))
 })
+
+import { ballot, tallyRows, historicalVote, validId } from "../governance.ts"
+test("Governance uses voting power including abstain, even beyond safe integers", () => {
+  const power = "9007199254740993123456"
+  assert.deepEqual(
+    tallyRows({
+      yesCount: power,
+      noCount: power,
+      abstainCount: power,
+      noWithVetoCount: power,
+    }).map((r) => [r.choice, r.power, r.percent]),
+    ["Yes", "No", "Abstain", "No with veto"].map((c) => [
+      c,
+      "9007199254740993.123456",
+      25,
+    ]),
+  )
+  assert.deepEqual(
+    tallyRows({
+      yesCount: "0",
+      noCount: "0",
+      abstainCount: "0",
+      noWithVetoCount: "0",
+    }).map((r) => r.percent),
+    [0, 0, 0, 0],
+  )
+  assert.throws(() =>
+    tallyRows({
+      yesCount: "-1",
+      noCount: "0",
+      abstainCount: "0",
+      noWithVetoCount: "0",
+    }),
+  )
+  assert.ok(validId("18446744073709551615"))
+  for (const id of ["0", "01", "-1", "18446744073709551616", "1.0"])
+    assert.equal(validId(id), false)
+})
+test("Personal votes require complete weights and matching indexed events", () => {
+  const v = (option, weight = "1.000000000000000000") => ({ option, weight })
+  assert.equal(ballot([v(3)]), "No")
+  assert.equal(ballot([v(1, "0.875"), v(4, "0.125")]), "Yes 87.5% · No with veto 12.5%")
+  for (const options of [
+    [],
+    [v(0)],
+    [v(1, "0.3")],
+    [v(2, "0.5"), v(2, "0.5")],
+    [v(2, "0"), v(4)],
+  ])
+    assert.throws(() => ballot(options))
+  const event = (id, voter, option) => ({
+    type: "proposal_vote",
+    attributes: [
+      { key: "voter", value: voter },
+      { key: "proposal_id", value: id },
+      { key: "option", value: JSON.stringify([v(option)]) },
+    ],
+  })
+  const events = [
+    event("5", "a", 1),
+    event("5", "a", 2),
+    event("5", "b", 4),
+    event("6", "a", 3),
+  ]
+  const txs = [
+    { height: "7", tx_result: { code: 0, events: [event("5", "a", 3)] } },
+    { height: "6", tx_result: { code: 1, events: [event("5", "a", 4)] } },
+    { height: "5", tx_result: { code: 0, events } },
+  ]
+  assert.equal(historicalVote({ txs }, "5", "a", 6n), "Abstain")
+  assert.equal(historicalVote({ txs }, "5", "c", 6n), undefined)
+})

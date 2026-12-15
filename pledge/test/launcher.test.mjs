@@ -143,3 +143,45 @@ test("release worker sends approved Pledge-2 swaps only to the pinned RPC and ke
     },
   ])
 })
+
+test("Vote and history messages only use the wallet window and pinned Pledge RPC", async (t) => {
+  const { message } = await launcher(t)
+  const internal = { ...sender, url: "chrome-extension://wallet/wallet.html" }
+  const sent = []
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    sent.push({ url: new URL(url), method: options.method })
+    return Response.json({ result: { code: 0 } })
+  })
+  const dispatch = (q) =>
+    new Promise((resolve) => assert.equal(message(q, internal, resolve), true))
+  const voter = "terra1" + "a".repeat(38)
+  const history = { kind: "vote-history", voter, proposal: "42" }
+  const vote = { kind: "vote", path: "/", tx: "AQID" }
+  for (const q of [history, vote]) {
+    for (const from of [
+      sender,
+      { ...internal, frameId: 1 },
+      { ...internal, id: "other" },
+    ])
+      assert.equal(message(q, from, assert.fail), undefined)
+  }
+  for (const q of [
+    { ...history, proposal: "1.5" },
+    { ...history, voter: "invalid" },
+    { ...vote, path: "/status" },
+  ])
+    assert.deepEqual(await dispatch(q), { error: true })
+  assert.equal(sent.length, 0)
+  for (const q of [history, vote])
+    assert.deepEqual(await dispatch(q), { result: { code: 0 } })
+  assert.equal(
+    sent[0].url.origin + sent[0].url.pathname,
+    "https://rpc.pledge-v2.pfc.zone/tx_search",
+  )
+  assert.equal(
+    JSON.parse(sent[0].url.searchParams.get("query")),
+    "proposal_vote.proposal_id='42' AND proposal_vote.voter='" + voter + "'",
+  )
+  assert.equal(sent[1].url.href, "https://rpc.pledge-v2.pfc.zone/")
+  assert.equal(sent[1].method, "POST")
+})

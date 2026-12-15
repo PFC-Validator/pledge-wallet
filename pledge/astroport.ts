@@ -1,3 +1,4 @@
+import { denoms } from "./bankAssets.ts"
 import { QueryClientImpl as Auth } from "cosmjs-types/cosmos/auth/v1beta1/query"
 import { QueryClientImpl as Bank } from "cosmjs-types/cosmos/bank/v1beta1/query"
 import type { Account } from "./account.ts"
@@ -14,13 +15,7 @@ export const router = "terra1txm8xcy8mete9e5zh5ktqr4jm4cq4ja8djttg3zkqll64x4ksq7
 const factory = "terra14x9fr055x5hvr48hzy2t4q7kvjvfttsvxusa4xsdcy702mnzsvuqprer8r"
 const routerHash = "085456994918f9ca688e00955974869578c97b9e4f7b0f4d0287e30062d74e75"
 const factoryHash = "363b4859ac08d9acbf2387b864cf74d3f7954ac34b52acae9d9d71c6fdde1dd1"
-// All have six decimal places. ASTRO is the IBC asset from Neutron.
-export const denoms = {
-  LUNA: "uluna",
-  "USDC.n": "ibc/2C962DAB9F57FE0921435426AE75196009FAA1981BF86991203C8411F8980FDB",
-  ASTRO: "ibc/8D8A7F7253615E5F76CB6252A1E1BD921D5EDB7BBAAF8913FB1C77FF125D9995",
-  stLUNA: "ibc/08095CEDEA29977C9DD0CE9A48329FDA622C183359D5F90CF04CC4FF80CBE431",
-} as const
+export { denoms }
 export type Asset = keyof typeof denoms
 const max = (1n << 128n) - 1n
 export class SwapError extends Error {}

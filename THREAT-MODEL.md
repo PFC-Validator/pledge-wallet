@@ -58,7 +58,7 @@ covers a subset of methods and transaction types.
 | Release | The extension provides access on top-level HTTPS pages. Terra and Cosmos Hub (`cosmoshub-4`) are built in. Other eligible non-EVM Cosmos networks can be suggested for the current page connection. Supplied endpoints are ignored. |
 | Rehearsal | The separate rehearsal extension also runs on local HTTP demo pages. Multiple networks share the rehearsal chain ID `pledgeway-rehearsal-1`, so that ID cannot identify a unique destination network. Use test funds only. |
 
-The regular extension permits Pledge-2 signing only in the built-in Swap panel.
+The regular extension permits Pledge-2 signing only in the built-in Governance and Swap panels.
 The shared rehearsal ID remains disabled for site requests, chain suggestions,
 manual signing and registry publication. Production Pledge signing requires
 a build with `PLEDGE_CHAIN_ID` set to a unique ID that the operator confirms
@@ -100,6 +100,14 @@ Browsing exposes the client IP to the RPC. A submission lookup also exposes the 
 
 The menu selects bundled readers in contract order. A tab cannot provide code, signing rights or a destination. The saved menu is labeled and contains no balance data. Chain preferences are local, unencrypted profile data. Enabled balance queries send compatible public addresses to the pinned Pledge-2 RPC or a Cosmos Directory route. A device user must opt in per chain. RPCs can associate the addresses with one another and with a client IP. The relay restricts those queries to status, the Pledge checkpoint and spendable bank balances. Balance readings are display data and never authorize transactions.
 
+Bank shows locally saved labels, decimals and icons only for matching account, chain ID and bank denomination. It keeps the raw units and denom visible. Local names and images convey no proof of token identity and cannot supply signing metadata or swap routes.
+
+## Governance panel
+
+Browsing proposals and tallies sends no voter address. Checking a personal vote or preparing a review discloses the account to the pinned Pledge-2 RPC. Votes are public. Proposal text, tallies, account state and indexed history depend on the node. The search covers up to ten recent matching transactions and may miss pruned events. A missing index result does not imply the account abstained.
+
+A new review rechecks the deployment, proposal, previous vote, account and spendable fee balance. The built-in action constructs a single direct v1 MsgVote for the selected signer. One choice replaces the entire prior vote. Review lasts up to two minutes or the voting deadline, whichever arrives first. The signed transaction uses the shared chain ID and a 25-block timeout. The checkpoint cannot prevent another rehearsal lane from accepting the signature. The extension submits once, checks the locally computed hash and waits for a successful receipt before reporting confirmation. A lost response leaves the outcome uncertain.
+
 ## Swap panel
 
 The browser stores optional panel IDs locally. The wallet only opens installed components. Neither the public menu nor the dApp provider can construct a swap, set a recipient or request a contract execution through this panel. Only the top-level extension wallet can call the swap relay. That relay uses fixed Pledge-2 or Terra endpoints. Both release and rehearsal builds can submit swaps. The pinned Pledge-2 checkpoint helps identify the intended RPC lane. It is outside the signed transaction. Another rehearsal lane with the same chain ID and compatible account state may accept the signature before its timeout. Use test funds only.
@@ -117,6 +125,7 @@ The wallet signs one local router execution with the reviewed offer coin, a posi
 | Transaction and message signing | `pledge/direct.ts`, `pledge/amino.ts`, `pledge/transaction.ts`, `pledge/validatorEdit.ts` |
 | Key material and recovery | `pledge/account.ts`, `pledge/algorithms.ts`, `pledge/Wallets.tsx`, `pledge/CheckBackup.tsx`, `pledge/savedCopy.ts` |
 | Public registry, relay and rehearsal submissions | `pledge/RegistryPanel.tsx`, `pledge/publicRegistry.ts`, `pledge/registry-rpc.ts`, `pledge/registry-pin.ts`, `pledge/registry-relay.ts`, `pledge/registrySigning.ts` |
+| Governance | `pledge/GovernancePanel.tsx`, `pledge/governance.ts`, `pledge/contractTx.ts`, `pledge/registry-relay.ts` |
 | Optional panels and swaps | `pledge/HomeTabs.tsx`, `pledge/SwapPanel.tsx`, `pledge/astroport.ts`, `pledge/contractTx.ts` |
 | Manual exports, locking and release packaging | `pledge/main.tsx`, `pledge/packaging.mjs`, `pledge/build.mjs`, `pledge/extension/manifest.json` |
 

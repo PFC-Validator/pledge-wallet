@@ -1,4 +1,6 @@
+import { Voting } from "./GovernancePanel"
 import { SwapPanel } from "./SwapPanel"
+import type { Tab } from "./walletTabs.ts"
 import { HomeTabs, savedPanels } from "./HomeTabs"
 import { Balances } from "./BalancePanel"
 import { LocalTokens } from "./LocalTokens"
@@ -96,6 +98,7 @@ function Copy({ text, label }: { text: string; label: string }) {
 }
 
 type Panel =
+  | "vote"
   | "swap"
   | "protect"
   | "chains"
@@ -126,6 +129,8 @@ function AccountPanel({
   setPanel: (panel: Panel) => void
 }) {
   const account = book?.active
+  const [homeTab, setHomeTab] = useState<Tab>()
+  const [proposalId, setProposalId] = useState("")
   const [panels, updatePanels] = useState(() => (inExtension ? savedPanels() : []))
   const [notice, setNotice] = useState("")
   const [snapshot, setSnapshot] = useState(readSavedCopy)
@@ -340,6 +345,13 @@ function AccountPanel({
               {notice && <p role="status">{notice}</p>}
               {inExtension && visible && (
                 <HomeTabs
+                  selection={homeTab}
+                  setSelection={setHomeTab}
+                  viewProposal={(id) => {
+                    setProposalId(id)
+                    setPanel("vote")
+                    window.scrollTo(0, 0)
+                  }}
                   open={setPanel}
                   panels={panels}
                   update={updatePanels}
@@ -388,6 +400,9 @@ function AccountPanel({
               </small>
             </>
           ))}
+        {panel === "vote" && account && inExtension && visible && (
+          <Voting id={proposalId} account={account} back={home} />
+        )}
         {panel === "swap" && account && inExtension && visible && (
           <SwapPanel account={account} back={home} />
         )}

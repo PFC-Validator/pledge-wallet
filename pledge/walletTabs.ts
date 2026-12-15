@@ -56,13 +56,17 @@ export function parseTabs(wallet: unknown) {
   return { revision: data.revision, tabs }
 }
 
-export async function governance(session: Session) {
+export async function governance(
+  session: Session,
+  recent = false,
+  key: Uint8Array = new Uint8Array(),
+) {
   const request = QueryProposalsRequest.encode({
-    proposalStatus: 2,
+    proposalStatus: recent ? 0 : 2,
     voter: "",
     depositor: "",
     pagination: {
-      key: new Uint8Array(),
+      key,
       limit: 20n,
       offset: 0n,
       countTotal: false,
@@ -75,10 +79,17 @@ export async function governance(session: Session) {
     request,
   )
   const { proposals, pagination } = QueryProposalsResponse.decode(bytes)
-  if (proposals.length > 20 || proposals.some((p) => p.status !== 2))
+  if (
+    proposals.length > 20 ||
+    proposals.some((p) => !p.id || (!recent && p.status !== 2))
+  )
     throw Error("Unexpected proposal list.")
   return {
-    rows: proposals.map((p) => ({ id: String(p.id), title: p.title.slice(0, 180) })),
-    more: !!pagination?.nextKey.length,
+    rows: proposals.map((p) => ({
+      id: String(p.id),
+      title: p.title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 180),
+      status: p.status,
+    })),
+    next: pagination?.nextKey.length ? pagination.nextKey : undefined,
   }
 }

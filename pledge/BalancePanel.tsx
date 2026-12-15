@@ -3,6 +3,7 @@ import { ChevronLeft, RefreshCw, Settings2 } from "lucide-react"
 import type { Account } from "./account.ts"
 import {
   balanceAddress,
+  formatAmount,
   defaults,
   profile,
   spendable,
@@ -12,6 +13,49 @@ import {
 } from "./balances.ts"
 import { RpcReadError } from "./registry-rpc.ts"
 import { balanceEndpoint } from "./balance-route.ts"
+
+import { tokens, type Token } from "./tokenStore.ts"
+import { Logo } from "./LocalTokens"
+import { denoms } from "./bankAssets.ts"
+
+function BankCoin({
+  chain,
+  denom,
+  amount,
+  local,
+}: {
+  chain: Profile
+  denom: string
+  amount: string
+  local: Token[]
+}) {
+  const { network, slug } = chain
+  const token = local.find((t) => t.chain === network.id && t.denom === denom)
+  const symbol =
+    slug === "pledge-2" || slug === "terra2"
+      ? Object.entries(denoms).find(([, d]) => d === denom)?.[0]
+      : undefined
+  const label = token?.symbol ?? symbol
+  if (!label)
+    return (
+      <div>
+        <b>{amount}</b> base units<code>{denom}</code>
+      </div>
+    )
+  return (
+    <div className="bankCoin">
+      <div>
+        {token?.pixels && <Logo pixels={token.pixels} />}
+        <b>
+          {formatAmount(amount, token?.decimals ?? 6)} <bdi>{label}</bdi>
+        </b>
+        {token && <small>Local</small>}
+      </div>
+      <small>{amount} base units</small>
+      <code>{denom}</code>
+    </div>
+  )
+}
 
 const store = "pledge-wallet.balance-chains.v1"
 type Preferences = { enabled: string[]; custom: ChainFields[] }
@@ -38,7 +82,15 @@ function read() {
   }
 }
 
-function Amount({ chain, address }: { chain: Profile; address: string }) {
+function Amount({
+  chain,
+  address,
+  local,
+}: {
+  chain: Profile
+  address: string
+  local: Token[]
+}) {
   const [result, setResult] = useState<Awaited<ReturnType<typeof spendable>>>()
   const [failed, setFailed] = useState("")
   const [attempt, retry] = useState(0)
@@ -91,14 +143,18 @@ function Amount({ chain, address }: { chain: Profile; address: string }) {
             Block {result.height} · {n.denom}
           </small>
           {result.coins.size > Number(result.coins.has(n.denom)) && (
-            <small>Other spendable assets in base units</small>
+            <small>Other spendable assets</small>
           )}
           {[...result.coins].map(
             ([denom, amount]) =>
               denom !== n.denom && (
-                <div key={denom}>
-                  <b>{amount}</b> <code>{denom}</code>
-                </div>
+                <BankCoin
+                  key={denom}
+                  chain={chain}
+                  denom={denom}
+                  amount={amount}
+                  local={local}
+                />
               ),
           )}
         </>
@@ -139,6 +195,35 @@ export function Balances({
   const [prefs, setPrefs] = useState(read)
   const [error, setError] = useState("")
   const [refresh, setRefresh] = useState(0)
+  const [local, setLocal] = useState<Token[]>([])
+  useEffect(() => {
+    if (editing) return
+    let active = true
+    setLocal([])
+    tokens(account.address).then(
+      (rows) => {
+        if (active)
+          setLocal(
+            rows.filter(
+              (t) =>
+                t.account === account.address &&
+                typeof t.symbol === "string" &&
+                /^[A-Za-z0-9][A-Za-z0-9._+-]{0,19}$/.test(t.symbol) &&
+                Number.isInteger(t.decimals) &&
+                t.decimals >= 0 &&
+                t.decimals <= 30 &&
+                (!t.pixels ||
+                  (t.pixels instanceof Uint8ClampedArray &&
+                    t.pixels.length === 80 * 80 * 4)),
+            ),
+          )
+      },
+      () => {},
+    )
+    return () => {
+      active = false
+    }
+  }, [account.address, editing, refresh])
   const [edit, setEdit] = useState<number>()
   useEffect(() => {
     const sync = (e: StorageEvent) => {
@@ -193,6 +278,7 @@ export function Balances({
             {available.map((c) => (
               <Amount
                 key={c.slug + "-" + refresh + "-" + account.address}
+                local={local}
                 chain={c}
                 address={balanceAddress(account, c)!}
               />

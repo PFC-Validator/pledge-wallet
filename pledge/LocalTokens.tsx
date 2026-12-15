@@ -1,10 +1,11 @@
+import { registry as pin } from "./registry-pin.ts"
 import { PublicRegistry } from "./RegistryPanel"
 import type { Account } from "./account"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { ChevronLeft, ChevronRight, Coins, Plus } from "lucide-react"
 import { tokens, thumbnail, tokenFields, type Token } from "./tokenStore"
 
-function Logo({ pixels }: { pixels?: Token["pixels"] }) {
+export function Logo({ pixels }: { pixels?: Token["pixels"] }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     if (pixels && canvas.current)
@@ -29,6 +30,7 @@ export function LocalTokens({
   online: boolean
 }) {
   const account = signer.address
+  const [chain, setChain] = useState<string>(pin.id)
   const [registry, setRegistry] = useState(false)
   const [list, setList] = useState<Token[]>([])
   const [mode, setMode] = useState<"list" | "add" | Token>("list")
@@ -62,6 +64,7 @@ export function LocalTokens({
     setPixels(typeof next === "object" ? next.pixels : undefined)
     setError("")
     setImageError("")
+    setChain(typeof next === "object" ? next.chain : pin.id)
     setMode(next)
   }
   async function update(event?: FormEvent<HTMLFormElement>) {
@@ -135,7 +138,8 @@ export function LocalTokens({
       <p>
         <strong>Local only.</strong> Saved for this account in this browser profile.
         Anyone using this profile can access this data. Tokens stay out of backups and
-        signing reviews.
+        signing reviews. Bank uses the symbol and decimals for matching spendable coins
+        on that chain.
       </p>
       {mode === "list" ? (
         <>
@@ -183,11 +187,26 @@ export function LocalTokens({
               name="chain"
               required
               readOnly={!!editing}
-              defaultValue={editing?.chain}
-              placeholder="phoenix-1"
+              value={chain}
+              onChange={(e) => setChain(e.target.value)}
+              placeholder={pin.id}
               maxLength={64}
             />
           </label>
+          {!editing && (
+            <div className="row">
+              <button type="button" className="sub" onClick={() => setChain(pin.id)}>
+                Pledge-2
+              </button>
+              <button
+                type="button"
+                className="sub"
+                onClick={() => setChain("phoenix-1")}
+              >
+                Terra
+              </button>
+            </div>
+          )}
           <label>
             Base denom or contract address
             <input

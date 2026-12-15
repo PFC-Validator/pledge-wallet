@@ -12,11 +12,19 @@ New collections use a fresh random AES-256-GCM key wrapped with AES-256-KW. Argo
 
 ## Pledge-2 home and spendable balances
 
-When you open an account, the extension checks the public Pledge-2 contract menu through its pinned RPC. The node sees your IP. The tab lookup sends no account address. **Bank** shows spendable bank coins, and **Governance** shows up to 20 open proposals. The contract chooses the order. A saved menu appears if the live read fails. The menu cannot enable signing on the shared rehearsal chain. Other modules need support in the installed build.
+When you open an account, the extension checks the public Pledge-2 contract menu through its pinned RPC. The node sees your IP. The tab lookup sends no account address. **Bank** shows spendable bank coins, and **Governance** shows proposals in pages of 20. The contract chooses the order. A saved menu appears if the live read fails. Only installed wallet actions can request a signing review. Other modules need support in the installed build.
 
 Under **Manage chains**, enable Pledge-2, Terra or Cosmos Hub. You can also add, edit and remove non-EVM profiles routed through Cosmos Directory. Supply the chain ID, directory name, account prefix, BIP44 coin type and native currency fields. A changed profile must be enabled again. These settings are local to this profile, separate from wallet backups, token images and dApp permissions.
 
-Balance requests are off by default. Enabling a chain shares each compatible selected address and your IP with the corresponding RPC. Bank loads automatically for enabled chains. Expand a row for its address, query height and other denominations in base units. Balances exclude staking positions and contract tokens. The wallet retries transient read errors up to twice. Expand an unavailable balance to see the reason and retry only that chain. Check network identity and current state independently before making decisions.
+Balance requests are off by default. Enabling a chain shares each compatible selected address and your IP with the corresponding RPC. Bank loads automatically for enabled chains. Expand a row for its address, query height and other spendable assets. Bank matches local tokens by the selected account, chain ID and exact base denom. Local labels, decimals and images appear alongside raw amounts and denominations. Without a local entry, Bank recognizes the built-in Astroport coins on Pledge-2 and Terra, including USDC.n with six decimals. Other coins use base units. Balances exclude staking positions and contract tokens. The wallet retries transient read errors up to twice. Expand an unavailable balance to see the reason and retry only that chain. Check network identity and current state independently before making decisions.
+
+## Vote on Pledge-2
+
+Open **Governance**, choose a proposal, browse **All proposals** or enter a proposal number. Each tally shows voting power in LUNA and the share of all votes, including abstentions, at the indicated block. Refresh to check a newer block. A percentage alone does not determine the outcome.
+
+**Check my vote** and **Review vote** share your public address with the Pledge-2 RPC even when Bank reads are off. Open proposals show your direct vote, including any weighted choices. Closed proposals use the most recent matching vote in retained transaction history. Missing indexed history cannot prove you never voted.
+
+Use a Pledge ML-DSA-65 or secp256k1 account with test funds. Choose **Yes**, **No**, **Abstain** or **No with veto**. Review the proposal, previous vote, address and 0.0125 LUNA fee. **Sign and vote on Pledge-2** submits a public, single-choice vote that replaces any previous vote in full. The gas limit is 500,000. The transaction times out 25 blocks after the review block. Other rehearsals share the chain ID and may accept the same signature. If confirmation is missing, check the transaction hash before trying again.
 
 ## Optional panels and Astroport swaps
 
@@ -58,7 +66,7 @@ npm run build
 
 Both builds package a fixed set of extension files. Each build checks the manifest version, extension policy, page script dependencies and output bytes. If the build reports an unexpected file in the output directory, inspect it and rebuild in a clean directory. The build leaves unexpected files untouched.
 
-The regular extension supports Pledge-2 swaps from the built-in panel. Manual and site-requested Pledge signing stay disabled by default. Enable production Pledge signing only after the chain operator has confirmed a unique production chain ID and the deployment enforces it. Set `PLEDGE_CHAIN_ID` for the build. A string alone cannot establish network uniqueness.
+The regular extension supports Pledge-2 votes and swaps in the built-in panels. Manual and site-requested Pledge signing stay disabled by default. Enable production Pledge signing only after the chain operator has confirmed a unique production chain ID and the deployment enforces it. Set `PLEDGE_CHAIN_ID` for the build. A string alone cannot establish network uniqueness.
 
 For the shared test network, run `npm run build:rehearsal` in `pledge/`. This creates separate outputs in `dist/rehearsal/`. The rehearsal extension also runs on local HTTP demo pages. Use the rehearsal outputs for the Pledge demo and manual signing walkthrough below.
 
@@ -72,7 +80,7 @@ For the shared test network, run `npm run build:rehearsal` in `pledge/`. This cr
 
 Run `npm run build:firefox`. In Firefox 140 or later, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `pledge/dist/firefox/manifest.json` or the [Firefox test ZIP](https://wallet.pledge.pfc.zone/pledge-wallet-firefox.zip). Check site access under **Manage Extension → Permissions**, then reload the dApp. This build shares approved account details and signatures with requesting sites. Use a clean test profile and disposable accounts. Keep an encrypted file backup before closing Firefox. The temporary add-on is removed at restart, and profile data may remain. Permanent installation needs Mozilla signing.
 
-The separate `npm run build:firefox:rehearsal` command inside `pledge/` outputs `dist/rehearsal/firefox` for local demos with a distinct add-on ID. The regular ZIP supports Pledge-2 swaps and excludes localhost and site-requested rehearsal signatures.
+The separate `npm run build:firefox:rehearsal` command inside `pledge/` outputs `dist/rehearsal/firefox` for local demos with a distinct add-on ID. The regular ZIP supports Pledge-2 votes and swaps and excludes localhost and site-requested rehearsal signatures.
 
 From `pledge/`, run `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 FIREFOX_BIN=/path/to/firefox node test/firefox.mjs` to exercise the release build using WebDriver BiDi, Node and OpenSSL. The variable enables temporary add-on installation for the test process. Supply a ZIP path as an argument to test a packaged copy. Set `PLEDGE_TEST_RPC=1` to check governance, the public registry and a disposable account balance.
 
@@ -197,7 +205,7 @@ Open `pledge/dist/pledge-wallet.html` directly in a modern browser. You can copy
 4. Review the full signer, destination or vote, amount, public memo, account data and fee. Choose **Sign with ML-DSA-65** or **Sign with secp256k1**. The page checks the signature locally.
 5. Copy the Base64 protobuf `TxRaw` or download the REST request JSON containing `tx_bytes` and `mode`. The file is ready for the Cosmos `/cosmos/tx/v1beta1/txs` endpoint. Keep the signed transaction private until ready to submit. Refresh the sequence after a transaction is included.
 
-**Use test funds only.** The rehearsal build signs for `pledgeway-rehearsal-1`, which several networks share. The signing document cannot distinguish those networks. The regular extension only signs for this ID in its built-in Swap panel. Manual signing, site requests and chain suggestions for this ID stay disabled.
+**Use test funds only.** The rehearsal build signs for `pledgeway-rehearsal-1`, which several networks share. The signing document cannot distinguish those networks. The regular extension only signs for this ID in its built-in Governance and Swap panels. Manual signing, site requests and chain suggestions for this ID stay disabled.
 
 ## Integration and tests
 

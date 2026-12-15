@@ -4,52 +4,73 @@ import { SignMode } from "cosmjs-types/cosmos/tx/signing/v1beta1/signing"
 import { BinaryWriter } from "cosmjs-types/binary"
 import { sha256 } from "@noble/hashes/sha2.js"
 import { base64, type Account } from "./account.ts"
+import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
+import { registry } from "./registry-pin.ts"
 import { algorithms } from "./algorithms.ts"
 
-// Internal wallet actions only. Encode once so confirmation signs the reviewed bytes.
+interface TxOptions {
+  info: { sequence: bigint; accountNumber: bigint }
+  timeoutHeight: bigint
+  gas: bigint
+  fee: string
+  remaining: () => number
+}
+
 export function contractTx(
   account: Account,
-  options: {
+  options: TxOptions & {
     chainId: string
-    info: { sequence: bigint; accountNumber: bigint }
-    timeoutHeight: bigint
     contract: string
     message: object
     funds: { denom: string; amount: string }[]
-    gas: bigint
-    fee: string
-    remaining: () => number
   },
 ) {
-  const {
-    info,
-    timeoutHeight,
-    contract,
-    message,
-    funds,
-    gas,
-    fee,
-    chainId,
-    remaining,
-  } = options
-  const sender = account.address
-  const { sequence, accountNumber } = info
   const msg = MsgExecuteContract.fromPartial({
-    sender,
-    contract,
-    msg: new TextEncoder().encode(JSON.stringify(message)),
-    funds,
+    sender: account.address,
+    contract: options.contract,
+    msg: new TextEncoder().encode(JSON.stringify(options.message)),
+    funds: options.funds,
   })
+  return singleTx(account, options, options.chainId, {
+    typeUrl: MsgExecuteContract.typeUrl,
+    value: MsgExecuteContract.encode(msg).finish(),
+  })
+}
 
+export function voteTx(
+  account: Account,
+  options: TxOptions,
+  proposalId: bigint,
+  option: MsgVote["option"],
+) {
+  if (
+    account.custom ||
+    account.hub ||
+    !account.address.startsWith("terra1") ||
+    proposalId < 1n ||
+    proposalId >= 1n << 64n ||
+    ![1, 2, 3, 4].includes(option)
+  )
+    throw Error("Invalid Pledge vote.")
+  const msg: MsgVote = { proposalId, voter: account.address, option, metadata: "" }
+  return singleTx(account, options, registry.id, {
+    typeUrl: MsgVote.typeUrl,
+    value: MsgVote.encode(msg).finish(),
+  })
+}
+
+// Only typed internal actions can construct this single-use signing closure.
+function singleTx(
+  account: Account,
+  { info, timeoutHeight, gas, fee, remaining }: TxOptions,
+  chainId: string,
+  message: { typeUrl: string; value: Uint8Array },
+) {
+  const { sequence, accountNumber } = info
   const bodyBytes = TxBody.encode(
     TxBody.fromPartial({
       timeoutHeight,
-      messages: [
-        {
-          typeUrl: "/cosmwasm.wasm.v1.MsgExecuteContract",
-          value: MsgExecuteContract.encode(msg).finish(),
-        },
-      ],
+      messages: [message],
     }),
   ).finish()
   const publicKey = {
@@ -102,6 +123,7 @@ export async function submitTx(
   signal: AbortSignal,
   request: (path: string, tx?: string) => Promise<any>,
   network: string,
+  onConfirmed?: (height: string) => void,
 ) {
   signal.throwIfAborted()
   const result = await request("/", tx)
@@ -117,10 +139,12 @@ export async function submitTx(
       Number.isSafeInteger(receipt.tx_result?.code) &&
       typeof receipt.height === "string" &&
       /^[1-9]\d{0,19}$/.test(receipt.height)
-    )
+    ) {
+      if (receipt.tx_result.code === 0) onConfirmed?.(receipt.height)
       return receipt.tx_result.code === 0
         ? "Confirmed on " + network + " at block " + receipt.height + "."
         : "Transaction failed on " + network + "."
+    }
   }
   throw Error("Pending confirmation.")
 }

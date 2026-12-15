@@ -45,9 +45,18 @@ try {
   const click = (name) => page.getByRole("button", { name, exact: true }).click()
   await page.setViewportSize({ width: 360, height: 760 })
   await page.clock.install()
+  await page.evaluate(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime)
+    chrome.runtime.sendMessage = (m) =>
+      m.kind === "registry" ? Promise.resolve({ error: true }) : send(m)
+  })
   await recoverTestWallet(page)
   const sender = await page.locator(".address").textContent()
   await testTokens(page, "add")
+  await page
+    .locator(".homeTabs")
+    .getByText(/Saved menu/)
+    .waitFor()
   // No real RPC access or network submission. Only a synthetic profile is used.
   await page.exposeFunction("simulateRegistry", ({ path, tx }) => {
     reads++

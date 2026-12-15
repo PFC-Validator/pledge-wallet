@@ -37,7 +37,24 @@ type Status = {
     catching_up: boolean
   }
 }
-type Result = { response: { code: number; value: string | null; height: string } }
+export class MissingVote extends Error {
+  readonly voter: string
+  readonly proposal: string
+  constructor(voter: string, proposal: string) {
+    super("No direct vote.")
+    this.voter = voter
+    this.proposal = proposal
+  }
+}
+type Result = {
+  response: {
+    codespace?: string
+    log?: string
+    code: number
+    value: string | null
+    height: string
+  }
+}
 const hex = (data: Uint8Array) =>
   Array.from(data, (b) => b.toString(16).padStart(2, "0")).join("")
 export function rpc(
@@ -87,6 +104,22 @@ export function rpc(
       height: String(at),
     })
     const { response: r } = await get<Result>("/abci_query?" + q)
+    // The Pledge SDK reports an absent direct vote as InvalidArgument. Keep
+    // all other query errors distinct, including responses at a wrong height.
+    if (
+      service === "cosmos.gov.v1.Query" &&
+      method === "Vote" &&
+      r.height === String(at) &&
+      r.code === 18 &&
+      r.codespace === "sdk" &&
+      typeof r.log === "string"
+    ) {
+      const match =
+        /^rpc error: code = InvalidArgument desc = voter: (terra1[a-z0-9]{38}) not found for proposal: ([1-9]\d{0,19}): invalid request$/.exec(
+          r.log,
+        )
+      if (match) throw new MissingVote(match[1], match[2])
+    }
     if (r.code !== 0 || r.height !== String(at))
       throw new RpcReadError(
         "Could not read " + method + " at block " + at + ". Refresh to retry.",

@@ -1,3 +1,5 @@
+import { QuerySpendableBalancesResponse } from "cosmjs-types/cosmos/bank/v1beta1/query"
+import { registry } from "../registry-pin.ts"
 import { chromium } from "playwright"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
@@ -124,6 +126,76 @@ try {
     await click("Retry Terra")
     await page.getByText(/RPC rate limit/).waitFor()
     assert.equal(await coins.first().innerText(), "Unavailable")
+
+    const denom = "ibc/2C962DAB9F57FE0921435426AE75196009FAA1981BF86991203C8411F8980FDB"
+    const value = Buffer.from(
+      QuerySpendableBalancesResponse.encode({
+        balances: [
+          { denom, amount: "1234567" },
+          { denom: "utest", amount: "245" },
+          { denom: "uluna", amount: "5000000" },
+        ],
+      }).finish(),
+    ).toString("base64")
+    await page.evaluate(
+      ({ registry, value }) => {
+        const send = chrome.runtime.sendMessage.bind(chrome.runtime)
+        chrome.runtime.sendMessage = async (m) => {
+          if (m.kind !== "balances") return send(m)
+          const height = registry.anchor
+          if (m.path === "/status")
+            return {
+              result: {
+                node_info: {
+                  network: m.slug === "pledge-2" ? registry.id : "phoenix-1",
+                },
+                sync_info: {
+                  catching_up: false,
+                  latest_block_time: new Date().toISOString(),
+                  latest_block_height: height,
+                },
+              },
+            }
+          if (m.path.startsWith("/block?"))
+            return { result: { block_id: { hash: registry.hash } } }
+          return { result: { response: { code: 0, height, value } } }
+        }
+      },
+      { registry, value },
+    )
+    const pledge = page.locator(".amount").filter({ hasText: "Pledge-2" })
+    await pledge.locator("summary").click()
+    await click("Retry Pledge-2")
+    await pledge.getByText("1.234567 USDC.n").waitFor()
+    await click("My tokens")
+    await click("Add token")
+    assert.equal(await page.locator('[name="chain"]').inputValue(), registry.id)
+    for (const [key, val] of Object.entries({
+      denom,
+      symbol: "LocalUSDC",
+      name: "USD Coin",
+      decimals: "4",
+    }))
+      await fill(key, val)
+    await page
+      .locator('.tokenManager input[type="file"]')
+      .setInputFiles(fileURLToPath(new URL("../extension/icon48.png", import.meta.url)))
+    await page.locator(".tokenManager canvas").waitFor()
+    await click("Save locally")
+    await page.locator(".tokenRow").waitFor()
+    await click("Back")
+    await pledge.locator("summary").click()
+    await pledge.getByText("123.4567 LocalUSDC").waitFor()
+    await pledge.locator(".bankCoin canvas").waitFor()
+    await pledge.getByText(denom).waitFor()
+    await pledge.getByText("245").waitFor()
+    const terra = page.locator(".amount").filter({ hasText: "phoenix-1" })
+    await terra.locator("summary").click()
+    await terra.getByText("1.234567 USDC.n").waitFor()
+    assert.equal(await terra.getByText("LocalUSDC").count(), 0)
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    )
   }
   await click("Lock wallet")
   assert.equal(await page.locator(".amount").count(), 0)

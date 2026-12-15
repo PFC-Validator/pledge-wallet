@@ -50,7 +50,9 @@ const app = spawn(
   { stdio: ["ignore", "pipe", "pipe"] },
 )
 let ws
-const deadline = AbortSignal.timeout(45000)
+const deadline = AbortSignal.timeout(
+  process.env.PLEDGE_TEST_RPC === "1" ? 90000 : 45000,
+)
 try {
   const url = await new Promise((ok, fail) => {
     const read = (buf) => {
@@ -176,6 +178,16 @@ try {
     )
     await click("Governance")
     await wait(() => ui("!!document.querySelector('.proposalList')"), "governance")
+    await click("All proposals")
+    await wait(
+      () =>
+        ui(
+          "(()=>{const p=document.querySelector('.proposalRow'); if(p){p.click();return true}})()",
+        ),
+      "open proposal",
+    )
+    await wait(() => ui("!!document.querySelector('.tally')"), "proposal tally")
+    await click("Governance")
     await click("Bank")
     await click("Manage chains")
     await wait(
@@ -218,7 +230,7 @@ try {
     }
     await click("Wallet")
     console.log(
-      "Firefox encrypted save and unlock, contract tabs, balance and live quotes passed",
+      "Firefox encrypted save and unlock, contract tabs, tally, balance and live quotes passed",
     )
   }
   console.log("Wallet opened, synthetic test account recovered")

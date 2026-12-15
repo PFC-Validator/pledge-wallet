@@ -1,4 +1,11 @@
-import { relay, balances, relayReason, swapRelay } from "../registry-relay.ts"
+import {
+  voteRelay,
+  voteHistory,
+  relay,
+  balances,
+  relayReason,
+  swapRelay,
+} from "../registry-relay.ts"
 import { senderOrigin } from "../sender.ts"
 
 // Keep the signer alive in a small independent window when focus moves back to a dApp.
@@ -54,7 +61,9 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 })
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (
-    (message?.kind === "registry" ||
+    (message?.kind === "vote" ||
+      message?.kind === "vote-history" ||
+      message?.kind === "registry" ||
       message?.kind === "balances" ||
       message?.kind === "swap") &&
     sender.id === chrome.runtime.id &&
@@ -62,11 +71,15 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     sender.url === chrome.runtime.getURL("wallet.html")
   ) {
     const response =
-      message.kind === "balances"
-        ? balances(message.slug, message.path)
-        : message.kind === "swap"
-          ? swapRelay(message.slug, message.path, message.tx)
-          : relay(message.path, message.tx)
+      message.kind === "vote"
+        ? voteRelay(message.path, message.tx)
+        : message.kind === "vote-history"
+          ? voteHistory(message.proposal, message.voter)
+          : message.kind === "balances"
+            ? balances(message.slug, message.path)
+            : message.kind === "swap"
+              ? swapRelay(message.slug, message.path, message.tx)
+              : relay(message.path, message.tx)
     response.then(
       (result) => reply({ result }),
       (e) => reply({ error: message.kind === "balances" ? relayReason(e) : true }),
