@@ -54,7 +54,7 @@ export async function balances(slug: string, path: string) {
 export async function relay(path: string, tx?: string) {
   if (path !== "/" && (typeof path !== "string" || !allowed(path) || tx !== undefined))
     throw Error("Invalid query.")
-  return request(registry.rpc, path, tx)
+  return request(registry.rpc, path, tx, chainId === rehearsalId)
 }
 export async function swapRelay(slug: string, path: string, tx?: string) {
   if (
@@ -63,9 +63,16 @@ export async function swapRelay(slug: string, path: string, tx?: string) {
     (path !== "/" && (tx !== undefined || !allowed(path, false, swapReads)))
   )
     throw Error("Invalid swap request.")
-  return request(balanceEndpoint(slug), path, tx, slug === "terra2")
+  // Both builds support swaps on these two fixed endpoints. Registry
+  // publication has a separate rehearsal-only gate in relay().
+  return request(balanceEndpoint(slug), path, tx, true)
 }
-async function request(endpoint: string, path: string, tx?: string, terraSwap = false) {
+async function request(
+  endpoint: string,
+  path: string,
+  tx?: string,
+  allowBroadcast = false,
+) {
   const options: RequestInit = {
     redirect: "error",
     cache: "no-store",
@@ -75,7 +82,7 @@ async function request(endpoint: string, path: string, tx?: string, terraSwap = 
   }
   if (path === "/") {
     if (
-      (!terraSwap && chainId !== rehearsalId) ||
+      !allowBroadcast ||
       typeof tx !== "string" ||
       !/^[a-zA-Z0-9+/]{1,20000}={0,2}$/.test(tx)
     )

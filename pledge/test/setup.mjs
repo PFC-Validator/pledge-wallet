@@ -97,7 +97,12 @@ export async function createTestWallet(page, legacy = false, checkRecovery = fal
   }
 }
 
-export async function recoverTestWallet(page, connecting = false, protect = false) {
+export async function recoverTestWallet(
+  page,
+  connecting = false,
+  protect = false,
+  candidate = "secp256k1 · Terra legacy 118",
+) {
   const click = (name) => page.getByRole("button", { name, exact: true }).click()
   await click("Recover from seed phrase")
   const phrase = page.getByLabel("Seed phrase", { exact: true })
@@ -121,10 +126,7 @@ export async function recoverTestWallet(page, connecting = false, protect = fals
   assert.match(await hub.locator("code").innerText(), /^cosmos1/)
   assert.equal(await hub.isDisabled(), connecting)
   assert.equal(await phrase.count(), 0)
-  const legacy = page
-    .locator(".candidate")
-    .filter({ hasText: "secp256k1 · Terra legacy 118" })
-  await legacy.click()
+  await page.locator(".candidate").filter({ hasText: candidate }).click()
   await page.locator(".wallet .address").waitFor({ state: "attached" })
   if (!protect) await sessionOnly(page)
 }

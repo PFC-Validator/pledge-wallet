@@ -3,6 +3,8 @@ import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { chromium } from "playwright"
 import { secp256k1 } from "@noble/curves/secp256k1.js"
+import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js"
+import { PubKey } from "cosmjs-types/cosmos/crypto/secp256k1/keys"
 import * as wasm from "cosmjs-types/cosmwasm/wasm/v1/query"
 import { MsgExecuteContract } from "cosmjs-types/cosmwasm/wasm/v1/tx"
 import { TxRaw, TxBody, AuthInfo, SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx"
@@ -38,8 +40,11 @@ const hashes = {
   3108: "363b4859ac08d9acbf2387b864cf74d3f7954ac34b52acae9d9d71c6fdde1dd1",
 }
 const height = String(BigInt(registry.anchor) + 200n)
-const network = rehearsal ? registry.id : "phoenix-1"
-let broken = true,
+const terra = process.argv.includes("--terra")
+const pq = !rehearsal && !terra
+const network = terra ? "phoenix-1" : registry.id
+let wrongLane = true
+let broken = false,
   funded = false,
   hash,
   operations,
@@ -67,7 +72,9 @@ try {
         },
       }
     if (path === "/block?height=" + registry.anchor)
-      return { result: { block_id: { hash: registry.hash } } }
+      return {
+        result: { block_id: { hash: wrongLane ? "different-lane" : registry.hash } },
+      }
     if (path === "/") {
       submissions++
       assert.equal(id, network)
@@ -82,13 +89,17 @@ try {
         accountNumber: 7n,
       }).finish()
       assert.equal(signatures.length, 1)
+      const publicKey = auth.signerInfos[0].publicKey
+      assert.equal(
+        publicKey.typeUrl,
+        pq ? "/cosmos.crypto.mldsa65.PubKey" : "/cosmos.crypto.secp256k1.PubKey",
+      )
+      // Both Cosmos public keys encode the raw bytes in field 1.
+      const key = PubKey.decode(publicKey.value).key
       assert.ok(
-        secp256k1.verify(
-          signatures[0],
-          signBytes,
-          auth.signerInfos[0].publicKey.value.subarray(2),
-          { prehash: true },
-        ),
+        pq
+          ? ml_dsa65.verify(signatures[0], signBytes, key)
+          : secp256k1.verify(signatures[0], signBytes, key, { prehash: true }),
       )
       assert.equal(auth.signerInfos[0].sequence, 3n)
       assert.equal(auth.fee.gasLimit, 1500000n)
@@ -172,7 +183,7 @@ try {
   await page.evaluate(() => {
     chrome.runtime.sendMessage = window.fakeSwap
   })
-  await recoverTestWallet(page)
+  await recoverTestWallet(page, false, false, pq ? "ML-DSA-65 · Terra 330" : undefined)
   address = await page.locator(".wallet .address").textContent()
   await click("Add panel")
   await click("Add My tokens")
@@ -192,11 +203,23 @@ try {
   await pay.fill("1.25")
   await click("Get quote")
   await page.getByRole("alert").filter({ hasText: "Could not verify" }).waitFor()
+  wrongLane = false
+  broken = true
+  await click("Get quote")
+  await page.getByRole("alert").filter({ hasText: "Could not verify" }).waitFor()
+  assert.equal(privateQueries, 0)
+  assert.equal(submissions, 0)
   broken = false
   await click("Get quote")
   await page.getByText("0.039801 USDC.n").waitFor()
-  if (!rehearsal) {
-    assert.equal(await page.getByText("Review swap").count(), 0)
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Pledge-2", exact: true })
+      .getAttribute("aria-pressed"),
+    "true",
+  )
+  assert.equal(await page.getByText("Review swap").count(), 1)
+  if (terra) {
     await click("Terra")
     assert.equal(await page.getByText("0.039801 USDC.n").count(), 0)
   }
@@ -213,6 +236,11 @@ try {
   await click("Review swap")
   const sign = page.getByRole("button", { name: /Sign and swap on/ })
   await sign.waitFor()
+  assert.equal(
+    await sign.innerText(),
+    "Sign and swap on " + (terra ? "Terra" : "Pledge-2"),
+  )
+  if (!terra) await page.getByText(/Other rehearsals share this chain ID/).waitFor()
   assert.ok(await sign.isDisabled())
   assert.equal(submissions, 0)
   await page.getByRole("checkbox").check()
@@ -251,6 +279,7 @@ try {
   console.log(
     "Offline Astroport quote, expiry, funds, signature, exact router message and receipt passed for",
     network,
+    pq ? "ML-DSA-65" : "secp256k1",
   )
 } finally {
   await ctx.close()

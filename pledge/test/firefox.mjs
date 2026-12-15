@@ -109,8 +109,8 @@ try {
     return r.result.value
   }
   assert.equal(installed.extension, "wallet@pledge.pfc.zone")
-  const wait = async (fn, description) => {
-    for (let i = 0; i < 100; i++) {
+  const wait = async (fn, description, attempts = 100) => {
+    for (let i = 0; i < attempts; i++) {
       const result = await fn()
       if (result) return result
       await sleep(100)
@@ -200,7 +200,21 @@ try {
     for (const chain of ["Pledge-2", "Terra"]) {
       await click(chain)
       await click("Get quote")
-      await wait(() => ui("!!document.querySelector('.swapTerms')"), chain + " quote")
+      // A live quote can take several RPC round trips and two read retries.
+      await wait(
+        async () => {
+          if (await ui("!!document.querySelector('.swapPanel [role=alert]')"))
+            throw Error(chain + " quote failed")
+          return ui("!!document.querySelector('.swapTerms')")
+        },
+        chain + " quote",
+        400,
+      )
+      await wait(
+        () =>
+          ui("document.querySelector('.swapPanel').innerText.includes('Review swap')"),
+        chain + " review available",
+      )
     }
     await click("Wallet")
     console.log(

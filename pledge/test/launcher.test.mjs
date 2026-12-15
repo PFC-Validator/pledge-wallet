@@ -111,3 +111,35 @@ test("swap requests require the top-level wallet and a supported network", async
   )
   assert.deepEqual(result, { error: true })
 })
+
+test("release worker sends approved Pledge-2 swaps only to the pinned RPC and keeps registry publication disabled", async (t) => {
+  const { message } = await launcher(t)
+  const internal = { ...sender, url: "chrome-extension://wallet/wallet.html" }
+  const sent = []
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    sent.push({ url, method: options.method, body: JSON.parse(options.body) })
+    return Response.json({ result: { code: 0 } })
+  })
+  const dispatch = (kind, slug) =>
+    new Promise((resolve) => {
+      assert.equal(
+        message({ kind, slug, path: "/", tx: "AQID" }, internal, resolve),
+        true,
+      )
+    })
+  assert.deepEqual(await dispatch("registry", "pledge-2"), { error: true })
+  assert.deepEqual(await dispatch("swap", "pledge-3"), { error: true })
+  assert.deepEqual(await dispatch("swap", "pledge-2"), { result: { code: 0 } })
+  assert.deepEqual(sent, [
+    {
+      url: "https://rpc.pledge-v2.pfc.zone/",
+      method: "POST",
+      body: {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "broadcast_tx_sync",
+        params: { tx: "AQID" },
+      },
+    },
+  ])
+})

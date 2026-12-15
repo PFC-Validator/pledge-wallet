@@ -22,7 +22,7 @@ Balance requests are off by default. Enabling a chain shares each compatible sel
 
 Choose **Add panel → Add Swap** below the home tabs. **Panels** lets you remove Swap or move **My tokens** into the tabs. Only bundled panels can be added. These browser preferences apply across accounts, stay outside backups and leave the public registry unchanged.
 
-1. Open **Swap**. Pledge-2 is the default. Both builds can get quotes on both networks. Only the rehearsal extension can sign on Pledge-2. Terra uses real funds on `phoenix-1` and requires a secp256k1 Terra account.
+1. Open **Swap**. Pledge-2 is the default. The regular Chrome and Firefox extensions can quote, sign and submit Pledge-2 swaps with an ML-DSA-65 or secp256k1 Pledge account. Use test funds only. Other rehearsal networks share the chain ID and may accept the same signature. Terra uses real funds on `phoenix-1` and requires a secp256k1 Terra account.
 2. Choose LUNA, USDC.n (Noble), ASTRO (IBC) or stLUNA. Enter the amount, choose 0.1%, 0.5% or 1% slippage and select **Get quote**. This shares your IP, pair and amount with the selected RPC. The wallet calls [Astroport Router 2.0](https://docs.astroport.fi/docs/develop/smart-contracts/router) for a direct LUNA pair or a two-hop route through LUNA. It does not compare routes or support custom tokens. The quoted rate excludes the network fee.
 3. Check the token denominations, route, rate and minimum against an independent source. The minimum limits deterioration from the quoted output. It cannot correct a poor initial price. Quotes expire after 60 seconds. **Review swap** shares the address for spendable balance and account checks, even if bank reads are off.
 4. Check the network, amounts, destination, timeout and fee. The selected account receives the output. A single hop has a 1,500,000 gas limit and a 0.0375 LUNA fee. Two hops have a 2,500,000 limit and a 0.0625 LUNA fee. These are fixed allowances. A failed swap can cost the fee.
@@ -42,7 +42,7 @@ Only verified entries appear by default. **Trust All** includes basic contributi
 
 To propose a token, save it locally first using `phoenix-1` for Terra or `pledgeway-rehearsal-1` for Pledge-2. Several rehearsal networks use that ID. Check the selected lane. Open **Submit a saved token**, choose the matching entry and optionally supply a public HTTPS or IPFS URL and SHA-256 of the referenced file. The saved thumbnail stays private. Review sends the account address and asset identifier to the RPC to obtain current state. Publication permanently records the address, token details and any supplied image reference. Owners, admins and maintainers publish verified revisions directly. Other users submit basic entries.
 
-The release extension exports unsigned execute messages. Only the rehearsal extension offers **Sign and publish on Pledge-2** with a funded test account. Its review expires after two minutes. It signs a single registry execution with no attached funds, a 37,500 uluna fee, a gas limit of 1,500,000 and a timeout 25 blocks after the lookup. If confirmation is unavailable, check the displayed transaction hash before retrying. Paid registry submissions are disabled. The standalone wallet remains offline.
+For registry submissions, the release extension exports unsigned execute messages. Only the rehearsal extension offers **Sign and publish on Pledge-2** with a funded test account. Its review expires after two minutes. It signs a single registry execution with no attached funds, a 37,500 uluna fee, a gas limit of 1,500,000 and a timeout 25 blocks after the lookup. If confirmation is unavailable, check the displayed transaction hash before retrying. Paid registry submissions are disabled. The standalone wallet remains offline.
 
 The [CosmWasm registry guide](registry/README.md) covers administration, ownership transfer and maintainer approval.
 
@@ -58,7 +58,7 @@ npm run build
 
 Both builds package a fixed set of extension files. Each build checks the manifest version, extension policy, page script dependencies and output bytes. If the build reports an unexpected file in the output directory, inspect it and rebuild in a clean directory. The build leaves unexpected files untouched.
 
-By default the build leaves Pledge signing disabled. Enable it only after the chain operator has confirmed a unique production chain ID and the deployment enforces it. Set `PLEDGE_CHAIN_ID` for the build. A string alone cannot establish network uniqueness.
+The regular extension supports Pledge-2 swaps from the built-in panel. Manual and site-requested Pledge signing stay disabled by default. Enable production Pledge signing only after the chain operator has confirmed a unique production chain ID and the deployment enforces it. Set `PLEDGE_CHAIN_ID` for the build. A string alone cannot establish network uniqueness.
 
 For the shared test network, run `npm run build:rehearsal` in `pledge/`. This creates separate outputs in `dist/rehearsal/`. The rehearsal extension also runs on local HTTP demo pages. Use the rehearsal outputs for the Pledge demo and manual signing walkthrough below.
 
@@ -72,7 +72,7 @@ For the shared test network, run `npm run build:rehearsal` in `pledge/`. This cr
 
 Run `npm run build:firefox`. In Firefox 140 or later, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `pledge/dist/firefox/manifest.json` or the [Firefox test ZIP](https://wallet.pledge.pfc.zone/pledge-wallet-firefox.zip). Check site access under **Manage Extension → Permissions**, then reload the dApp. This build shares approved account details and signatures with requesting sites. Use a clean test profile and disposable accounts. Keep an encrypted file backup before closing Firefox. The temporary add-on is removed at restart, and profile data may remain. Permanent installation needs Mozilla signing.
 
-The separate `npm run build:firefox:rehearsal` command inside `pledge/` outputs `dist/rehearsal/firefox` for local demos with a distinct add-on ID. The release ZIP excludes rehearsal signing and localhost.
+The separate `npm run build:firefox:rehearsal` command inside `pledge/` outputs `dist/rehearsal/firefox` for local demos with a distinct add-on ID. The regular ZIP supports Pledge-2 swaps and excludes localhost and site-requested rehearsal signatures.
 
 From `pledge/`, run `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 FIREFOX_BIN=/path/to/firefox node test/firefox.mjs` to exercise the release build using WebDriver BiDi, Node and OpenSSL. The variable enables temporary add-on installation for the test process. Supply a ZIP path as an argument to test a packaged copy. Set `PLEDGE_TEST_RPC=1` to check governance, the public registry and a disposable account balance.
 
@@ -197,7 +197,7 @@ Open `pledge/dist/pledge-wallet.html` directly in a modern browser. You can copy
 4. Review the full signer, destination or vote, amount, public memo, account data and fee. Choose **Sign with ML-DSA-65** or **Sign with secp256k1**. The page checks the signature locally.
 5. Copy the Base64 protobuf `TxRaw` or download the REST request JSON containing `tx_bytes` and `mode`. The file is ready for the Cosmos `/cosmos/tx/v1beta1/txs` endpoint. Keep the signed transaction private until ready to submit. Refresh the sequence after a transaction is included.
 
-**Use test funds only.** The rehearsal build signs for `pledgeway-rehearsal-1`, which several networks share. The signing document cannot distinguish those networks. The default release build excludes this ID from signing and chain suggestions.
+**Use test funds only.** The rehearsal build signs for `pledgeway-rehearsal-1`, which several networks share. The signing document cannot distinguish those networks. The regular extension only signs for this ID in its built-in Swap panel. Manual signing, site requests and chain suggestions for this ID stay disabled.
 
 ## Integration and tests
 

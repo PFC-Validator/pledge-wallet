@@ -58,8 +58,9 @@ covers a subset of methods and transaction types.
 | Release | The extension provides access on top-level HTTPS pages. Terra and Cosmos Hub (`cosmoshub-4`) are built in. Other eligible non-EVM Cosmos networks can be suggested for the current page connection. Supplied endpoints are ignored. |
 | Rehearsal | The separate rehearsal extension also runs on local HTTP demo pages. Multiple networks share the rehearsal chain ID `pledgeway-rehearsal-1`, so that ID cannot identify a unique destination network. Use test funds only. |
 
-The default release excludes the rehearsal ID from signing and suggestions.
-Pledge signing is disabled by default. Enabling it for production requires
+The regular extension permits Pledge-2 signing only in the built-in Swap panel.
+The shared rehearsal ID remains disabled for site requests, chain suggestions,
+manual signing and registry publication. Production Pledge signing requires
 a build with `PLEDGE_CHAIN_ID` set to a unique ID that the operator confirms
 and the deployment enforces. The standalone page supports account management and manual transaction export for the
 configured Pledge network.
@@ -101,7 +102,7 @@ The menu selects bundled readers in contract order. A tab cannot provide code, s
 
 ## Swap panel
 
-The browser stores optional panel IDs locally. The wallet only opens installed components. Neither the public menu nor the dApp provider can construct a swap, set a recipient or request a contract execution through this panel. Only the top-level extension wallet can call the swap relay. That relay uses fixed Pledge-2 or Terra endpoints. Release builds cannot sign or submit Pledge-2 swaps.
+The browser stores optional panel IDs locally. The wallet only opens installed components. Neither the public menu nor the dApp provider can construct a swap, set a recipient or request a contract execution through this panel. Only the top-level extension wallet can call the swap relay. That relay uses fixed Pledge-2 or Terra endpoints. Both release and rehearsal builds can submit swaps. The pinned Pledge-2 checkpoint helps identify the intended RPC lane. It is outside the signed transaction. Another rehearsal lane with the same chain ID and compatible account state may accept the signature before its timeout. Use test funds only.
 
 Quote queries disclose the chosen pair, amount and IP to the RPC. Review adds the public address for balance and sequence checks. A quote uses one block, checks the network and pinned router and factory code identities, and checks the Pledge-2 checkpoint on that lane. The RPC can still misreport state, quotes and receipts. Contract upgrades and liquidity changes between review and execution remain possible. The route through LUNA is fixed and can have poor liquidity. The minimum output is relative to the quoted price and cannot establish a fair price.
 

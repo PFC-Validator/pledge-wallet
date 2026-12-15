@@ -3,7 +3,7 @@ import { QueryClientImpl as Bank } from "cosmjs-types/cosmos/bank/v1beta1/query"
 import type { Account } from "./account.ts"
 import { balanceEndpoint } from "./balance-route.ts"
 import { contractTx, submitTx } from "./contractTx.ts"
-import { canBroadcast, chains, type Chain } from "./publicRegistry.ts"
+import { chains, type Chain } from "./publicRegistry.ts"
 import { registry } from "./registry-pin.ts"
 import { rpc, RpcReadError } from "./registry-rpc.ts"
 import { reviewRemaining, reviewLifetime } from "./reviewTime.ts"
@@ -65,8 +65,6 @@ export function minimum(output: bigint, bps: number) {
   return (output * BigInt(10000 - bps) + 9999n) / 10000n
 }
 export function unavailable(chain: Chain, account: Account) {
-  if (chain === "pledge-2" && !canBroadcast)
-    return "Quotes only. Use the rehearsal extension and test funds to swap on Pledge-2."
   if (
     account.hub ||
     account.custom ||
