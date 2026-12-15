@@ -475,6 +475,19 @@ footer span {
   white-space: break-spaces;
   user-select: text;
 }
+.message-body code {
+  display: block;
+  margin: 8px 0;
+  padding: 12px;
+  background: #f1f5f4;
+  color: #163b31;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.message-body summary {
+  cursor: pointer;
+}
 .approval .warning bdi {
   overflow-wrap: anywhere;
 }

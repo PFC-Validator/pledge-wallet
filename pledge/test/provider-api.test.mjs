@@ -47,6 +47,7 @@ function page(existing = {}, origin = dashboard, script = source) {
     crypto,
     Event,
     Uint8Array,
+    TextEncoder,
     setTimeout,
     clearTimeout,
     btoa,
@@ -320,4 +321,31 @@ test("suggestion, grant and Amino signing are separate requests", async () => {
     (await wallet.getChainInfoWithoutEndpoints(id)).bech32Config.bech32PrefixAccAddr,
     "sample",
   )
+})
+
+test("ADR-36 provider takes a snapshot of bounded text or bytes before sending", async () => {
+  const { window, requests } = page()
+  const api = window.keplr
+  const signer = "terra1test"
+  const bytes = Uint8Array.of(1, 2)
+  const pending = api.signArbitrary(terra, signer, bytes)
+  bytes.fill(3)
+  await pending
+  assert.equal(requests[0].method, "message")
+  const doc = JSON.parse(requests[0].amino)
+  assert.equal(doc.msgs[0].value.data, "AQI=")
+  assert.equal(doc.chain_id, "")
+  await api.signAmino(terra, signer, doc)
+  assert.equal(requests[1].method, "message")
+  await api.signArbitrary(terra, signer, "hello 👋")
+  assert.equal(
+    JSON.parse(requests[2].amino).msgs[0].value.data,
+    Buffer.from("hello 👋").toString("base64"),
+  )
+  for (const data of [null, {}, "", "\ud800", new Uint8Array(8193), "é".repeat(4097)]) {
+    await assert.rejects(api.signArbitrary(terra, signer, data))
+  }
+  await assert.rejects(api.signArbitrary("unknown", signer, "hi"))
+  assert.equal(await api.verifyArbitrary(terra, signer, "hi", {}), false)
+  assert.equal(requests.length, 3)
 })

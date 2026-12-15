@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { bech32 } from "bech32"
-import { reviewAmino } from "../amino.ts"
+import { reviewAmino, reviewMessage, verifyMessage } from "../amino.ts"
 import { networkFor } from "../networks.ts"
 
 const network = networkFor("cosmoshub-4")
@@ -103,4 +103,94 @@ test("Amino requires one fully supported message and exact account and fee field
     change(doc)
     assert.throws(() => review(doc), String(change))
   }
+})
+
+function message(data = "SGk=") {
+  return {
+    account_number: "0",
+    chain_id: "",
+    fee: { amount: [], gas: "0" },
+    memo: "",
+    msgs: [{ type: "sign/MsgSignData", value: { data, signer } }],
+    sequence: "0",
+  }
+}
+
+function requestFor(doc) {
+  return { chainId: network.id, signer, amino: JSON.stringify(doc) }
+}
+
+test("ADR-36 approval signs only the reviewed canonical envelope", () => {
+  const doc = message()
+  const expected = JSON.stringify(doc)
+  const signed = []
+  const review = reviewMessage(
+    {
+      ...account,
+      sign(bytes) {
+        signed.push(new TextDecoder().decode(bytes))
+        return Uint8Array.of(1)
+      },
+    },
+    requestFor(doc),
+    network,
+  )
+  doc.msgs[0].value.data = "QQ=="
+  assert.equal(review.text, '"Hi"')
+  assert.equal(review.length, 2)
+  assert.equal(review.data, "SGk=")
+  assert.deepEqual(signed, [])
+  assert.equal(review.approve().signature, "AQ==")
+  assert.deepEqual(signed, [expected])
+})
+
+test("ADR-36 shows controls, preserves exact bytes and distinguishes binary data", () => {
+  const inspect = (bytes) =>
+    reviewMessage(account, requestFor(message(bytes.toString("base64"))), network)
+  const bytes = Buffer.from('\ufeff hello\n\u202e "👋" \0')
+  const view = inspect(bytes)
+  assert.equal(view.text, '"\\u{feff} hello\\n\\u{202e} \\"👋\\" \\u0000"')
+  assert.equal(view.data, bytes.toString("base64"))
+  assert.equal(inspect(Buffer.of(255)).text, undefined)
+  assert.equal(inspect(Buffer.alloc(8192)).length, 8192)
+  assert.throws(() => inspect(Buffer.alloc(8193)))
+})
+
+test("ADR-36 requires a single exact zero-fee document scoped to the selected account", () => {
+  for (const change of [
+    (d) => (d.account_number = "1"),
+    (d) => (d.sequence = 0),
+    (d) => (d.memo = "memo"),
+    (d) => (d.chain_id = network.id),
+    (d) => (d.fee.gas = "1"),
+    (d) => (d.fee.amount = [amount]),
+    (d) => (d.fee.payer = signer),
+    (d) => (d.timeout_height = "0"),
+    (d) => d.msgs.push(d.msgs[0]),
+    (d) => (d.msgs[0].type = "cosmos-sdk/MsgSend"),
+    (d) => (d.msgs[0].value.signer = target),
+    (d) => (d.msgs[0].value.extra = "x"),
+    (d) => (d.msgs[0].value.data = ""),
+    (d) => (d.msgs[0].value.data = "SGk"),
+    (d) => (d.msgs[0].value.data = "SGk=\n"),
+    (d) => (d.msgs[0].value.data = "SGm="),
+    (d) => (d.msgs[0].value.data = 123),
+  ]) {
+    const doc = message()
+    change(doc)
+    assert.throws(
+      () => reviewMessage(account, requestFor(doc), network),
+      String(change),
+    )
+  }
+  const request = requestFor(message())
+  assert.throws(() => reviewAmino(account, request, network))
+  assert.throws(() =>
+    reviewMessage({ ...account, algo: "ml_dsa_65" }, request, network),
+  )
+  assert.throws(() => reviewMessage(account, { ...request, signer: target }, network))
+  assert.throws(() =>
+    reviewMessage(account, { ...request, chainId: "phoenix-1" }, network),
+  )
+  assert.equal(verifyMessage(account, request, network, undefined), false)
 })

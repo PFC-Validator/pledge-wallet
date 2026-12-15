@@ -1,3 +1,5 @@
+import { secp256k1 } from "@noble/curves/secp256k1.js"
+import { maxMessageBytes, messageDoc } from "./adr36.ts"
 import { base64, type Account } from "./account.ts"
 import { algorithms } from "./algorithms.ts"
 import type { Network } from "./networks.ts"
@@ -53,7 +55,7 @@ function signBytes(doc: object) {
   )
 }
 
-export function reviewAmino(account: Account, request: AminoRequest, network: Network) {
+function parseRequest(account: Account, request: AminoRequest, network: Network) {
   if (account.algo !== "secp256k1") throw Error("Amino requires a secp256k1 account.")
   if (typeof request.amino !== "string" || request.amino.length > 16384)
     throw Error("Invalid Amino document size.")
@@ -66,13 +68,26 @@ export function reviewAmino(account: Account, request: AminoRequest, network: Ne
     "msgs",
     "memo",
   )
-  if (
-    request.chainId !== network.id ||
-    doc.chain_id !== network.id ||
-    request.signer !== account.address
-  )
+  if (request.chainId !== network.id || request.signer !== account.address)
     throw Error("Wrong chain or signer.")
   const fee = fields(doc.fee, "amount", "gas")
+  const msg = fields(single(doc.msgs), "type", "value")
+  return { doc, fee, msg }
+}
+
+function signature(account: Account, bytes: Uint8Array) {
+  return {
+    pub_key: {
+      type: algorithms[account.algo].amino,
+      value: base64(account.publicKey),
+    },
+    signature: base64(account.sign(bytes)),
+  }
+}
+
+export function reviewAmino(account: Account, request: AminoRequest, network: Network) {
+  const { doc, fee, msg } = parseRequest(account, request, network)
+  if (doc.chain_id !== network.id) throw Error("Wrong transaction chain.")
   const payment = coin(single(fee.amount))
   const draft: DirectDraft = {
     action: "Send",
@@ -86,7 +101,6 @@ export function reviewAmino(account: Account, request: AminoRequest, network: Ne
     accountNumber: text(doc.account_number),
     memo: text(doc.memo),
   }
-  const msg = fields(single(doc.msgs), "type", "value")
   switch (msg.type) {
     case "cosmos-sdk/MsgSend": {
       const send = fields(msg.value, "from_address", "to_address", "amount")
@@ -125,12 +139,93 @@ export function reviewAmino(account: Account, request: AminoRequest, network: Ne
   const bytes = signBytes(doc)
   return {
     draft: Object.freeze(draft),
-    approve: () => ({
-      pub_key: {
-        type: algorithms[account.algo].amino,
-        value: base64(account.publicKey),
-      },
-      signature: base64(account.sign(bytes)),
-    }),
+    approve: () => signature(account, bytes),
+  }
+}
+
+function decodeBase64(data: string) {
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+  if (base64(bytes) !== data) throw Error("Expected canonical Base64.")
+  return bytes
+}
+
+function parseMessage(account: Account, request: AminoRequest, network: Network) {
+  const { doc, fee, msg } = parseRequest(account, request, network)
+  const value = fields(msg.value, "signer", "data")
+  if (
+    doc.chain_id !== "" ||
+    doc.account_number !== "0" ||
+    doc.sequence !== "0" ||
+    doc.memo !== "" ||
+    fee.gas !== "0" ||
+    !Array.isArray(fee.amount) ||
+    fee.amount.length !== 0 ||
+    msg.type !== "sign/MsgSignData" ||
+    value.signer !== account.address ||
+    typeof value.data !== "string" ||
+    JSON.stringify(doc) !== request.amino
+  )
+    throw Error("Invalid ADR-36 message.")
+  const payload = decodeBase64(value.data)
+  if (!payload.length || payload.length > maxMessageBytes)
+    throw Error("Invalid ADR-36 message size.")
+  // Sign only the fixed ADR-36 envelope, never the raw payload.
+  const bytes = signBytes(messageDoc(account.address, value.data))
+  return { payload, data: value.data, bytes }
+}
+
+function readableText(payload: Uint8Array) {
+  try {
+    const decoded = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      payload,
+    )
+    // Quote the boundaries and expose invisible formatting and direction controls.
+    return JSON.stringify(decoded).replace(
+      /[\p{Cf}\p{Cc}\p{Zl}\p{Zp}]/gu,
+      (c) => "\\u{" + c.codePointAt(0)!.toString(16) + "}",
+    )
+  } catch {
+    return undefined
+  }
+}
+
+export function reviewMessage(
+  account: Account,
+  request: AminoRequest,
+  network: Network,
+) {
+  const { payload, data, bytes } = parseMessage(account, request, network)
+  return {
+    text: readableText(payload),
+    data,
+    length: payload.length,
+    approve: () => signature(account, bytes),
+  }
+}
+
+export function verifyMessage(
+  account: Account,
+  request: AminoRequest,
+  network: Network,
+  proof: unknown,
+) {
+  try {
+    const { bytes } = parseMessage(account, request, network)
+    const sig = fields(proof, "pub_key", "signature")
+    const key = fields(sig.pub_key, "type", "value")
+    if (
+      key.type !== algorithms.secp256k1.amino ||
+      key.value !== base64(account.publicKey) ||
+      typeof sig.signature !== "string" ||
+      sig.signature.length !== 88
+    )
+      return false
+    return secp256k1.verify(decodeBase64(sig.signature), bytes, account.publicKey, {
+      format: "compact",
+      prehash: true,
+      lowS: true,
+    })
+  } catch {
+    return false
   }
 }

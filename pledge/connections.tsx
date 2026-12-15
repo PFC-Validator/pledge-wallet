@@ -13,7 +13,7 @@ import {
   type SiteGrant,
 } from "./revocation.ts"
 import type { DirectDraft } from "./transaction.ts"
-import { reviewAmino } from "./amino.ts"
+import { reviewAmino, reviewMessage, verifyMessage } from "./amino.ts"
 import { chainAccount } from "./chainAccount.ts"
 import {
   networkFor,
@@ -27,7 +27,9 @@ export const inExtension = location.protocol === "chrome-extension:"
 type Port = chrome.runtime.Port
 type Request = DirectRequest & {
   id: string
-  method: "enable" | "disable" | "key" | "sign" | "amino" | "suggest"
+  method:
+    "enable" | "disable" | "key" | "sign" | "amino" | "suggest" | "message" | "verify"
+  proof?: unknown
   info?: unknown
   amino: string
 }
@@ -38,6 +40,7 @@ type Prompt = {
   origin: string
   port: Port
   review?: ReturnType<typeof reviewDirect>
+  message?: ReturnType<typeof reviewMessage>
   decide: (accept: boolean, reason?: string) => void
 }
 
@@ -136,17 +139,24 @@ export function useConnections(account?: Account) {
           }
           const signer = chainAccount(account, network)
           let review: Prompt["review"]
+          let message: Prompt["message"]
           if (!adding && req.method !== "enable") {
             if (!granted || !signer) throw Error("Connect with enable() first.")
             if (req.method === "key") {
               send(keyOf(signer))
               return
             }
-            if (req.method === "sign") review = reviewDirect(signer, req, network)
+            if (req.method === "verify") {
+              send(verifyMessage(signer, req, network, req.proof))
+              return
+            }
+            if (req.method === "message") message = reviewMessage(signer, req, network)
+            else if (req.method === "sign") review = reviewDirect(signer, req, network)
             else if (req.method === "amino") review = reviewAmino(signer, req, network)
             else throw Error("Unsupported method.")
           }
           if (pending.current) throw Error("Another wallet request is awaiting review.")
+          const approval = review ?? message
           const expires = Date.now() + 120000
           const next: Prompt = {
             network,
@@ -155,6 +165,7 @@ export function useConnections(account?: Account) {
             origin,
             port,
             review,
+            message,
             decide(accept, reason) {
               if (pending.current !== next) return
               clearTimeout(timer)
@@ -167,14 +178,14 @@ export function useConnections(account?: Account) {
               if (adding) {
                 suggested.set(id, network)
                 send()
-              } else if (review) {
+              } else if (approval) {
                 if (
                   account !== current.current ||
                   !grants.current.get(port)?.has(req.chainId)
                 )
                   return send(undefined, "Account disconnected.")
                 try {
-                  send(review.approve())
+                  send(approval.approve())
                 } catch {
                   send(undefined, "Signing failed.")
                 }
@@ -225,10 +236,10 @@ function describe(c: Network["stakeCurrency"]) {
 export function Approval({ prompt, account }: { prompt: Prompt; account?: Account }) {
   const d = prompt.review?.draft
   const terra = prompt.chainId === terraChain
-  const { network } = prompt
+  const { network, message } = prompt
   const adding = prompt.method === "suggest"
   const signer = chainAccount(account, network)
-  if (d && !signer) return null
+  if ((d || message) && !signer) return null
   const incompatible = account && !signer
   const target =
     d?.action === "Send"
@@ -252,14 +263,22 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
     <section className="tx approval" aria-label="Website request">
       <div>
         <small>
-          {adding ? "CHAIN SUGGESTION" : d ? "SIGNING REQUEST" : "CONNECTION REQUEST"}
+          {message
+            ? "OFF-CHAIN MESSAGE · ADR-36"
+            : adding
+              ? "CHAIN SUGGESTION"
+              : d
+                ? "SIGNING REQUEST"
+                : "CONNECTION REQUEST"}
         </small>
         <h2>
-          {adding
-            ? "Add network for this page?"
-            : d
-              ? "Review transaction"
-              : "Connect to site?"}
+          {message
+            ? "Review message"
+            : adding
+              ? "Add network for this page?"
+              : d
+                ? "Review transaction"
+                : "Connect to site?"}
         </h2>
         <strong className="origin">{prompt.origin}</strong>
       </div>
@@ -285,6 +304,40 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
             </div>
           ))}
         </dl>
+      ) : message && signer ? (
+        <>
+          <dl>
+            <div>
+              <dt>Requested chain</dt>
+              <dd>
+                <code>{prompt.chainId}</code>
+              </dd>
+            </div>
+            <SignerRows signer={signer} />
+          </dl>
+          <div className="message-body">
+            <strong>
+              {message.text === undefined
+                ? "Binary message (Base64)"
+                : "Message (quoted UTF-8)"}{" "}
+              · {message.length} bytes
+            </strong>
+            <code className="memo">
+              <bdi>{message.text ?? message.data}</bdi>
+            </code>
+            {message.text !== undefined && (
+              <details>
+                <summary>Exact bytes (Base64)</summary>
+                <code>{message.data}</code>
+              </details>
+            )}
+          </div>
+          <p className="warning">
+            Signing can authorize a login or other action. ADR-36 does not include the
+            website or chain ID unless they appear in the message. Reject anything you
+            don't understand.
+          </p>
+        </>
       ) : d && signer ? (
         <>
           {d.action === "Edit validator" && (
@@ -364,7 +417,13 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
           Reject
         </button>
         <button disabled={!adding && !signer} onClick={() => prompt.decide(true)}>
-          {adding ? "Add network" : d ? "Approve & sign" : "Connect"}
+          {message
+            ? "Sign message"
+            : adding
+              ? "Add network"
+              : d
+                ? "Approve & sign"
+                : "Connect"}
         </button>
       </div>
     </section>

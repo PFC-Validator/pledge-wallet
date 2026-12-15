@@ -101,6 +101,98 @@ try {
       Uint8Array.from(key),
     ),
   )
+  // Construct the expected sorted ADR-36 envelope independently of the provider.
+  const text = "  Login to example.invalid 👋  "
+  const adr = {
+    account_number: "0",
+    chain_id: "",
+    fee: { amount: [], gas: "0" },
+    memo: "",
+    msgs: [
+      {
+        type: "sign/MsgSignData",
+        value: { data: Buffer.from(text).toString("base64"), signer: address },
+      },
+    ],
+    sequence: "0",
+  }
+  const message = page.evaluate(
+    ({ id, address, text }) => window.keplr.signArbitrary(id, address, text),
+    { id, address, text },
+  )
+  const approval = wallet.locator(".approval")
+  await approval.getByText("Review message", { exact: true }).waitFor()
+  await approval.getByText(address, { exact: true }).waitFor()
+  await approval.getByText("https://example.invalid", { exact: true }).waitFor()
+  assert.equal(
+    await approval.locator(".message-body bdi").textContent(),
+    JSON.stringify(text),
+  )
+  await click("Sign message")
+  const proof = await message
+  assert.deepEqual(proof.pub_key, {
+    type: "tendermint/PubKeySecp256k1",
+    value: Buffer.from(key).toString("base64"),
+  })
+  assert.ok(
+    secp256k1.verify(
+      Buffer.from(proof.signature, "base64"),
+      Buffer.from(JSON.stringify(adr)),
+      Uint8Array.from(key),
+    ),
+  )
+  const verify = (data, signature, signer = address) =>
+    page.evaluate(
+      ({ id, signer, data, signature }) =>
+        window.keplr.verifyArbitrary(id, signer, data, signature),
+      { id, signer, data, signature },
+    )
+  assert.equal(await verify(text, proof), true)
+  assert.equal(await verify(text.trim(), proof), false)
+  assert.equal(await verify(text, proof, address + "x"), false)
+  assert.equal(
+    await verify(text, {
+      ...proof,
+      pub_key: { ...proof.pub_key, value: Buffer.alloc(33).toString("base64") },
+    }),
+    false,
+  )
+  assert.equal(
+    await verify(text, { ...proof, signature: Buffer.alloc(64).toString("base64") }),
+    false,
+  )
+  const amino = page.evaluate(
+    ({ id, address, adr }) =>
+      window.getOfflineSignerOnlyAmino(id).signAmino(address, adr),
+    { id, address, adr },
+  )
+  await approval.getByText("Review message", { exact: true }).waitFor()
+  await click("Sign message")
+  assert.deepEqual(await amino, { signed: adr, signature: proof })
+  const binary = page.evaluate(
+    ({ id, address }) => window.keplr.signArbitrary(id, address, Uint8Array.of(255, 0)),
+    { id, address },
+  )
+  await approval.getByText("/wA=", { exact: true }).waitFor()
+  await click("Sign message")
+  assert.equal(
+    await page.evaluate(
+      ({ id, address, signature }) =>
+        window.keplr.verifyArbitrary(id, address, Uint8Array.of(255, 0), signature),
+      { id, address, signature: await binary },
+    ),
+    true,
+  )
+  const rejected = assert.rejects(
+    page.evaluate(
+      ({ id, address, text }) => window.keplr.signArbitrary(id, address, text),
+      { id, address, text },
+    ),
+    /rejected/,
+  )
+  await approval.getByText("Review message", { exact: true }).waitFor()
+  await click("Reject")
+  await rejected
   // Connected sites must reconnect after an account change.
   const second = await context.newPage()
   await second.route("**/*", (route) =>
@@ -169,13 +261,21 @@ try {
     second.evaluate(() => window.keplr.getKey("cosmoshub-4")),
     /enable/,
   )
+  await assert.rejects(verify(text, proof), /enable/)
+  await assert.rejects(
+    page.evaluate(
+      ({ id, address, text }) => window.keplr.signArbitrary(id, address, text),
+      { id, address, text },
+    ),
+    /enable/,
+  )
   await page.reload()
   await assert.rejects(
     page.evaluate((id) => window.keplr.getKey(id), id),
     /registered/,
   )
   console.log(
-    "Release extension approved a custom chain, connected separately and verified the Amino vote locally. Switching accounts disconnected both sites.",
+    "Release extension approved a custom chain, connected separately and verified the Amino vote and ADR-36 messages locally. Switching accounts disconnected both sites.",
   )
 } finally {
   await context.close()

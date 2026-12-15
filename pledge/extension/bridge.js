@@ -20,7 +20,8 @@ import { suggestion, suggestionInfo } from "../networks.ts"
     const request = { id, method, chainId }
     if (method === "suggest")
       request.info = suggestionInfo(suggestion(chainId, data.info))
-    if (method === "sign" || method === "amino") request.signer = text(data.signer, 90)
+    const amino = method === "amino" || method === "message" || method === "verify"
+    if (method === "sign" || amino) request.signer = text(data.signer, 90)
     if (method === "sign") {
       request.accountNumber = text(data.accountNumber, 20)
       if (
@@ -31,7 +32,14 @@ import { suggestion, suggestionInfo } from "../networks.ts"
       request.bodyBytes = text(data.bodyBytes, 16384)
       request.authInfoBytes = text(data.authInfoBytes, 16384)
     }
-    if (method === "amino") request.amino = text(data.amino, 16384)
+    if (amino) request.amino = text(data.amino, 16384)
+    if (method === "verify") {
+      const key = data.proof?.pub_key
+      request.proof = {
+        pub_key: { type: text(key?.type, 64), value: text(key?.value, 44) },
+        signature: text(data.proof?.signature, 88),
+      }
+    }
     if (JSON.stringify(request).length > 35000) throw Error("Request too large.")
     return request
   }
@@ -106,9 +114,17 @@ import { suggestion, suggestionInfo } from "../networks.ts"
       if (
         typeof chainId !== "string" ||
         !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(chainId) ||
-        !["enable", "key", "sign", "disable", "ping", "suggest", "amino"].includes(
-          method,
-        )
+        ![
+          "enable",
+          "key",
+          "sign",
+          "disable",
+          "ping",
+          "suggest",
+          "amino",
+          "message",
+          "verify",
+        ].includes(method)
       )
         throw Error("Unsupported request.")
       if (method === "ping") {

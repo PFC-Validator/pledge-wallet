@@ -91,7 +91,23 @@ The [demo source](pledge/demo.ts) builds a vote using [buildSignDoc](pledge/tran
 
 Under **Connected sites**, choose **Disconnect** beside an origin and chain to revoke that permission across all open pages on the same origin. Other chains and sites stay connected. **Disconnect all** clears all grants. The extension accepts up to 32 outstanding requests per page, including requests waiting for the popup to open. A site that receives a signature can broadcast it.
 
-Use the connected account’s `algo` to choose the public key type in the single direct signer info. Use `/cosmos.crypto.mldsa65.PubKey` for `ml_dsa_65` and `/cosmos.crypto.secp256k1.PubKey` for `secp256k1`. The provider returns the original signing fields and a Base64 signature. Clients hard-coded to compressed secp256k1 keys need explicit ML-DSA support. Direct signing accepts canonical single-message native transfers, delegations, validator profile edits and v1 or v1beta1 governance votes. A paired claim must contain exactly a validator commission withdrawal followed by a delegator reward withdrawal, both for the connected operator. With secp256k1, `signAmino` and `getOfflineSignerOnlyAmino` support single native transfers, delegations and simple governance votes. Both modes require a supported fee currency. Amounts are shown in base units. Additional message types, IBC, arbitrary data signing and automatic broadcast are unsupported.
+Use the connected account’s `algo` to choose the public key type in the single direct signer info. Use `/cosmos.crypto.mldsa65.PubKey` for `ml_dsa_65` and `/cosmos.crypto.secp256k1.PubKey` for `secp256k1`. The provider returns the original signing fields and a Base64 signature. Clients hard-coded to compressed secp256k1 keys need explicit ML-DSA support. Direct signing accepts canonical single-message native transfers, delegations, validator profile edits and v1 or v1beta1 governance votes. A paired claim must contain exactly a validator commission withdrawal followed by a delegator reward withdrawal, both for the connected operator. With secp256k1, `signAmino` and `getOfflineSignerOnlyAmino` support single native transfers, delegations and simple governance votes. Both modes require a supported fee currency. Amounts are shown in base units. Additional transaction message types, IBC and automatic broadcast are unsupported.
+
+### Off-chain messages (ADR-36)
+
+After connecting a secp256k1 account with `enable(chainId)`, use [Keplr’s ADR-36 methods](https://docs.keplr.app/api/guide/sign-arbitrary) to sign a login challenge or prove account ownership.
+
+```js
+const { bech32Address } = await wallet.getKey(chainId)
+const proof = await wallet.signArbitrary(chainId, bech32Address, challenge)
+const valid = await wallet.verifyArbitrary(chainId, bech32Address, challenge, proof)
+```
+
+Pass a UTF-8 string or a `Uint8Array` of 1–8,192 bytes. Verification checks the connected account without another prompt. An ADR-36 document passed to `signAmino` uses the same approval and returns the signed document alongside the signature.
+
+Check the site, requested chain, signer and entire message before choosing **Sign message**. The wallet quotes UTF-8 text and escapes control characters. Expand **Exact bytes** to see Base64. Binary messages that cannot be decoded as UTF-8 appear directly in Base64. Reject any message you cannot interpret.
+
+ADR-36 signs the address and message in a fixed envelope with an empty chain ID. The site and requested chain shown in the review are context only. For login, include the expected domain, chain ID, a one-time server challenge and an expiry in the message. Verify these fields and the signature on the server before accepting the proof.
 
 ### Standalone page
 

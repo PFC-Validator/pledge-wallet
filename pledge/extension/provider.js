@@ -1,3 +1,4 @@
+import { maxMessageBytes, messageDoc } from "../adr36.ts"
 import {
   builtins,
   terraChain as terra,
@@ -176,9 +177,46 @@ import {
     if (!amino || amino.length > 16384 || typeof signer !== "string" || !signer)
       throw Error("Invalid Amino request.")
     const signed = JSON.parse(amino)
-    if (signed?.chain_id !== id) throw Error("Signer and transaction chains differ.")
-    const signature = await rpc("amino", id, { signer, amino })
+    const message = signed?.chain_id === ""
+    if (!message && signed?.chain_id !== id)
+      throw Error("Signer and transaction chains differ.")
+    const signature = await rpc(message ? "message" : "amino", id, { signer, amino })
     return { signed, signature }
+  }
+  function arbitrary(id, signer, data) {
+    check(id)
+    if (typeof signer !== "string" || !signer || signer.length > 90)
+      throw Error("Specify a signer.")
+    if (typeof data === "string") {
+      if (data.length > maxMessageBytes || /[\ud800-\udfff]/u.test(data))
+        throw Error("Invalid message text.")
+      data = new TextEncoder().encode(data)
+    }
+    if (!(data instanceof Uint8Array) || !data.length || data.length > maxMessageBytes)
+      throw Error("Expected 1 to 8192 message bytes.")
+    return { signer, amino: JSON.stringify(messageDoc(signer, encode(data))) }
+  }
+  async function signArbitrary(id, signer, data) {
+    return rpc("message", id, arbitrary(id, signer, data))
+  }
+  async function verifyArbitrary(id, signer, data, proof) {
+    const request = arbitrary(id, signer, data)
+    const { type, value } = proof?.pub_key ?? {}
+    const signature = proof?.signature
+    if (
+      typeof type !== "string" ||
+      !type ||
+      type.length > 64 ||
+      typeof value !== "string" ||
+      value.length !== 44 ||
+      typeof signature !== "string" ||
+      signature.length !== 88
+    )
+      return false
+    return rpc("verify", id, {
+      ...request,
+      proof: { pub_key: { type, value }, signature },
+    })
   }
   function getOfflineSignerOnlyAmino(id) {
     const { getAccounts, signAmino } = getOfflineSigner(id)
@@ -266,6 +304,8 @@ import {
     getKey,
     signDirect,
     signAmino,
+    signArbitrary,
+    verifyArbitrary,
     getOfflineSignerOnlyAmino,
     getOfflineSigner,
     async getOfflineSignerAuto(id) {
