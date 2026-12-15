@@ -1,8 +1,12 @@
 # Wallet, Explorer and chain metadata registry
 
-This CosmWasm contract has one owner and three independently versioned sets of data. Use a smart query over CometBFT RPC to read them. The contract holds no wallet keys. The owner can enable a submission fee for basic listings. The [Pledge-2 deployment record](deployments/pledge-2.json) contains the contract address, Wasm checksum, six confirmed transaction hashes, fees and verification block for v0.3.0. Code ID 4111 holds Pledge-2 and Terra records on the Pledge-2 rehearsal lane. No Terra mainnet transaction was required.
+This CosmWasm contract has one owner and three independently versioned sets of data. Use a smart query over CometBFT RPC to read them. The contract holds no wallet keys. The owner can enable a submission fee for basic listings. The [Pledge-2 deployment record](deployments/pledge-2.json) contains the contract address, Wasm checksum, six confirmed transaction hashes, fees and verification block for v0.3.0. Code ID 4111 holds Pledge-2 and Terra records on the Pledge-2 rehearsal lane.
 
 At block 24,202,577, the [Pledge-2 asset publication](deployments/pledge-2-assets.json) advanced the directory from revision 4 to 7 in one transaction. Pledge-2 kept its native LUNA record and gained copies of 62 verified Terra assets. Both networks then had 63 verified asset entries. Metadata alone does not establish a working IBC route, a deployed CW20 contract or available liquidity. Later changes to the two lists are independent.
+
+At block 24,203,773, [STRD and axlUSDC](deployments/pledge-2-ibc.json) brought Pledge-2 to 65 verified assets at revision 8. The Terra directory on Pledge-2 still had 63. Both new tokens use six decimals. The IBC paths distinguish axlUSDC from USDC.n and USDC.inj.
+
+The [Terra mainnet deployment](deployments/phoenix-1.json) uses code ID 4122 and the same v0.3.0 Wasm checksum. PFC is the owner and migration admin. At block 24,214,106 the contract started with Bank and Governance tabs, home name `terra2`, and an empty metadata directory at revision 0. Its first metadata publication must include the `terra2` chain document for `phoenix-1`. The extension in v0.9.5 continues to read both directories from the Pledge-2 contract.
 
 | Query | Initial revision | Write message | Purpose |
 | --- | --- | --- | --- |

@@ -1,0 +1,44 @@
+{
+  "contract": "pledge-portfolio-registry",
+  "version": "0.3.0",
+  "wallet_commit": "b401db9be0fdf59f0e93f2e73d577577e87a9204",
+  "wasm_sha256": "a98d117f1214139d0149647d3f8aff37c3ae3a2d74c2f1d0dd0dcfb474e4fcb3",
+  "lane": "phoenix-1",
+  "chain_id": "phoenix-1",
+  "home": "terra2",
+  "rpc": [
+    "https://terra-rpc.publicnode.com",
+    "https://terra-rpc.polkachu.com"
+  ],
+  "owner": "terra1hr7svdp2rga9vf3ry95sx7g5wyspgwmg94qac8",
+  "admin": "terra1hr7svdp2rga9vf3ry95sx7g5wyspgwmg94qac8",
+  "records": {},
+  "publication_count": 0,
+  "initial_policy": {
+    "admins": [],
+    "maintainers": [],
+    "submission_fee": null
+  },
+  "address": "terra1zymz4ys6wnmhwa2939hfjd73qfsr8ccv9z50wrmpj8n2q02z397sjylq8f",
+  "code_id": "4122",
+  "initial_revision": 0,
+  "transactions": [
+    {
+      "action": "store",
+      "hash": "EA41C417218EDB68D30BC591083493D60F4708063D9F2C2A74F62A5441D21076",
+      "height": "24214101",
+      "gas_used": "2878947",
+      "fee_uluna": 90000
+    },
+    {
+      "action": "init",
+      "hash": "B7E358BA65003D441C9231A70CC915148E18AC471CE9269F29D6C7F2E95FE86A",
+      "height": "24214106",
+      "gas_used": "187744",
+      "fee_uluna": 7500
+    }
+  ],
+  "fees_uluna": 97500,
+  "verified_height": "24214106",
+  "verified_block": "26B8791BE1C6E625626971F2E3228230815D61E8191973A9CFB61F974CA7DA08"
+}
