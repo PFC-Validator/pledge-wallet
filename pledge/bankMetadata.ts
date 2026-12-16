@@ -1,5 +1,5 @@
 import { parsePage, type Session } from "./publicRegistry.ts"
-import { denoms } from "./bankAssets.ts"
+import { builtinDecimals, denoms } from "./bankAssets.ts"
 import { logos } from "./bankLogos.ts"
 import type { Profile } from "./balances.ts"
 import type { Token } from "./tokenStore.ts"
@@ -44,6 +44,8 @@ export async function bankDirectory(
 
 const bundled = {
   LUNA: ["Luna", "terra2/images/luna.png"],
+  "USDC.inj": ["USDC via Injective", "_non-cosmos/ethereum/images/usdc.png"],
+  WBTC: ["Wrapped Bitcoin via Axelar", ""],
   "USDC.n": ["USDC", "_non-cosmos/ethereum/images/usdc.png"],
   ASTRO: ["Astroport", "neutron/images/astro.png"],
   stLUNA: ["Stride Staked Luna", "stride/images/stluna.png"],
@@ -73,7 +75,9 @@ export function bankMetadata(
     (native ? n.stakeCurrency.coinDenom : undefined)
   if (!symbol) return
   const decimals =
-    token?.decimals ?? approved?.decimals ?? (known ? 6 : n.stakeCurrency.coinDecimals)
+    token?.decimals ??
+    approved?.decimals ??
+    (known ? builtinDecimals(denom) : n.stakeCurrency.coinDecimals)
   const name = token?.name ?? approved?.name ?? (known ? bundled[known][0] : symbol)
   // Match submitted files by digest. Directory imports have only a canonical
   // PNG reference, resolved against the static, commit-pinned thumbnail set.

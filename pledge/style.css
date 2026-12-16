@@ -1192,6 +1192,13 @@ input[type="checkbox"] {
 .swapPanel small, .swapPanel code, .swapWarning { display: block; font-size: 12px; line-height: 1.55; }
 .swapNetwork { text-align: center; }
 .swapPanel select { width: 105px; min-height: 36px; padding: 6px; font-weight: 600; font-size: 14px; }
+.featuredPools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.featuredPools small { flex-basis: 100%; color: var(--muted); }
+.featuredPools button {
+  flex: 1 1 auto; min-width: 0; padding: 6px 10px; min-height: 34px; font-size: 13px;
+  border: 1px solid var(--line); color: var(--muted); background: white; overflow-wrap: anywhere;
+}
+.featuredPools button[aria-pressed="true"] { color: var(--accent); background: #eceeff; border-color: currentColor; }
 .swapPair { position: relative; gap: 5px; }
 .swapCard > *, .swapPair > * { min-width: 0; }
 .swapAsset { border-radius: 12px; padding: 12px; background: #f4f5fb; }
@@ -1199,7 +1206,12 @@ input[type="checkbox"] {
 .swapAsset label { font-size: 12px; color: var(--muted); }
 .swapAsset > div, .swapTerms > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .swapAsset input, .swapAsset output { font-size: 22px; font-weight: 650; padding: 0; background: transparent; border: 0; min-width: 0; flex: 1; }
-.swapAsset output { min-height: 42px; display: flex; align-items: center; color: #2335bd; }
+.swapAsset > div:has(output) { flex-wrap: wrap; }
+.swapAsset output { flex-basis: max-content; min-height: 42px; display: flex; align-items: center; color: #2335bd; }
+.swapAsset output + select { margin-left: auto; }
+@media (max-width: 360px) {
+  .swapAsset output { font-size: 18px; }
+}
 .swapAsset select { border-color: var(--line); }
 .swapPair .reverseSwap {
   position: relative; justify-self: center; margin-block: -19px; z-index: 1; padding: 0;

@@ -137,7 +137,7 @@ try {
           { denom: "uluna", amount: "9007199254740993" },
           {
             denom:
-              "ibc/2C962DAB9F57FE0921435426AE75196009FAA1981BF86991203C8411F8980FDB",
+              "ibc/E8481AD838C31D4FC12A504B10F9B4E2F830F8818D2735C2FFC707579B5FA60B",
             amount: "2180000",
           },
         ],
@@ -187,7 +187,7 @@ try {
           )
           assert.equal(
             operations[0].astro_swap.ask_asset_info.native_token.denom,
-            "ibc/2C962DAB9F57FE0921435426AE75196009FAA1981BF86991203C8411F8980FDB",
+            "ibc/E8481AD838C31D4FC12A504B10F9B4E2F830F8818D2735C2FFC707579B5FA60B",
           )
         }
         response = {
@@ -198,18 +198,15 @@ try {
                     pairs: query.pairs.start_after
                       ? []
                       : [
-                          {
-                            asset_infos: [
-                              { native_token: { denom: "uluna" } },
-                              {
-                                native_token: {
-                                  denom:
-                                    "ibc/2C962DAB9F57FE0921435426AE75196009FAA1981BF86991203C8411F8980FDB",
-                                },
-                              },
-                            ],
-                          },
-                        ],
+                          "ibc/2C962DAB9F57FE0921435426AE75196009FAA1981BF86991203C8411F8980FDB",
+                          "ibc/05D299885B07905B6886F554B39346EA6761246076A1120B1950049B92B922DD",
+                          "ibc/E8481AD838C31D4FC12A504B10F9B4E2F830F8818D2735C2FFC707579B5FA60B",
+                        ].map((denom) => ({
+                          asset_infos: [
+                            { native_token: { denom: "uluna" } },
+                            { native_token: { denom } },
+                          ],
+                        })),
                   }
                 : query.config
                   ? { astroport_factory: factory }
@@ -249,6 +246,37 @@ try {
   await click("Swap")
   const pay = page.getByLabel("You pay")
   await pay.waitFor()
+  const receive = page.getByLabel("Receive token")
+  assert.equal(
+    await receive.inputValue(),
+    "ibc/E8481AD838C31D4FC12A504B10F9B4E2F830F8818D2735C2FFC707579B5FA60B",
+  )
+  const source = page.getByLabel("Pay token")
+  await source.selectOption(
+    "ibc/2C962DAB9F57FE0921435426AE75196009FAA1981BF86991203C8411F8980FDB",
+  )
+  assert.equal(await receive.inputValue(), "")
+  await pay.fill("1.25")
+  assert.ok(await page.getByRole("button", { name: "Get quote" }).isDisabled())
+  await page.getByText(/USDC.n is deprecated/).waitFor()
+  await click("LUNA / USDC.inj")
+  assert.equal(await pay.inputValue(), "")
+  assert.equal(
+    await receive.inputValue(),
+    "ibc/E8481AD838C31D4FC12A504B10F9B4E2F830F8818D2735C2FFC707579B5FA60B",
+  )
+  await click("LUNA / WBTC")
+  assert.equal(
+    await receive.inputValue(),
+    "ibc/05D299885B07905B6886F554B39346EA6761246076A1120B1950049B92B922DD",
+  )
+  await page.getByText(/Axelar WBTC liquidity/).waitFor()
+  await receive.selectOption(
+    "ibc/2C962DAB9F57FE0921435426AE75196009FAA1981BF86991203C8411F8980FDB",
+  )
+  await page.getByText(/USDC.n is deprecated/).waitFor()
+  await click("LUNA / USDC.inj")
+  assert.equal(await page.locator(".swapWarning").count(), 0)
   assert.equal(malformedLookup, false)
   assert.equal(pages, 2)
   await page.evaluate(() =>
@@ -264,7 +292,7 @@ try {
   await balance.waitFor()
   assert.equal(await balance.innerText(), "9007199254.740993 LUNA")
   await click("Reverse tokens")
-  assert.equal(await balance.innerText(), "2.18 USDC.n")
+  assert.equal(await balance.innerText(), "2.18 USDC.inj")
   await click("Reverse tokens")
   assert.equal(pages, 2)
   const poolKey = "pledge-wallet.astroport-pools.v1.pledge-2"
@@ -294,7 +322,7 @@ try {
   assert.equal(submissions, 0)
   broken = false
   await click("Get quote")
-  await page.getByText("0.039801 USDC.n").waitFor()
+  await page.getByText("0.039801 USDC.inj").waitFor()
   assert.equal(
     await page
       .getByRole("button", { name: "Pledge-2", exact: true })
@@ -302,18 +330,22 @@ try {
     "true",
   )
   assert.equal(await page.getByText("Review swap").count(), 1)
+  await click("LUNA / WBTC")
+  assert.equal(await page.getByText("Review swap").count(), 0)
+  assert.equal(await pay.inputValue(), "1.25")
+  await click("LUNA / USDC.inj")
   if (terra) {
     await click("Terra")
     await page.getByRole("button", { name: "Check balance" }).waitFor()
     assert.equal(await balance.count(), 0)
-    assert.equal(await page.getByText("0.039801 USDC.n").count(), 0)
+    assert.equal(await page.getByText("0.039801 USDC.inj").count(), 0)
   }
   await click("Reverse tokens")
   assert.equal(await pay.inputValue(), "")
   await click("Reverse tokens")
   await pay.fill("1.25")
   await click("Get quote")
-  await page.getByText("0.039801 USDC.n").waitFor()
+  await page.getByText("0.039801 USDC.inj").waitFor()
   assert.equal(privateQueries, 0)
   await click("Review swap")
   await page.getByText(/Insufficient spendable/).waitFor()
