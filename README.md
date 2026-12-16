@@ -70,6 +70,39 @@ The review shows both recipients. PFC receives fees on the swap chain, either Te
 4. Check the network, amounts, destination, timeout and fee. The selected account receives the output. A single hop has a 1,500,000 gas limit and a 0.0375 LUNA fee. Two hops have a 2,500,000 limit and a 0.0625 LUNA fee. These are fixed allowances. A failed swap can cost the fee.
 5. Only **Sign and swap** submits the transaction. The timeout is 15 blocks after the quote block. Keep the transaction hash until confirmed. If the wallet closes or confirmation is unavailable, check the chain before trying again. The extension never repeats a submission automatically.
 
+### Featured and deprecated Astroport pools
+
+On both Terra and Pledge-2, **Swap** opens with **LUNA / USDC.inj** when available. **LUNA / WBTC** uses [Axelar WBTC](https://docs.terra.money/learn/ibc/) with eight decimals. Check the quoted rate carefully because liquidity can be thin. Selecting a featured pool clears the quote. Changing the pay token also clears the amount.
+
+All Astroport pairs involving **USDC.n** are deprecated in the wallet. Existing balances stay visible. To exit a deprecated pool, choose both tokens explicitly in **Swap**. Check the warning and minimum received before signing. The wallet excludes deprecated pairs from automatic selection and both legs of two-hop routes. This policy only affects Astroport, leaving Skip and transfers unchanged.
+
+#### Change the list for a network
+
+1. Open the [registry](https://wallet.pledge.pfc.zone/registry.html). Select the **Contract network**, click **Refresh from network**, and select the matching **Metadata network**. Use the Terra contract for Terra and the Pledge-2 contract for Pledge-2.
+2. Find the verified LUNA asset with base denomination `uluna` and choose **Edit metadata**. Merge this example into the complete **Document JSON**. Keep the source and existing asset fields. The editor replaces the entire record, including any separate image reference, so check the existing image before proceeding.
+
+```json
+{
+  "pledge_wallet": {
+    "astroport_v1": {
+      "featured": [
+        ["uluna", "ibc/E8481AD838C31D4FC12A504B10F9B4E2F830F8818D2735C2FFC707579B5FA60B"],
+        ["uluna", "ibc/05D299885B07905B6886F554B39346EA6761246076A1120B1950049B92B922DD"]
+      ],
+      "deprecated": [
+        ["uluna", "ibc/2C962DAB9F57FE0921435426AE75196009FAA1981BF86991203C8411F8980FDB"]
+      ]
+    }
+  }
+}
+```
+
+3. Choose **Review unsigned update**. Check the network, contract, revision and decoded full asset. A maintainer, admin or owner can sign and publish externally. Reopen **Swap** to reload the policy. Use **Refresh pools** if the factory added a pool since the last scan.
+
+List both arrays, with at most eight featured pairs in display order and 64 deprecated pairs. Each pair uses two distinct, exact bank denominations. The first denomination is the pay token for the shortcut. Reversed duplicates count once. Deprecation applies in both directions and takes precedence. An empty featured list hides the shortcuts. The first available featured pair is the default, followed by an active direct pair if necessary.
+
+Only a verified LUNA entry on the selected network can supply a policy. The wallet matches shortcuts to supported direct pairs from the Astroport factory. The list cannot set a router, recipient, price, symbol or decimal precision. Missing, malformed or unavailable policies fall back to the built-in pairs and USDC.n deprecation. Treat registry deprecation as guidance, since users can still choose a direct swap and a registry outage can hide custom warnings. Preserve the policy when replacing LUNA metadata during a directory import.
+
 ## Personal tokens and images
 
 Open an account, select **My tokens → Add token**, and enter the chain ID, base denomination or contract address, name, symbol and decimals. Optionally choose a PNG, JPEG or WebP image up to 1 MB and 4096 pixels per side. Select **Save locally**. Open a saved row to edit the label, replace or remove the image, or remove the entry. Each address can have up to 64 entries, keyed by chain ID and denomination or contract address. Networks that share an ID also share that namespace.

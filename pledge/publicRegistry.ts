@@ -124,6 +124,11 @@ export function parsePage(
           revision,
           publisher: text(publisher),
           verified: trust === "verified",
+          ...(trust === "verified" &&
+          doc.base === "uluna" &&
+          doc.pledge_wallet?.astroport_v1
+            ? { poolPolicy: doc.pledge_wallet.astroport_v1 as unknown }
+            : {}),
           reviewer: approval?.verified_by as string | undefined,
           image: image
             ? imageRef(text(image.uri, 512), text(image.sha256, 64))

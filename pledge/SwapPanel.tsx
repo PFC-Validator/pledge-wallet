@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react"
 import { ArrowDownUp, ChevronLeft, RefreshCw } from "lucide-react"
 import type { Account } from "./account.ts"
 import {
+  defaultPair,
+  defaultTarget,
+  isDeprecated,
   discover,
   routes,
   quoteSwap,
@@ -92,16 +95,17 @@ export function SwapPanel({
     discover(chain, task.signal, force, setCount).then(
       (m) => {
         if (task.signal.aborted) return
-        // Keep the chosen denominations only when this network supports the same route.
-        if (m.assets.has(from) && routes(m, from).has(to)) {
-          setMarket(m)
-          return
+        // A refresh can retire a previously selected pool.
+        if (
+          !m.assets.has(from) ||
+          !routes(m, from).has(to) ||
+          isDeprecated(m, from, to)
+        ) {
+          const [source, target] = defaultPair(m)
+          setInput("")
+          setFrom(source)
+          setTo(target)
         }
-        setInput("")
-        const source = m.assets.has(denoms.LUNA) ? denoms.LUNA : [...m.assets.keys()][0]
-        const targets = routes(m, source)
-        setFrom(source)
-        setTo(targets.has(denoms["USDC.n"]) ? denoms["USDC.n"] : [...targets.keys()][0])
         setMarket(m)
       },
       () => {
@@ -210,13 +214,39 @@ export function SwapPanel({
   const restriction = unavailable(chain, account)
   const assets = market?.chain === chain ? [...market.assets.values()] : []
   const targets = market ? routes(market, from) : new Map()
+  const label = (a: Asset) =>
+    assets.some((b) => b.symbol === a.symbol && b.denom !== a.denom)
+      ? a.symbol + " · " + a.denom
+      : a.symbol
   const option = (a: Asset) => (
     <option key={a.denom} value={a.denom}>
-      {a.symbol}
-      {assets.some((b) => b.symbol === a.symbol && b.denom !== a.denom)
-        ? " · " + a.denom
-        : ""}
+      {label(a)}
     </option>
+  )
+  const outputs = assets.filter((a) => targets.has(a.denom))
+  const deprecated = outputs.filter((a) => isDeprecated(market!, from, a.denom))
+  const featured = (market?.featured ?? []).flatMap(([a, b]) =>
+    a === from ? [b] : b === from ? [a] : [],
+  )
+  const others = outputs.filter(
+    (a) => !deprecated.includes(a) && !featured.includes(a.denom),
+  )
+  const warnings = market && (
+    <>
+      {isDeprecated(market, from, to) && (
+        <p role="status" className="swapWarning">
+          {from === denoms["USDC.n"] || to === denoms["USDC.n"]
+            ? "USDC.n is deprecated."
+            : "This pool is deprecated."}{" "}
+          Check the exchange rate and minimum received before continuing.
+        </p>
+      )}
+      {targets.get(to)?.includes(denoms.WBTC) && (
+        <p role="status" className="swapWarning">
+          Axelar WBTC liquidity can be thin. Check the rate for your trade size.
+        </p>
+      )}
+    </>
   )
   const time = q && (
     <small>{seconds ? "Quote expires in " + seconds + "s" : "Quote expired"}</small>
@@ -265,6 +295,7 @@ export function SwapPanel({
               Max slippage <b>{q.bps / 100}%</b>
             </div>
           </div>
+          {warnings}
           <Terms q={q} />
           <small>Sender and recipient</small>
           <code>{review.address}</code>
@@ -338,6 +369,26 @@ export function SwapPanel({
                   Token registry unavailable. Showing pools with built-in labels only.
                 </small>
               )}
+              {!!market?.featured.length && (
+                <div className="featuredPools" role="group" aria-label="Featured pools">
+                  <small>Featured pools</small>
+                  {market.featured.map(([a, b]) => (
+                    <button
+                      key={a + "|" + b}
+                      aria-pressed={from === a && to === b}
+                      onClick={() => {
+                        if (from === a && to === b) return
+                        reset()
+                        if (from !== a) setInput("")
+                        setFrom(a)
+                        setTo(b)
+                      }}
+                    >
+                      {label(market.assets.get(a)!)} / {label(market.assets.get(b)!)}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="swapPair">
                 <div className="swapAsset">
                   <div className="amountHeading">
@@ -368,19 +419,27 @@ export function SwapPanel({
                         const next = e.target.value
                         reset()
                         setFrom(next)
-                        const available = routes(market!, next)
-                        if (!available.has(to))
-                          setTo(available.has(from) ? from : [...available.keys()][0])
+                        if (
+                          !routes(market!, next).has(to) ||
+                          isDeprecated(market!, next, to)
+                        )
+                          setTo(defaultTarget(market!, next))
                         setInput("")
                       }}
                     >
-                      {assets.map(option)}
+                      {assets.filter((a) => a.denom !== denoms["USDC.n"]).map(option)}
+                      {market!.assets.has(denoms["USDC.n"]) && (
+                        <optgroup label="Deprecated">
+                          {option(market!.assets.get(denoms["USDC.n"])!)}
+                        </optgroup>
+                      )}
                     </select>
                   </div>
                 </div>
                 <button
                   className="reverseSwap"
                   aria-label="Reverse tokens"
+                  disabled={!to}
                   onClick={reverse}
                 >
                   <ArrowDownUp />
@@ -401,11 +460,27 @@ export function SwapPanel({
                         }
                       }}
                     >
-                      {assets.filter((a) => targets.has(a.denom)).map(option)}
+                      {!to && (
+                        <option disabled value="">
+                          Choose
+                        </option>
+                      )}
+                      {!!featured.length && (
+                        <optgroup label="Featured">
+                          {featured.map((id) => option(market!.assets.get(id)!))}
+                        </optgroup>
+                      )}
+                      {!!others.length && (
+                        <optgroup label="Other pools">{others.map(option)}</optgroup>
+                      )}
+                      {!!deprecated.length && (
+                        <optgroup label="Deprecated">{deprecated.map(option)}</optgroup>
+                      )}
                     </select>
                   </div>
                 </div>
               </div>
+              {warnings}
               <label className="row">
                 Max slippage
                 <select
@@ -449,7 +524,7 @@ export function SwapPanel({
               ) : (
                 (!q || seconds <= 0) && (
                   <>
-                    <button disabled={!input || !!busy} onClick={load}>
+                    <button disabled={!input || !to || !!busy} onClick={load}>
                       {busy || "Get quote"}
                     </button>
                     <small>

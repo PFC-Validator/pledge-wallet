@@ -204,6 +204,10 @@ test("abort prevents a retry and rate limits do not trigger extra requests", asy
 
 import {
   savedPools,
+  defaultPair,
+  defaultTarget,
+  isDeprecated,
+  routes,
   readMarket,
   minimum,
   route,
@@ -620,4 +624,110 @@ test("Terra accepts only its own menu and directory", async () => {
     "terra2",
   )
   await assert.rejects(wrong("terra2", "phoenix-1"))
+})
+
+import { denoms } from "../bankAssets.ts"
+
+test("Astroport features direct pairs only, keeps explicit exits and avoids deprecated hops", async () => {
+  const { LUNA: luna, WBTC: btc, "USDC.inj": inj, "USDC.n": old, ASTRO: astro } = denoms
+  const signal = new AbortController().signal
+  const edges = [
+    [old, luna],
+    [old, astro],
+    [btc, luna],
+    [luna, inj],
+    [inj, astro],
+  ]
+  const market = (pairs = edges, directory = new Map()) =>
+    readMarket(
+      "terra2",
+      1n,
+      async ({ pairs: q }) =>
+        JSON.stringify({
+          pairs: q.start_after
+            ? []
+            : pairs.map((p) => ({
+                asset_infos: p.map((denom) => ({ native_token: { denom } })),
+              })),
+        }),
+      directory,
+      signal,
+    )
+  const m = await market()
+  assert.deepEqual(m.featured, [
+    [luna, inj],
+    [luna, btc],
+  ])
+  assert.deepEqual(defaultPair(m), [luna, inj])
+  assert.equal(defaultTarget(m, btc), luna)
+  assert.equal(m.assets.get(btc).decimals, 8)
+  assert.equal(bankMetadata(defaults[1], btc, []).decimals, 8)
+  assert.equal(units("0.00000001", m.assets.get(btc).decimals), 1n)
+  assert.deepEqual(routes(m, old).get(luna), [old, luna])
+  assert.deepEqual(routes(m, luna).get(astro), [luna, inj, astro])
+  assert.equal(routes(m, btc).has(old), false)
+  assert.deepEqual(defaultPair(await market([[old, luna]])), [luna, ""])
+  assert.deepEqual(
+    defaultPair(
+      await market([
+        [luna, btc],
+        [old, luna],
+      ]),
+    ),
+    [luna, btc],
+  )
+
+  const curated = async (policy, trust = "verified", chain = "terra2") => {
+    const listing = structuredClone(fixture)
+    listing.entry.subject.id = luna
+    listing.entry.document = Buffer.from(
+      JSON.stringify({
+        base: luna,
+        display: "luna",
+        symbol: "LUNA",
+        name: "Luna",
+        denom_units: [
+          { denom: luna, exponent: 0 },
+          { denom: "luna", exponent: 6 },
+        ],
+        pledge_wallet: { astroport_v1: policy },
+      }),
+    ).toString("base64")
+    listing.trust = trust
+    if (trust === "basic") listing.approval = null
+    const directory = await bankDirectory(
+      { query: async () => JSON.stringify({ listings: [listing], next: null }) },
+      chain,
+      signal,
+    )
+    return market(edges, directory)
+  }
+  const policy = {
+    featured: [
+      [luna, old],
+      [luna, astro],
+      [luna, inj],
+      [luna, btc],
+      [btc, luna],
+    ],
+    deprecated: [[inj, luna]],
+  }
+  const revised = await curated(policy)
+  assert.deepEqual(revised.featured, [[luna, btc]])
+  assert.equal(isDeprecated(revised, luna, inj), true)
+  assert.equal(isDeprecated(revised, inj, luna), true)
+  assert.equal(routes(revised, luna).has(astro), false)
+  assert.equal(routes(revised, astro).has(luna), false)
+  assert.deepEqual(routes(revised, luna).get(inj), [luna, inj])
+  assert.deepEqual((await curated(policy, "basic")).featured, m.featured)
+  assert.deepEqual((await curated(policy, "verified", "pledge-2")).featured, m.featured)
+  assert.deepEqual(
+    (await curated({ ...policy, featured: [[luna, {}]] })).featured,
+    m.featured,
+  )
+  assert.deepEqual(
+    (await curated({ ...policy, featured: Array(9).fill([luna, btc]) })).featured,
+    m.featured,
+  )
+  assert.deepEqual((await curated({ featured: [], deprecated: [] })).featured, [])
 })

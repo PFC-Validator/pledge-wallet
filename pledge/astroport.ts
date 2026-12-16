@@ -1,4 +1,4 @@
-import { denoms } from "./bankAssets.ts"
+import { builtinDecimals, denoms } from "./bankAssets.ts"
 import { QueryClientImpl as Auth } from "cosmjs-types/cosmos/auth/v1beta1/query"
 import { QueryClientImpl as Bank } from "cosmjs-types/cosmos/bank/v1beta1/query"
 import type { Account } from "./account.ts"
@@ -23,6 +23,8 @@ type Market = {
   pairs: Map<string, Set<string>>
   height: bigint
   hasRegistry: boolean
+  featured: Pair[]
+  deprecated: Set<string>
 }
 const max = (1n << 128n) - 1n
 export class SwapError extends Error {}
@@ -105,6 +107,70 @@ export function savedPools(chain: Chain, now = Date.now()) {
     return
   }
 }
+type Pair = [string, string]
+const defaultPools: Pair[] = [
+  [denoms.LUNA, denoms["USDC.inj"]],
+  [denoms.LUNA, denoms.WBTC],
+]
+const pairKey = (a: string, b: string) => (a < b ? a + "|" + b : b + "|" + a)
+function validPairs(value: unknown, limit: number): value is Pair[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= limit &&
+    value.every(
+      (p) => Array.isArray(p) && p.length === 2 && p[0] !== p[1] && p.every(validDenom),
+    )
+  )
+}
+function curate(directory: Directory, pairs: Market["pairs"]) {
+  const luna = directory.get(denoms.LUNA)
+  const policy = luna?.verified ? luna.poolPolicy : undefined
+  const valid =
+    policy &&
+    typeof policy === "object" &&
+    "featured" in policy &&
+    "deprecated" in policy &&
+    validPairs(policy.featured, 8) &&
+    validPairs(policy.deprecated, 64)
+      ? { featured: policy.featured, deprecated: policy.deprecated }
+      : { featured: defaultPools, deprecated: [] }
+  const deprecated = new Set(valid.deprecated.map(([a, b]) => pairKey(a, b)))
+  const seen = new Set<string>()
+  const featured = valid.featured.filter(([a, b]) => {
+    const key = pairKey(a, b)
+    if (!pairs.get(a)?.has(b) || isDeprecated({ deprecated }, a, b) || seen.has(key))
+      return false
+    seen.add(key)
+    return true
+  })
+  return { featured, deprecated }
+}
+export function isDeprecated(m: Pick<Market, "deprecated">, a: string, b: string) {
+  return (
+    a === denoms["USDC.n"] || b === denoms["USDC.n"] || m.deprecated.has(pairKey(a, b))
+  )
+}
+export function defaultTarget(m: Market, from: string) {
+  for (const [a, b] of m.featured) {
+    if (from === a) return b
+    if (from === b) return a
+  }
+  const active = [...(m.pairs.get(from) ?? [])].filter(
+    (to) => !isDeprecated(m, from, to),
+  )
+  return active.includes(denoms.LUNA) ? denoms.LUNA : (active[0] ?? "")
+}
+export function defaultPair(m: Market): Pair {
+  if (m.featured.length) return m.featured[0]
+  const sources = [...m.assets.keys()]
+  if (m.assets.has(denoms.LUNA)) sources.unshift(denoms.LUNA)
+  for (const from of sources) {
+    const to = defaultTarget(m, from)
+    if (to) return [from, to]
+  }
+  return [sources.find((a) => a !== denoms["USDC.n"])!, ""]
+}
+
 // Only public denom pairs survive a restart. Rejoin fresh approved metadata
 // before offering them. Neither amounts nor quotes are cached here.
 function marketFor(snapshot: Pools, directory: Directory) {
@@ -112,7 +178,7 @@ function marketFor(snapshot: Pools, directory: Directory) {
   for (const [denom, t] of directory)
     known.set(denom, { denom, symbol: t.symbol, decimals: t.decimals })
   for (const [symbol, denom] of Object.entries(denoms))
-    known.set(denom, { denom, symbol, decimals: 6 })
+    known.set(denom, { denom, symbol, decimals: builtinDecimals(denom) })
   const pairs = new Map<string, Set<string>>()
 
   function connect(a: string, b: string) {
@@ -137,6 +203,7 @@ function marketFor(snapshot: Pools, directory: Directory) {
     height: BigInt(snapshot.height),
     assets,
     pairs,
+    ...curate(directory, pairs),
     hasRegistry: directory.size > 0,
     updated: snapshot.at,
   }
@@ -245,9 +312,10 @@ export function routes(m: Market, from: string) {
   if (!neighbors) return available
   for (const to of neighbors) available.set(to, [from, to])
   for (const via of [denoms.LUNA, ...neighbors]) {
-    if (!neighbors.has(via)) continue
+    if (!neighbors.has(via) || isDeprecated(m, from, via)) continue
     for (const to of m.pairs.get(via) ?? [])
-      if (to !== from && !available.has(to)) available.set(to, [from, via, to])
+      if (to !== from && !available.has(to) && !isDeprecated(m, via, to))
+        available.set(to, [from, via, to])
   }
   return available
 }
