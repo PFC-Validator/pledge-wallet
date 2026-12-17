@@ -104,6 +104,7 @@ type Panel =
   | "vote"
   | "bridge"
   | "swap"
+  | "swap-review"
   | "protect"
   | "chains"
   | "tokens"
@@ -464,14 +465,19 @@ function AccountPanel({
             back={home}
           />
         )}
-        {panel === "swap" && account && inExtension && visible && actionChain && (
-          <SwapPanel
-            chain={actionChain}
-            setChain={setFocus}
-            account={account}
-            back={home}
-          />
-        )}
+        {(panel === "swap" || panel === "swap-review") &&
+          account &&
+          inExtension &&
+          visible &&
+          actionChain && (
+            <SwapPanel
+              chain={actionChain}
+              setChain={setFocus}
+              setReviewing={(active) => setPanel(active ? "swap-review" : "swap")}
+              account={account}
+              back={home}
+            />
+          )}
         {panel === "chains" && account && (
           <Balances
             companion={companion}
@@ -932,7 +938,8 @@ function Wallet() {
   const [focus, updateFocus] = useState("pledge-2")
   const [panel, setPanel] = useState<Panel>("home")
   const [compose, setCompose] = useState(false)
-  const privateScreen = !!setup || manage || panel !== "home" || compose
+  const privateScreen =
+    !!setup || manage || (panel !== "home" && panel !== "swap") || compose
   const { warning, expireIfIdle } = useIdleLock(!!book || privateScreen, () => {
     change()
     setTimedOut(true)
@@ -940,7 +947,7 @@ function Wallet() {
   const { prompt, sites, disconnect, disconnectSite, expiredOrigin } = useConnections(
     account,
     expireIfIdle,
-    privateScreen,
+    privateScreen ? "blocked" : panel === "swap" ? "connect" : "all",
   )
   const hub = (account?.hub || account?.custom) && !prompt && !setup && !manage
   const manual = !!chainId && !account?.hub && !account?.custom
@@ -1105,7 +1112,7 @@ function Wallet() {
               title={group?.name}
               setup={setSetup}
               book={book}
-              visible={!prompt && !setup && !manage && !compose}
+              visible={(!prompt || panel === "swap") && !setup && !manage && !compose}
               focus={focus}
               updateFocus={updateFocus}
               selectBook={setBook}

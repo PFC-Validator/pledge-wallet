@@ -2,11 +2,10 @@ import { builtinDecimals, denoms } from "./bankAssets.ts"
 import { QueryClientImpl as Auth } from "cosmjs-types/cosmos/auth/v1beta1/query"
 import { QueryClientImpl as Bank } from "cosmjs-types/cosmos/bank/v1beta1/query"
 import type { Account } from "./account.ts"
-import { balanceEndpoint } from "./balance-route.ts"
 import { contractTx, submitTx } from "./contractTx.ts"
 import { bankDirectory, type Directory } from "./bankMetadata.ts"
 import { chains, openRegistry, type Chain } from "./publicRegistry.ts"
-import { registry } from "./registry-pin.ts"
+import { registry, registryFor } from "./registry-pin.ts"
 import { rpc, RpcReadError } from "./registry-rpc.ts"
 import { reviewRemaining, reviewLifetime } from "./reviewTime.ts"
 
@@ -364,7 +363,7 @@ async function exchange(chain: Chain, signal: AbortSignal) {
     if (!reply?.result) throw Error("RPC request failed.")
     return reply.result
   }
-  const client = rpc({ id: network.id, rpc: balanceEndpoint(chain) }, signal, request)
+  const client = rpc(registryFor(chain), signal, request)
   const height =
     chain === "pledge-2"
       ? await client.pin(router, "4035", routerHash, registry.anchor, registry.hash)
