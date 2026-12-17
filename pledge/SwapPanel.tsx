@@ -11,6 +11,7 @@ import {
   routes,
   quoteSwap,
   router,
+  units,
   unavailable,
   SwapError,
   type Asset,
@@ -19,6 +20,7 @@ import {
 import { denoms } from "./bankAssets.ts"
 import { formatAmount } from "./balances.ts"
 import { chains, type Chain } from "./publicRegistry.ts"
+import { RpcReadError } from "./registry-rpc.ts"
 
 const amount = (n: bigint, t?: Asset) => formatAmount(String(n), t?.decimals ?? 6)
 type Review = Awaited<ReturnType<Quote["review"]>>
@@ -72,11 +74,13 @@ export function SwapPanel({
   back,
   chain,
   setChain,
+  setReviewing,
 }: {
   account: Account
   back: () => void
   chain: Chain
   setChain: (c: Chain) => void
+  setReviewing: (active: boolean) => void
 }) {
   const [market, setMarket] = useState<Awaited<ReturnType<typeof discover>>>()
   const [reload, refresh] = useState(0)
@@ -125,7 +129,12 @@ export function SwapPanel({
   const [receipt, setReceipt] = useState<{ hash: string; message: string }>()
   const [approved, setApproved] = useState(false)
   const current = useRef<AbortController | null>(null)
-  useEffect(() => () => current.current?.abort(), [])
+  const pendingQuote = useRef<number | undefined>(undefined)
+  function cancelQuote() {
+    window.clearTimeout(pendingQuote.current)
+    current.current?.abort()
+  }
+  useEffect(() => cancelQuote, [])
   useEffect(() => {
     if (!q) return
     const tick = () => setSeconds(Math.max(0, Math.ceil(q.remaining() / 1000)))
@@ -134,21 +143,35 @@ export function SwapPanel({
     return () => clearInterval(timer)
   }, [q])
   function reset() {
-    current.current?.abort()
+    cancelQuote()
+    setReviewing(false)
     setQuote(undefined)
     setReview(undefined)
     setApproved(false)
     setError("")
     setBusy("")
   }
-  async function load() {
+  function editAmount(value: string) {
+    reset()
+    setInput(value)
+    const asset = market?.assets.get(from)
+    if (!asset || !to || !value) return
+    try {
+      units(value, asset.decimals)
+    } catch {
+      // Incomplete input stays local. Get quote still explains invalid amounts.
+      return
+    }
+    pendingQuote.current = window.setTimeout(() => load(value), 500)
+  }
+  async function load(value: string) {
     if (!market || market.chain !== chain) return
     reset()
     const task = new AbortController()
     current.current = task
     setBusy("Getting quote…")
     try {
-      const result = await quoteSwap(market, from, to, input, bps, task.signal)
+      const result = await quoteSwap(market, from, to, value, bps, task.signal)
       if (!task.signal.aborted) {
         setSeconds(Math.ceil(result.remaining() / 1000))
         setQuote(result)
@@ -156,7 +179,7 @@ export function SwapPanel({
     } catch (e) {
       if (!task.signal.aborted)
         setError(
-          e instanceof SwapError
+          e instanceof SwapError || e instanceof RpcReadError
             ? e.message
             : "Could not verify this Astroport quote. Try again shortly.",
         )
@@ -167,6 +190,7 @@ export function SwapPanel({
   async function inspect(quote: Quote) {
     const task = current.current
     if (!task || task.signal.aborted) return
+    setReviewing(true)
     setError("")
     setBusy("Checking funds…")
     try {
@@ -176,12 +200,14 @@ export function SwapPanel({
         window.scrollTo(0, 0)
       }
     } catch (e) {
-      if (!task.signal.aborted)
+      if (!task.signal.aborted) {
+        setReviewing(false)
         setError(
           e instanceof SwapError
             ? e.message
             : "Could not confirm the account and funds. Refresh the quote and retry.",
         )
+      }
     } finally {
       if (!task.signal.aborted) setBusy("")
     }
@@ -407,10 +433,7 @@ export function SwapPanel({
                       maxLength={70}
                       value={input}
                       placeholder="0.00"
-                      onChange={(e) => {
-                        reset()
-                        setInput(e.target.value)
-                      }}
+                      onChange={(e) => editAmount(e.target.value)}
                     />
                     <select
                       aria-label="Pay token"
@@ -502,7 +525,11 @@ export function SwapPanel({
                   <Terms q={q} />
                   <div className="row">
                     {time}
-                    <button className="sub" onClick={load} disabled={!!busy}>
+                    <button
+                      className="sub"
+                      onClick={() => load(input)}
+                      disabled={!!busy}
+                    >
                       <RefreshCw />
                       Refresh quote
                     </button>
@@ -524,12 +551,15 @@ export function SwapPanel({
               ) : (
                 (!q || seconds <= 0) && (
                   <>
-                    <button disabled={!input || !to || !!busy} onClick={load}>
+                    <button
+                      disabled={!input || !to || !!busy}
+                      onClick={() => load(input)}
+                    >
                       {busy || "Get quote"}
                     </button>
                     <small>
-                      Quotes send the token pair and amount to the {network.name} RPC.
-                      No account address is needed.
+                      After a 0.5s pause, the wallet sends the pair and amount to the{" "}
+                      {network.name} RPC for a quote. Quotes omit your address.
                     </small>
                   </>
                 )

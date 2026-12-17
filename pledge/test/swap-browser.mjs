@@ -46,6 +46,7 @@ const terra = process.argv.includes("--terra")
 const pq = !rehearsal && !terra
 const network = terra ? "phoenix-1" : registry.id
 let pages = 0
+let swapHeads = 0
 let malformedLookup = true
 let wrongLane = false
 let broken = false,
@@ -64,7 +65,8 @@ try {
   await page.exposeFunction("fakeSwap", ({ kind, slug, path, tx }) => {
     if (kind !== "swap" && kind !== "balances") return { error: true }
     const id = slug === "pledge-2" ? registry.id : "phoenix-1"
-    if (path === "/status")
+    if (path === "/status") {
+      if (kind === "swap") swapHeads++
       return {
         result: {
           node_info: { network: id },
@@ -75,6 +77,7 @@ try {
           },
         },
       }
+    }
     if (path === "/block?height=" + registry.anchor)
       return {
         result: { block_id: { hash: wrongLane ? "different-lane" : registry.hash } },
@@ -313,11 +316,17 @@ try {
   assert.equal(pages, 4)
   await pay.fill("1.25")
   await click("Get quote")
-  await page.getByRole("alert").filter({ hasText: "Could not verify" }).waitFor()
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "Unexpected registry chain or code checksum" })
+    .waitFor()
   wrongLane = false
   broken = true
   await click("Get quote")
-  await page.getByRole("alert").filter({ hasText: "Could not verify" }).waitFor()
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "Unexpected contract code checksum" })
+    .waitFor()
   assert.equal(privateQueries, 0)
   assert.equal(submissions, 0)
   broken = false
@@ -343,16 +352,77 @@ try {
   await click("Reverse tokens")
   assert.equal(await pay.inputValue(), "")
   await click("Reverse tokens")
+  const start = Date.now()
+  await page.clock.install({ time: new Date(start) })
+  await page.clock.pauseAt(new Date(start + 1000))
+  const before = swapHeads
+  await pay.fill("1")
+  await page.clock.runFor(400)
+  await pay.fill("1.")
+  await page.clock.runFor(600)
+  await pay.fill("1.25")
+  await click("LUNA / WBTC")
+  await page.clock.runFor(600)
+  await click("LUNA / USDC.inj")
+  await pay.fill("1.2")
+  await page.clock.runFor(400)
+  await pay.fill("1.25")
+  await page.clock.runFor(499)
+  assert.equal(swapHeads, before)
+  await page.clock.runFor(1)
+  await page.getByText("0.039801 USDC.inj").waitFor()
+  assert.ok(await pay.evaluate((el) => el === document.activeElement))
+  assert.equal(swapHeads, before + 1)
+  await pay.fill("1")
+  assert.equal(await page.locator(".swapTerms").count(), 0)
   await pay.fill("1.25")
   await click("Get quote")
   await page.getByText("0.039801 USDC.inj").waitFor()
+  await page.clock.runFor(600)
+  assert.equal(swapHeads, before + 2)
+  await page.clock.resume()
   assert.equal(privateQueries, 0)
+  let site
+  if (terra) {
+    // Intercept the site locally. No account is shared with the live dApp.
+    site = await ctx.newPage()
+    await site.route("**/*", (r) =>
+      r.fulfill({ contentType: "text/html", body: "<title>Offline Astroport</title>" }),
+    )
+    await site.goto("https://app.astroport.fi/swap?chain=terra")
+    const connected = site.evaluate(async () => {
+      const k = window.keplr
+      k.defaultOptions = { sign: { preferNoSetFee: true, preferNoSetMemo: true } }
+      await k.experimentalSuggestChain({ chainId: "phoenix-1" })
+      await k.enable("phoenix-1")
+      return (await k.getKey("phoenix-1")).bech32Address
+    })
+    await page.getByText("https://app.astroport.fi", { exact: true }).waitFor()
+    await click("Connect")
+    assert.equal(await connected, address)
+    assert.equal(await pay.inputValue(), "1.25")
+    await assert.rejects(
+      site.evaluate(async () => {
+        const k = window.keplr
+        const { bech32Address } = await k.getKey("phoenix-1")
+        await k.signArbitrary("phoenix-1", bech32Address, "Test")
+      }),
+      /Finish the current wallet task/,
+    )
+  }
   await click("Review swap")
   await page.getByText(/Insufficient spendable/).waitFor()
   funded = true
   await click("Review swap")
   const sign = page.getByRole("button", { name: /Sign and swap on/ })
   await sign.waitFor()
+  if (site) {
+    await assert.rejects(
+      site.evaluate(() => window.keplr.enable("cosmoshub-4")),
+      /Finish the current wallet task/,
+    )
+    await site.close()
+  }
   assert.equal(
     await sign.innerText(),
     "Sign and swap on " + (terra ? "Terra" : "Pledge-2"),

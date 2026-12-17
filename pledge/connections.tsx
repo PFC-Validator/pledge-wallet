@@ -70,12 +70,12 @@ function keyOf(account: Account) {
 export function useConnections(
   account?: Account,
   expireIfIdle?: () => boolean,
-  privateScreen = false,
+  availability: "all" | "connect" | "blocked" = "all",
 ) {
-  const reviewingLocally = useRef(privateScreen)
+  const prompts = useRef(availability)
   useLayoutEffect(() => {
-    reviewingLocally.current = privateScreen
-  }, [privateScreen])
+    prompts.current = availability
+  }, [availability])
   const [limits] = useState(() => promptLimits())
   const current = useRef(account)
   const pending = useRef<Prompt | undefined>(undefined)
@@ -189,7 +189,10 @@ export function useConnections(
           if (pending.current) throw Error("Another wallet request is awaiting review.")
           // Reject instead of queuing a prompt that could appear later, out
           // of context. Existing public-key reads and disconnects still work.
-          if (reviewingLocally.current)
+          if (
+            prompts.current === "blocked" ||
+            (prompts.current === "connect" && req.method !== "enable")
+          )
             throw Error("Finish the current wallet task, then try again.")
           limits.start(
             origin,

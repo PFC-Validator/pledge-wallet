@@ -112,6 +112,42 @@ test("swap requests require the top-level wallet and a supported network", async
   assert.deepEqual(result, { error: true })
 })
 
+test("Phoenix swap reads use PublicNode and submission and receipts stay on Cosmos Directory", async (t) => {
+  const { message } = await launcher(t)
+  const internal = { ...sender, url: "chrome-extension://wallet/wallet.html" }
+  const seen = []
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    seen.push([url, options.method ?? "GET"])
+    return Response.json({ result: { ok: true } })
+  })
+  const query =
+    "/abci_query?" +
+    new URLSearchParams({
+      path: '"/cosmwasm.wasm.v1.Query/SmartContractState"',
+      data: "0x01",
+      height: "24230489",
+    })
+  const receipt = "/tx?hash=0x" + "A".repeat(64)
+  for (const path of ["/status", query, "/", receipt]) {
+    const request = {
+      kind: "swap",
+      slug: "terra2",
+      path,
+      tx: path === "/" ? "AQID" : undefined,
+    }
+    const reply = await new Promise((resolve) =>
+      assert.equal(message(request, internal, resolve), true),
+    )
+    assert.deepEqual(reply, { result: { ok: true } })
+  }
+  assert.deepEqual(seen, [
+    ["https://terra-rpc.publicnode.com/status", "GET"],
+    ["https://terra-rpc.publicnode.com" + query, "GET"],
+    ["https://rpc.cosmos.directory/terra2/", "POST"],
+    ["https://rpc.cosmos.directory/terra2" + receipt, "GET"],
+  ])
+})
+
 test("release worker sends approved Pledge-2 swaps only to the pinned RPC and keeps registry publication disabled", async (t) => {
   const { message } = await launcher(t)
   const internal = { ...sender, url: "chrome-extension://wallet/wallet.html" }

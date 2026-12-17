@@ -1,5 +1,5 @@
 import { balanceEndpoint } from "./balance-route.ts"
-import { registry, terraRegistry } from "./registry-pin.ts"
+import { registry, registryFor, terraRegistry } from "./registry-pin.ts"
 import { chainId, rehearsalId } from "./networks.ts"
 
 // Called only by the extension worker after checking the requesting document.
@@ -125,8 +125,11 @@ export async function swapRelay(slug: string, path: string, tx?: string) {
     (path !== "/" && (tx !== undefined || !allowed(path, false, swapReads)))
   )
     throw Error("Invalid swap request.")
-  // Both builds support swaps on these two fixed endpoints. Registry
-  // publication has a separate rehearsal-only gate in relay().
+  // Some Terra nodes behind Cosmos Directory return unreadable contract
+  // data with code 0. Keep all pinned reads on the registry's RPC.
+  if (path !== "/" && !path.startsWith("/tx?"))
+    return request(registryFor(slug).rpc, path)
+  // Keep submission and receipt lookup on the existing swap endpoints.
   return request(balanceEndpoint(slug), path, tx, true)
 }
 async function request(

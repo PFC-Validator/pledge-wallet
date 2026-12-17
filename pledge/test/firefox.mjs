@@ -210,14 +210,13 @@ try {
       "Pledge-2 verified registry asset",
     )
     await click("Swap")
-    await wait(() => ui("!!document.querySelector('#pay')"), "swap amount", 600)
-    await ui(
-      `(()=>{const el=document.querySelector('#pay');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'1');el.dispatchEvent(new Event("input",{bubbles:true}));return true})()`,
-    )
     for (const chain of ["Pledge-2", "Terra"]) {
       await click(chain)
       await wait(() => ui("!!document.querySelector('#pay')"), chain + " pools", 600)
-      await click("Get quote")
+      await click("LUNA / USDC.inj")
+      await ui(
+        `(()=>{const el=document.querySelector('#pay');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'${chain === "Terra" ? 2 : 1}');el.dispatchEvent(new Event("input",{bubbles:true}));return true})()`,
+      )
       // A live quote can take several RPC round trips and two read retries.
       await wait(
         async () => {
@@ -262,8 +261,14 @@ try {
   await send("browsingContext.navigate", { context, url: origin, wait: "complete" })
   const site = (expr) => read(context, expr)
   assert.equal(await site("typeof window.keplr?.enable"), "function")
+  // Astroport initializes Keplr, suggests the built-in chain, then connects.
+  // An open quote form must not silently reject that request.
+  await click("Swap")
   await site(
-    `window.onclick=()=>window.keplr.enable("phoenix-1").then(()=>window.done="connected",e=>window.done=e.message);true`,
+    `window.keplr.defaultOptions={sign:{preferNoSetFee:true,preferNoSetMemo:true}}
+    window.onclick=()=>window.keplr.experimentalSuggestChain({chainId:"phoenix-1",bip44:{coinType:330}})
+      .then(()=>window.keplr.enable("phoenix-1"))
+      .then(()=>window.done="connected",e=>window.done=e.message);true`,
   )
   const gesture = () =>
     send("input.performActions", {
@@ -293,6 +298,7 @@ try {
     /^terra1/,
   )
   assert.equal((await wallets()).length, 1)
+  await click("Wallet")
   await site(`window.onclick=async()=>{
  const id="phoenix-1",text="Pledge Wallet Firefox test"
  try {
