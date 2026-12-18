@@ -37,7 +37,7 @@ fields and messages are untrusted inputs.
   for a chain revokes that permission across tabs for the origin. Account
   changes, locking and wallet closure end live connections and pending approvals.
   **Just this page** and the session-only policy require approval on each new
-  page. Cold mode also revokes all grants 30 minutes after the
+  page. Cold mode and Keystone also revoke all grants 30 minutes after the
   first grant. The timer uses wall and monotonic clocks and is checked before
   a request and approval. Cold mode alone cannot isolate a key from the device.
   Hot mode defaults to **Until revoked** on HTTPS. It trusts unencrypted local
@@ -50,6 +50,16 @@ fields and messages are untrusted inputs.
   stops live access and blocks reconnection for that account in this window.
   Retry before closing the wallet because old grants can return on restart.
   No stored permission authorizes a signature.
+- **Keystone.** Treat every QR as untrusted input. A pairing fingerprint
+  selects a key and cannot authenticate the device. The user must compare
+  the locally derived address and every transaction detail on the device.
+  Pairing retains one public account in memory. It has no software signing
+  fallback and uses the cold connection deadline. An open local collection
+  remains unlocked during pairing. Camera processing stays local and stops
+  on hide, timeout or exit. The response must match the pending UUID, key
+  and original sign bytes. A UUID is correlation metadata outside the signed
+  bytes. The wallet cannot revoke a signature that has already left the device.
+  See [hardware validation limits](KEYSTONE.md).
 - **Signing.** Each signature requires fresh approval in the wallet. Manual
   and site reviews expire after two minutes, including time asleep. Website
   requests must show the requesting origin, network, signer, key type and path.

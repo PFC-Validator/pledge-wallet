@@ -21,6 +21,7 @@ const inputs = [
   "*.tsx",
   "*.mjs",
   "style.css",
+  "UR-NOTICE.txt",
   "package.json",
   "tsconfig.json",
   "extension",

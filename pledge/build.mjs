@@ -50,6 +50,8 @@ const notices = await Promise.all(
       "cosmjs-types",
       "bech32",
       "qrcode.react",
+      "jsqr",
+      "cborg",
       "@noble/post-quantum",
       "@noble/hashes",
       "@noble/curves",
@@ -59,6 +61,7 @@ const notices = await Promise.all(
     ].map((name) => "node_modules/" + name),
   ].map(async (dir) => dir + "\n" + (await readFile(dir + "/LICENSE", "utf8"))),
 )
+notices.push(await readFile("UR-NOTICE.txt", "utf8"))
 notices.push(
   "Token icons: Cosmos Chain Registry contributors, resized and packed as WebP thumbnails. " +
     "https://github.com/cosmos/chain-registry/tree/e9e9013ad0a1cc7cd9f1d2c85da9079324c9f4cf " +

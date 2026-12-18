@@ -1,6 +1,6 @@
-import type { Account } from "./account.ts"
+import type { Signer } from "./keystone.ts"
 
-export function SignerRows({ signer }: { signer: Account }) {
+export function SignerRows({ signer }: { signer: Signer }) {
   return (
     <>
       <div>

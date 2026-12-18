@@ -1454,3 +1454,64 @@ input[type="checkbox"] {
 .spending svg {flex:none;margin-top:2px}
 .wordGrid.easyWords {user-select:none}
 @media (max-width:425px) {.wordGrid.easyWords {grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.devicePanel,
+.deviceScan,
+.deviceIdentity,
+.deviceCode {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.devicePanel h3 {
+  scroll-margin-top: 130px;
+}
+.devicePanel h3:focus {
+  outline: none;
+}
+.devicePanel video,
+.devicePanel textarea,
+.devicePanel progress {
+  width: 100%;
+}
+.devicePanel video {
+  max-height: 280px;
+  border-radius: 10px;
+  background: var(--ink);
+}
+.devicePanel summary {
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--accent);
+}
+.devicePanel details > * + * {
+  margin-top: 8px;
+  display: block;
+}
+.devicePanel .swapConsent {
+  display: flex;
+  gap: 8px;
+}
+.devicePanel .swapConsent input {
+  width: 18px;
+}
+.deviceIdentity {
+  background: #eff1ff;
+  border-radius: 10px;
+  gap: 6px;
+  padding: 12px;
+}
+.deviceIdentity code {
+  font-size: 14px;
+}
+.deviceCode svg {
+  width: min(100%, 340px);
+  height: auto;
+  justify-self: center;
+  stroke-width: 0;
+}
+.devicePanel select {
+  max-width: 100%;
+}

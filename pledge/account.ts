@@ -165,7 +165,7 @@ function openAccount(
   secrets.set(account, seed)
   return account
 }
-export type Account = Awaited<ReturnType<typeof openAccount>>
+export type Account = Awaited<ReturnType<typeof openAccount>> & { keystone?: never }
 export function generatePhrase(length: 12 | 24) {
   if (length !== 12 && length !== 24) throw Error("Choose 12 or 24 words.")
   return generateMnemonic(wordlist, length === 12 ? 128 : 256)

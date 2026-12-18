@@ -18,7 +18,7 @@ export function SitePermissions({
   address: string
   sites: Row[]
   mode: Mode
-  setMode: (mode: Mode) => void
+  setMode?: (mode: Mode) => void
   until?: number
   revoke: (site: Permission | string) => boolean
   revokeAll: () => boolean
@@ -67,31 +67,35 @@ export function SitePermissions({
         Connected sites can read your public address and key. Every signature requires
         your approval.
       </p>
-      <label>
-        Site connections
-        <select
-          value={mode}
-          onChange={(event) => {
-            if (
-              sites.length &&
-              !confirm(
-                "Change connection policy? This disconnects all sites and removes their saved permissions for this account.",
+      {setMode && (
+        <label>
+          Site connections
+          <select
+            value={mode}
+            onChange={(event) => {
+              if (
+                sites.length &&
+                !confirm(
+                  "Change connection policy? This disconnects all sites and removes their saved permissions for this account.",
+                )
               )
-            )
-              return
-            try {
-              setMode(event.target.value as Mode)
-              report("Connection policy updated.")
-            } catch {
-              report("Could not change the policy. Existing permissions are unchanged.")
-            }
-          }}
-        >
-          <option value="hot">Hot · remember sites</option>
-          <option value="session">Ask each session</option>
-          <option value="cold">Cold · 30 minutes</option>
-        </select>
-      </label>
+                return
+              try {
+                setMode(event.target.value as Mode)
+                report("Connection policy updated.")
+              } catch {
+                report(
+                  "Could not change the policy. Existing permissions are unchanged.",
+                )
+              }
+            }}
+          >
+            <option value="hot">Hot · remember sites</option>
+            <option value="session">Ask each session</option>
+            <option value="cold">Cold · 30 minutes</option>
+          </select>
+        </label>
+      )}
       <small>
         {mode === "hot"
           ? "Saved sites can reconnect after unlock until you revoke access. Temporary access ends when you leave the page or lock the wallet."

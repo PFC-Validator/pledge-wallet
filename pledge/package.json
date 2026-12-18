@@ -12,7 +12,9 @@
     "@scure/bip32": "2.5.0",
     "@scure/bip39": "2.5.0",
     "bech32": "2.0.0",
+    "cborg": "7.0.1",
     "cosmjs-types": "0.11.0",
+    "jsqr": "1.4.0",
     "lucide-react": "1.90.0",
     "qrcode.react": "4.2.0",
     "react": "19.3.1",
@@ -40,7 +42,7 @@
     "test": "node test/build.mjs && node --test dist/test/*.test.js test/provider-api.test.mjs test/navigation.test.mjs test/launcher.test.mjs test/promptLimits.test.mjs test/revocation.test.mjs test/registry-cli.test.mjs test/packaging.test.mjs",
     "browser": "npm run build:rehearsal && node test/browser.mjs && node test/browser.mjs --legacy",
     "start": "npm run build && node serve.mjs",
-    "extension": "npm run build && node test/cosmos.mjs && node test/policies-browser.mjs && node test/device.mjs && node test/passkeys-browser.mjs && node test/easy-browser.mjs && node test/skip-browser.mjs && node test/skip-browser.mjs osmosis && node test/skip-browser.mjs cosmoshub && node test/governance-browser.mjs && node test/governance-browser.mjs --legacy && node test/governance-browser.mjs --terra && node test/swap-browser.mjs && node test/swap-browser.mjs --terra && node test/registry-browser.mjs && npm run build:rehearsal && node test/registry-browser.mjs --rehearsal && node test/registry-browser.mjs --rehearsal --terra && node test/swap-browser.mjs --rehearsal && node test/browser.mjs --extension && node test/browser.mjs --extension --legacy && node test/provider.mjs && node test/provider.mjs --legacy && node test/validator-tools.mjs",
+    "extension": "npm run build && node test/cosmos.mjs && node test/policies-browser.mjs && node test/device.mjs && node test/passkeys-browser.mjs && node test/easy-browser.mjs && node test/keystone-browser.mjs && node test/skip-browser.mjs && node test/skip-browser.mjs osmosis && node test/skip-browser.mjs cosmoshub && node test/governance-browser.mjs && node test/governance-browser.mjs --legacy && node test/governance-browser.mjs --terra && node test/swap-browser.mjs && node test/swap-browser.mjs --terra && node test/registry-browser.mjs && npm run build:rehearsal && node test/registry-browser.mjs --rehearsal && node test/registry-browser.mjs --rehearsal --terra && node test/swap-browser.mjs --rehearsal && node test/browser.mjs --extension && node test/browser.mjs --extension --legacy && node test/provider.mjs && node test/provider.mjs --legacy && node test/validator-tools.mjs",
     "demo": "npm run build:rehearsal && node demo-server.mjs"
   }
 }
