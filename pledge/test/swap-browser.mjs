@@ -37,7 +37,10 @@ const ctx = await chromium.launchPersistentContext("", {
 ctx.setDefaultTimeout(9500)
 const router = "terra1txm8xcy8mete9e5zh5ktqr4jm4cq4ja8djttg3zkqll64x4ksq7qknaesf"
 const factory = "terra14x9fr055x5hvr48hzy2t4q7kvjvfttsvxusa4xsdcy702mnzsvuqprer8r"
+const entry = "terra13jfx06k2zpajtxymdgq2r6mrezzx3ngrhzfe24gdh9mqs8x67lmspee8lp"
+const pool = "terra1heml6j6ewfmjj845vmhm27a4xt9hfgs67uv8qfsjkyza0auelyksmm6cxv"
 const hashes = {
+  3239: "ad769c800f304595d8d5009c88315210d056c6b03beb3e86ab64c216c3ae01e1",
   4035: "085456994918f9ca688e00955974869578c97b9e4f7b0f4d0287e30062d74e75",
   3108: "363b4859ac08d9acbf2387b864cf74d3f7954ac34b52acae9d9d71c6fdde1dd1",
 }
@@ -168,14 +171,21 @@ try {
           checksum: Buffer.from(broken ? "00" : hashes[input.codeId], "hex"),
         }
       else if (method === "ContractInfo") {
-        assert.ok([factory, router].includes(input.address))
+        assert.ok([factory, router, entry].includes(input.address))
         if (malformedLookup && input.address === factory) {
           malformedLookup = false
           return { result: { response: { height, code: 0, value: "/w==" } } }
         }
         response = {
           address: input.address,
-          contractInfo: { codeId: input.address === router ? 4035n : 3108n },
+          contractInfo: {
+            codeId:
+              input.address === entry
+                ? 3239n
+                : input.address === router
+                  ? 4035n
+                  : 3108n,
+          },
         }
       } else {
         assert.ok([router, factory].includes(input.address))
@@ -211,9 +221,11 @@ try {
                           ],
                         })),
                   }
-                : query.config
-                  ? { astroport_factory: factory }
-                  : { amount: "40001" },
+                : query.pair
+                  ? { contract_addr: pool, asset_infos: query.pair.asset_infos }
+                  : query.config
+                    ? { astroport_factory: factory }
+                    : { amount: "40001" },
             ),
           ),
         }
@@ -401,6 +413,89 @@ try {
     await click("Connect")
     assert.equal(await connected, address)
     assert.equal(await pay.inputValue(), "1.25")
+    const key = Uint8Array.from(
+      await site.evaluate(async () => [
+        ...(await window.keplr.getKey("phoenix-1")).pubKey,
+      ]),
+    )
+    const usdc = await receive.inputValue()
+    const payload = {
+      swap_and_action: {
+        user_swap: {
+          swap_exact_asset_in: {
+            swap_venue_name: "terra-astroport",
+            operations: [{ pool, denom_in: "uluna", denom_out: usdc }],
+          },
+        },
+        min_asset: { native: { denom: usdc, amount: "39801" } },
+        timeout_timestamp: (Date.now() + 600000) * 1e6,
+        post_swap_action: { transfer: { to_address: address } },
+        affiliates: [],
+      },
+    }
+    const value = MsgExecuteContract.encode({
+      contract: entry,
+      sender: address,
+      msg: Buffer.from(JSON.stringify(payload)),
+      funds: [{ denom: "uluna", amount: "1250000" }],
+    }).finish()
+    const bodyBytes = TxBody.encode(
+      TxBody.fromPartial({
+        messages: [{ typeUrl: MsgExecuteContract.typeUrl, value }],
+      }),
+    ).finish()
+    const authInfoBytes = AuthInfo.encode(
+      AuthInfo.fromPartial({
+        signerInfos: [
+          {
+            publicKey: {
+              typeUrl: PubKey.typeUrl,
+              value: PubKey.encode({ key }).finish(),
+            },
+            modeInfo: { single: { mode: 1 } },
+          },
+        ],
+        fee: { amount: [{ denom: "uluna", amount: "37500" }], gasLimit: 1500000n },
+      }),
+    ).finish()
+    const ask = () =>
+      site.evaluate(
+        async ({ address, body, auth }) => {
+          const result = await window.keplr.signDirect("phoenix-1", address, {
+            chainId: "phoenix-1",
+            accountNumber: 1n,
+            bodyBytes: Uint8Array.from(body),
+            authInfoBytes: Uint8Array.from(auth),
+          })
+          return result.signature.signature
+        },
+        { address, body: [...bodyBytes], auth: [...authInfoBytes] },
+      )
+    const approve = page.getByRole("button", { name: "Approve & sign" })
+    const signature = ask()
+    await page.getByText(/Astroport route checked at block/).waitFor()
+    await page.getByText("Minimum received", { exact: true }).first().waitFor()
+    assert.equal(await page.locator(".approval input[type=checkbox]").count(), 0)
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    )
+    await approve.click()
+    const signed = SignDoc.encode({
+      chainId: network,
+      accountNumber: 1n,
+      bodyBytes,
+      authInfoBytes,
+    }).finish()
+    assert.ok(secp256k1.verify(Buffer.from(await signature, "base64"), signed, key))
+    assert.equal(submissions, 0)
+    broken = true
+    const rejected = assert.rejects(ask(), /reject/i)
+    await page.getByText(/Could not verify this route/).waitFor()
+    assert.ok(await approve.isDisabled())
+    await click("Reject")
+    await rejected
+    broken = false
+    console.log("Site swap route failure and verified Direct signature passed")
     await assert.rejects(
       site.evaluate(async () => {
         const k = window.keplr

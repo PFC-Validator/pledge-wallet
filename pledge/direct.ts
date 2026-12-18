@@ -1,14 +1,19 @@
+import { customApproval, customDirect } from "./custom.ts"
 import { MsgVote as LegacyVote } from "cosmjs-types/cosmos/gov/v1beta1/tx"
 import { MsgWithdrawValidatorCommission } from "cosmjs-types/cosmos/distribution/v1beta1/tx"
 import { algorithms } from "./algorithms.ts"
 import { MsgSend } from "cosmjs-types/cosmos/bank/v1beta1/tx"
+import { MsgExecuteContract } from "cosmjs-types/cosmwasm/wasm/v1/tx"
+import { exchange, retryRead } from "./astroport.ts"
+import { verifyTerraRoute } from "./skip.ts"
+import { checkDeadline, readSiteSwap, router, terraEntry } from "./siteSwap.ts"
 import { MsgDelegate, MsgEditValidator } from "cosmjs-types/cosmos/staking/v1beta1/tx"
 import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
 import { AuthInfo, TxBody, SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx"
 import { base64, type Account } from "./account.ts"
 import { buildSignDoc, votes, type DirectDraft } from "./transaction.ts"
 
-import { networkFor, type Network } from "./networks.ts"
+import { networkFor, terraChain, type Network } from "./networks.ts"
 export interface DirectRequest {
   signer: string
   chainId: string
@@ -23,12 +28,13 @@ function parse(encoded: string) {
   return Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0))
 }
 
-// Derive a review only for the same messages the wallet can build itself.
+// Reconstruct recognized messages. Preserve the exact value of custom messages.
 // Byte equality also binds all nested fields, the signer key, fee and sign mode.
 export function reviewDirect(
   account: Account,
   request: DirectRequest,
   suggested?: Network,
+  origin?: string,
 ) {
   const network = networkFor(request.chainId, suggested)
   if (request.signer !== account.address) throw Error("Wrong chain or signer.")
@@ -58,6 +64,30 @@ export function reviewDirect(
     sequence: auth.signerInfos[0].sequence.toString(),
   }
   switch (msg.typeUrl) {
+    case MsgExecuteContract.typeUrl: {
+      const { contract } = MsgExecuteContract.decode(msg.value)
+      if (
+        network.id !== terraChain ||
+        origin !== "https://app.astroport.fi" ||
+        (contract !== router && contract !== terraEntry)
+      ) {
+        draft = {
+          ...draft,
+          action: "Custom message",
+          custom: customDirect(msg.typeUrl, msg.value, account.address, network.prefix),
+        }
+        break
+      }
+      const swap = readSiteSwap(msg.value, origin)
+      draft = {
+        ...draft,
+        action: "Astroport swap",
+        swap,
+        target: account.address,
+        amount: swap.amount,
+      }
+      break
+    }
     case MsgSend.typeUrl: {
       const send = MsgSend.decode(msg.value)
       draft.target = send.toAddress
@@ -102,11 +132,11 @@ export function reviewDirect(
       break
     }
     default:
-      throw Error(
-        /^\/[A-Za-z0-9_.]{1,140}$/.test(msg.typeUrl)
-          ? "Unsupported message type " + msg.typeUrl + "."
-          : "Unsupported transaction message.",
-      )
+      draft = {
+        ...draft,
+        action: "Custom message",
+        custom: customDirect(msg.typeUrl, msg.value, account.address, network.prefix),
+      }
   }
   const doc = buildSignDoc(
     account,
@@ -123,14 +153,43 @@ export function reviewDirect(
       "Unsupported transaction fields, signer or public key. Use direct mode with the connected key type.",
     )
   const bytes = SignDoc.encode(doc).finish()
+  const swap = draft.action === "Astroport swap" ? draft.swap : undefined
+  const { confirmation, check } = customApproval(draft.action === "Custom message")
+  let verified: AbortSignal | undefined
   return {
     draft: Object.freeze(draft),
-    approve: () => ({
-      pub_key: {
-        type: algorithms[account.algo].amino,
-        value: base64(account.publicKey),
+    confirmation,
+    ...(swap && {
+      async verify(signal: AbortSignal) {
+        const height = await retryRead(signal, async () => {
+          const { client, height } = await exchange("terra2", signal)
+          await verifyTerraRoute(
+            client,
+            swap.hops,
+            swap.kind === "skip" ? "skip" : "router",
+          )
+          return height
+        })
+        signal.throwIfAborted()
+        if (swap.kind === "skip") checkDeadline(swap.timeout)
+        verified = signal
+        return height
       },
-      signature: base64(account.sign(bytes)),
     }),
+    approve: (acknowledged?: symbol) => {
+      check(acknowledged)
+      if (swap) {
+        if (!verified || verified.aborted) throw Error("Unverified Astroport route.")
+        if (swap.kind === "skip") checkDeadline(swap.timeout)
+        verified = undefined
+      }
+      return {
+        pub_key: {
+          type: algorithms[account.algo].amino,
+          value: base64(account.publicKey),
+        },
+        signature: base64(account.sign(bytes)),
+      }
+    },
   }
 }

@@ -85,13 +85,13 @@ test("Amino delegation and governance expose reviewable details", () => {
   assert.equal(vote.target, "12")
 })
 
-test("Amino requires one fully supported message and exact account and fee fields", () => {
+test("Amino requires one well-formed message and exact account and fee fields", () => {
   for (const change of [
     (doc) => (doc.chain_id = "phoenix-1"),
     (doc) => (doc.msgs[0].value.from_address = target),
     (doc) => (doc.msgs[0].value.extra = ""),
     (doc) => (doc.msgs[0].value.amount[0].amount = 1),
-    (doc) => (doc.msgs[0].type = "unknown"),
+    (doc) => (doc.msgs[0].type = "bad type"),
     (doc) => doc.msgs.push(doc.msgs[0]),
     (doc) => (doc.fee.amount[0].denom = "uluna"),
     (doc) => (doc.fee.payer = target),
@@ -239,4 +239,28 @@ test("ADR-36 requires a single exact zero-fee document scoped to the selected ac
     reviewMessage(account, { ...request, chainId: "phoenix-1" }, network),
   )
   assert.equal(verifyMessage(account, request, network, undefined), false)
+})
+
+test("custom Amino transactions require their own confirmation and preserve canonical signing", () => {
+  const doc = payment()
+  doc.msgs = [
+    { type: "custom/MsgBid", value: { memo: "test\u202E", bid: "9007199254740993" } },
+  ]
+  let signed
+  const req = review(doc, (bytes) => {
+    signed = new TextDecoder().decode(bytes)
+    return Uint8Array.of(3)
+  })
+  assert.equal(req.draft.custom.type, "custom/MsgBid")
+  assert.ok(req.draft.custom.json.includes("\\u202e"))
+  assert.throws(() => req.approve())
+  assert.throws(() => req.approve(review(doc).confirmation))
+  assert.equal(signed, undefined)
+  req.approve(req.confirmation)
+  assert.ok(signed.includes('"value":{"bid":"9007199254740993","memo":'))
+  assert.deepEqual(JSON.parse(signed), doc)
+  doc.msgs[0].value.bid = Number.MAX_SAFE_INTEGER + 1
+  assert.throws(() => review(doc))
+  doc.msgs = [{ type: "sign/MsgSignData", value: { signer, data: "AQ==" } }]
+  assert.throws(() => review(doc))
 })

@@ -675,9 +675,132 @@ test("direct validator review checks operator, message, description and fee befo
   assert.throws(() =>
     review([{ ...msg, value: Uint8Array.from([...msg.value, 0x58, 1]) }]),
   )
-  assert.throws(() => review([{ ...msg, typeUrl: "/example.Other" }]), /example\.Other/)
+  const other = review([{ ...msg, typeUrl: "/example.Other" }])
+  assert.equal(other.draft.action, "Custom message")
+  assert.throws(() => other.approve())
   const auth = AuthInfo.decode(doc.authInfoBytes)
   auth.fee.amount[0].denom = "uatom"
   assert.throws(() => review([msg], AuthInfo.encode(auth).finish()))
   account.lock()
+})
+
+import { MsgExecuteContract } from "cosmjs-types/cosmwasm/wasm/v1/tx"
+import { denoms } from "../bankAssets.ts"
+import { siteSwapMessage, terraEntry } from "../siteSwap.ts"
+
+async function siteFixture() {
+  const [account] = await recoverAccounts(generatePhrase(12), 0, "", {
+    algo: "secp256k1",
+    coin: 330,
+  })
+  const doc = buildSignDoc(account, { ...draft, feeDenom: "uluna" }, "phoenix-1")
+  const b64 = (data) => Buffer.from(data).toString("base64")
+  function request(message) {
+    const bodyBytes = TxBody.encode(
+      TxBody.fromPartial({ messages: [message] }),
+    ).finish()
+    return {
+      signer: account.address,
+      chainId: doc.chainId,
+      accountNumber: draft.accountNumber,
+      authInfoBytes: b64(doc.authInfoBytes),
+      bodyBytes: b64(bodyBytes),
+    }
+  }
+  return { account, request, doc }
+}
+test("custom Direct review signs only the acknowledged, exact message", async () => {
+  const { account, request, doc } = await siteFixture()
+  const input = request({
+    typeUrl: "/chainname.auction.v3.MsgBid",
+    value: Uint8Array.of(8, 255, 1),
+  })
+  const review = reviewDirect(account, input)
+  assert.equal(review.draft.custom.data, "CP8B")
+  assert.equal(review.draft.custom.type, "/chainname.auction.v3.MsgBid")
+  assert.throws(() => review.approve())
+  assert.throws(() => review.approve(reviewDirect(account, input).confirmation))
+  const signature = review.approve(review.confirmation)
+  assert.ok(
+    secp256k1.verify(
+      Buffer.from(signature.signature, "base64"),
+      SignDoc.encode({
+        ...doc,
+        bodyBytes: Buffer.from(input.bodyBytes, "base64"),
+      }).finish(),
+      account.publicKey,
+    ),
+  )
+  assert.throws(() => reviewDirect(account, { ...input, accountNumber: "-1" }))
+  for (const typeUrl of ["/hidden\u202e", MsgSend.typeUrl, ""])
+    assert.throws(() =>
+      reviewDirect(account, request({ typeUrl, value: Uint8Array.of(8, 1) })),
+    )
+})
+test("custom Wasm review checks sender, funds and exact JSON", async () => {
+  const { account, request } = await siteFixture()
+  const review = (change = {}) =>
+    reviewDirect(
+      account,
+      request({
+        typeUrl: MsgExecuteContract.typeUrl,
+        value: MsgExecuteContract.encode({
+          sender: account.address,
+          contract: target,
+          funds: [{ amount: "8", denom: "uluna" }],
+          msg: Buffer.from('{"bid":9007199254740993}'),
+          ...change,
+        }).finish(),
+      }),
+    )
+  const req = review()
+  assert.equal(req.draft.custom.json, '{"bid":9007199254740993}')
+  assert.equal(req.draft.custom.funds, "8 uluna")
+  assert.equal(req.draft.custom.contract, target)
+  assert.throws(() => req.approve())
+  assert.throws(() => review({ sender: target }))
+  assert.throws(() => review({ funds: [{ amount: "-1", denom: "uluna" }] }))
+  assert.throws(() => review({ msg: Buffer.from("omit") }))
+})
+test("Astroport execution requires verified pools and cannot downgrade changed fields", async () => {
+  const { account, request } = await siteFixture()
+  const from = denoms.LUNA,
+    to = denoms["USDC.inj"]
+  const message = siteSwapMessage(account.address, {
+    kind: "skip",
+    from,
+    to,
+    hops: [{ pool: terraEntry, denom_in: from, denom_out: to }],
+    amount: "1250000",
+    minimum: "39801",
+    timeout: (Date.now() + 600000) * 1e6,
+  })
+  const call = MsgExecuteContract.decode(message.value)
+  function check(change) {
+    const payload = JSON.parse(Buffer.from(call.msg))
+    change?.(payload.swap_and_action)
+    const msg = Buffer.from(JSON.stringify(payload))
+    return reviewDirect(
+      account,
+      request({
+        ...message,
+        value: MsgExecuteContract.encode({ ...call, msg }).finish(),
+      }),
+      undefined,
+      "https://app.astroport.fi",
+    )
+  }
+  const r = check()
+  assert.equal(r.draft.action, "Astroport swap")
+  assert.equal(r.draft.swap.minimum, "39801")
+  assert.throws(() => r.approve(), /Unverified/)
+  for (const change of [
+    (a) => (a.post_swap_action.transfer.to_address = target),
+    (a) => a.affiliates.push({ address: target }),
+    (a) => (a.min_asset.native.amount = "0"),
+    (a) => (a.min_asset.native.denom = from),
+    (a) => (a.timeout_timestamp = 1),
+    (a) => (a.extra = 1),
+  ])
+    assert.throws(() => check(change))
 })

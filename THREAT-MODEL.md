@@ -23,7 +23,7 @@ fields and messages are untrusted inputs.
   Rejection or expiry pauses further prompts for that site. The permission
   to ask for a follow-up review never authorizes a signature. Private tasks
   take precedence over new website reviews. The swap quote form permits
-  connection prompts only. From the funds check through swap review and
+  connection prompts and separate Astroport site swap reviews. From the funds check through swap review and
   submission, new prompts are blocked. A declined request must never
   appear later as a queued approval.
 
@@ -41,8 +41,14 @@ fields and messages are untrusted inputs.
   requests must show the requesting origin, network, signer, key type and path.
   For transactions, the signed data must match the reviewed chain, actions,
   destinations, amounts, denominations, fees, gas, account number, sequence
-  and memo as applicable. Unsupported chains, keys, modes and messages must
+  and memo as applicable. Unsupported chains, keys, modes and envelopes must
   be rejected without falling back to another account or network.
+- **Custom transactions.** The wallet can bind an unknown message type and
+  value to one review, but cannot interpret its authority, recipients or
+  effects. A user must independently decode opaque bytes, check the type
+  and confirm this request. Attached CosmWasm funds do not bound the total
+  potential loss. The confirmation expires on blur or a change of review.
+  Recognized message validation errors do not enter the custom path.
 - **Off-chain proofs.** The user must be able to review the entire message,
   including its exact bytes. ADR-36 signs the address and message in an
   envelope with an empty chain ID. The displayed site and requested chain
@@ -67,8 +73,7 @@ a build with `PLEDGE_CHAIN_ID` set to a unique ID that the operator confirms
 and the deployment enforces. The standalone page supports account management and manual transaction export for the
 configured Pledge network.
 
-The wallet supports selected direct transactions and a narrower set of
-secp256k1 Amino transactions, plus secp256k1 ADR-36 messages. The extension can query spendable balances. Website and manual signatures are returned for external
+The wallet supports typed and custom Direct and secp256k1 Amino transactions, plus secp256k1 ADR-36 messages. The extension can query spendable balances. Website and manual signatures are returned for external
 submission. The rehearsal extension can also broadcast a registry submission
 after the user reviews and approves it in My tokens.
 
@@ -110,6 +115,10 @@ Browsing proposals and tallies sends no voter address. Checking a personal vote 
 
 A new review rechecks the deployment, proposal, previous vote, account and spendable fee balance. The built-in action constructs a single direct v1 MsgVote for the selected signer. One choice replaces the entire prior vote. Review lasts up to two minutes or the voting deadline, whichever arrives first. The signed transaction binds the selected chain ID and a 25-block timeout. Terra mainnet requires secp256k1 and uses real funds. Pledge-2 uses a shared rehearsal ID. The checkpoint cannot prevent another rehearsal lane from accepting the signature. The extension submits once, checks the locally computed hash and waits for a successful receipt before reporting confirmation. A lost response leaves the outcome uncertain.
 
+## Astroport site requests
+
+On `https://app.astroport.fi`, Direct Terra LUNA/USDC.inj routes on the pinned Skip entry point or Astroport router receive a separate review. The wallet reconstructs the message with the connected account as recipient, a positive minimum and no affiliate fees. Terra RPC reads reveal the route and IP. Pool checks use factory pairs or one specific earlier XYK pool with pinned address, code checksum and matching assets. Verification depends on RPC honesty and does not guarantee price or execution. Approval returns a signature to the site. Other contracts can request custom review from Wallet.
+
 ## Swap panel
 
 The browser stores optional panel IDs locally. The wallet only opens installed components. Neither the public menu nor the dApp provider can construct a swap, set a recipient or request a contract execution through this panel. Only the top-level extension wallet can call the swap relay. That relay uses fixed Pledge-2 or Terra endpoints. Both release and rehearsal builds can submit swaps. The pinned Pledge-2 checkpoint helps identify the intended RPC lane. It is outside the signed transaction. Another rehearsal lane with the same chain ID and compatible account state may accept the signature before its timeout. Use test funds only.
@@ -132,7 +141,7 @@ The user still depends on Skip, Cosmos RPCs, relayers, liquidity pools, Circle a
 | --- | --- |
 | Page interaction and browser identity | `pledge/extension/provider.js`, `pledge/extension/bridge.js`, `pledge/extension/launcher.js`, `pledge/sender.ts` |
 | Network policy and review | `pledge/networks.ts`, `pledge/connections.tsx`, `pledge/promptLimits.ts`, `pledge/revocation.ts` |
-| Transaction and message signing | `pledge/direct.ts`, `pledge/amino.ts`, `pledge/transaction.ts`, `pledge/validatorEdit.ts` |
+| Transaction and message signing | `pledge/custom.ts`, `pledge/siteSwap.ts`, `pledge/direct.ts`, `pledge/amino.ts`, `pledge/transaction.ts`, `pledge/validatorEdit.ts` |
 | Key material and recovery | `pledge/account.ts`, `pledge/algorithms.ts`, `pledge/Wallets.tsx`, `pledge/CheckBackup.tsx`, `pledge/savedCopy.ts` |
 | Public registry, relay and rehearsal submissions | `pledge/RegistryPanel.tsx`, `pledge/publicRegistry.ts`, `pledge/registry-rpc.ts`, `pledge/registry-pin.ts`, `pledge/registry-relay.ts`, `pledge/registrySigning.ts` |
 | Governance | `pledge/GovernancePanel.tsx`, `pledge/governance.ts`, `pledge/contractTx.ts`, `pledge/registry-relay.ts` |

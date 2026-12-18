@@ -1,3 +1,7 @@
+import { MsgExecuteContract } from "cosmjs-types/cosmwasm/wasm/v1/tx"
+import { PubKey } from "cosmjs-types/cosmos/crypto/secp256k1/keys"
+import { AuthInfo, TxBody, SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx"
+import { secp256k1 } from "@noble/curves/secp256k1.js"
 import { createServer } from "node:https"
 import { spawn, execFileSync } from "node:child_process"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
@@ -318,6 +322,101 @@ try {
   await click("Sign message")
   assert.equal(await wait(() => site("window.proof"), "ADR-36 verification"), true)
   console.log("Local ADR-36 signing and verification passed")
+  await site(`window.onclick=async()=>{
+   const id="phoenix-1"
+   try {
+     const {bech32Address}=await window.keplr.getKey(id)
+     const doc={chain_id:id,account_number:"0",sequence:"0",memo:"",
+       fee:{gas:"125000",amount:[{amount:"25000",denom:"uluna"}]},
+       msgs:[{type:"sample/MsgBid",value:{offer:"500",bidder:bech32Address}}]}
+     const result=await window.keplr.signAmino(id,bech32Address,doc)
+     window.custom=result.signature.signature.length===88
+   } catch(e){window.custom=e.message}
+  };true`)
+  await gesture()
+  await wait(
+    () => ui("!!document.querySelector('.confirm-message input')"),
+    "custom signing review",
+  )
+  assert.ok(
+    await ui("document.querySelector('.approval').innerText.includes('sample/MsgBid')"),
+  )
+  assert.ok(
+    await ui("document.querySelector('.message-body').innerText.includes('500')"),
+  )
+  const blocked =
+    "document.querySelector('.approval .decision button:last-child').disabled"
+  await sleep(850)
+  assert.ok(await ui(blocked))
+  const toggle = "document.querySelector('.confirm-message input').click()"
+  await ui(toggle)
+  await wait(() => ui("!" + blocked), "enable signing after confirmation")
+  await ui("window.dispatchEvent(new Event('blur'))")
+  await wait(() => ui(blocked), "reset custom confirmation")
+  await ui(toggle)
+  await click("Approve & sign")
+  assert.equal(await wait(() => site("window.custom"), "custom signing"), true)
+  console.log("Local custom Amino review, acknowledgment reset and signing passed")
+  const sender = await site('window.keplr.getKey("phoenix-1").then(k=>k.bech32Address)')
+  const keyBytes = Buffer.from(
+    await site(
+      'window.keplr.getKey("phoenix-1").then(k=>btoa(String.fromCharCode(...k.pubKey)))',
+    ),
+    "base64",
+  )
+  const contract = "terra1heml6j6ewfmjj845vmhm27a4xt9hfgs67uv8qfsjkyza0auelyksmm6cxv"
+  const value = MsgExecuteContract.encode({
+    sender,
+    contract,
+    msg: Buffer.from('{"sample":{"offer":"42"}}'),
+    funds: [{ amount: "42", denom: "uluna" }],
+  }).finish()
+  const bodyBytes = TxBody.encode(
+    TxBody.fromPartial({ messages: [{ typeUrl: MsgExecuteContract.typeUrl, value }] }),
+  ).finish()
+  const authInfoBytes = AuthInfo.encode(
+    AuthInfo.fromPartial({
+      signerInfos: [
+        {
+          publicKey: {
+            typeUrl: PubKey.typeUrl,
+            value: PubKey.encode({ key: keyBytes }).finish(),
+          },
+          modeInfo: { single: { mode: 1 } },
+        },
+      ],
+      fee: { amount: [{ denom: "uluna", amount: "37500" }], gasLimit: 1500000n },
+    }),
+  ).finish()
+  await site(`window.onclick=async()=>{
+    try{
+      const doc={chainId:"phoenix-1",accountNumber:1n,bodyBytes:Uint8Array.of(${bodyBytes}),authInfoBytes:Uint8Array.of(${authInfoBytes})}
+      window.wasm=(await window.keplr.signDirect(doc.chainId,"${sender}",doc)).signature.signature
+    }catch(e){window.wasm=e.message}
+  };true`)
+  await gesture()
+  await wait(async () => {
+    const error = await site("window.wasm")
+    if (error) throw Error(error)
+    return ui("!!document.querySelector('.confirm-message input')")
+  }, "contract review")
+  for (const field of [MsgExecuteContract.typeUrl, contract, "42 uluna", "sample"]) {
+    assert.ok(
+      await ui(`document.querySelector('.approval').textContent.includes("${field}")`),
+    )
+  }
+  assert.ok(await ui(blocked))
+  await ui(toggle)
+  await click("Approve & sign")
+  const signature = await wait(() => site("window.wasm"), "contract signature")
+  const bytes = SignDoc.encode({
+    chainId: "phoenix-1",
+    accountNumber: 1n,
+    bodyBytes,
+    authInfoBytes,
+  }).finish()
+  assert.ok(secp256k1.verify(Buffer.from(signature, "base64"), bytes, keyBytes))
+  console.log("Local MsgExecuteContract review and Direct signature passed")
   if (process.env.PLEDGE_TEST_RPC === "1") {
     await click("My tokens")
     await click("Public registry")

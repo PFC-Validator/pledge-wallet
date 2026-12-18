@@ -1,4 +1,6 @@
 import { builtinDecimals, denoms } from "./bankAssets.ts"
+import { router } from "./siteSwap.ts"
+export { router }
 import { QueryClientImpl as Auth } from "cosmjs-types/cosmos/auth/v1beta1/query"
 import { QueryClientImpl as Bank } from "cosmjs-types/cosmos/bank/v1beta1/query"
 import type { Account } from "./account.ts"
@@ -11,7 +13,6 @@ import { reviewRemaining, reviewLifetime } from "./reviewTime.ts"
 
 // Router 2.0 and its factory at the same addresses on phoenix-1 and Pledge-2.
 // No remote metadata, dApp or imported token can supply a route or a recipient.
-export const router = "terra1txm8xcy8mete9e5zh5ktqr4jm4cq4ja8djttg3zkqll64x4ksq7qknaesf"
 const factory = "terra14x9fr055x5hvr48hzy2t4q7kvjvfttsvxusa4xsdcy702mnzsvuqprer8r"
 const routerHash = "085456994918f9ca688e00955974869578c97b9e4f7b0f4d0287e30062d74e75"
 const factoryHash = "363b4859ac08d9acbf2387b864cf74d3f7954ac34b52acae9d9d71c6fdde1dd1"
@@ -350,7 +351,7 @@ export function unavailable(chain: Chain, account: Account) {
       ? "Select a secp256k1 Terra account to swap."
       : "Select a Pledge account to swap."
 }
-async function exchange(chain: Chain, signal: AbortSignal) {
+export async function exchange(chain: Chain, signal: AbortSignal) {
   const network = chains[chain]
   async function request(path: string, tx?: string) {
     signal.throwIfAborted()
@@ -391,7 +392,7 @@ export async function quoteSwap(
 }
 
 // For public reads only. Never repeat a signing or submission request.
-async function retryRead<T>(
+export async function retryRead<T>(
   signal: AbortSignal,
   read: (attempt: number) => Promise<T>,
 ): Promise<T> {

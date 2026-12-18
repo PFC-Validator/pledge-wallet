@@ -1,4 +1,6 @@
+import type { CustomMessage } from "./custom.ts"
 import { algorithms } from "./algorithms.ts"
+import { siteSwapMessage, type SiteSwap } from "./siteSwap.ts"
 import { bech32 } from "bech32"
 import { BinaryWriter } from "cosmjs-types/binary"
 import { MsgSend } from "cosmjs-types/cosmos/bank/v1beta1/tx"
@@ -16,7 +18,7 @@ import {
   MsgWithdrawDelegatorReward,
 } from "cosmjs-types/cosmos/distribution/v1beta1/tx"
 
-import { chainId, networkFor, type Network } from "./networks.ts"
+import { chainId, networkFor, terraChain, type Network } from "./networks.ts"
 export { chainId, terraChain } from "./networks.ts"
 
 export const votes = {
@@ -40,7 +42,10 @@ export interface Draft {
 }
 
 export type DirectDraft =
-  Draft | (Omit<Draft, "action"> & { action: "Edit validator"; edit: MsgEditValidator })
+  | Draft
+  | (Omit<Draft, "action"> & { action: "Custom message"; custom: CustomMessage })
+  | (Omit<Draft, "action"> & { action: "Edit validator"; edit: MsgEditValidator })
+  | (Omit<Draft, "action"> & { action: "Astroport swap"; swap: SiteSwap })
 
 function integer(field: string, value: string, min = 0n, max = 2n ** 64n - 1n) {
   if (
@@ -54,7 +59,7 @@ function integer(field: string, value: string, min = 0n, max = 2n ** 64n - 1n) {
   return BigInt(value)
 }
 
-function destination(text: string, prefix: string) {
+export function destination(text: string, prefix: string) {
   const decoded = bech32.decodeUnsafe(text)
   const bytes = decoded && bech32.fromWordsUnsafe(decoded.words)
   if (
@@ -74,6 +79,17 @@ function message(
   legacyVote: boolean,
   profile: Network,
 ) {
+  if (d.action === "Custom message") {
+    if (d.custom.data === undefined) throw Error("Expected Direct message bytes.")
+    return {
+      typeUrl: d.custom.type,
+      value: Uint8Array.from(atob(d.custom.data), (c) => c.charCodeAt(0)),
+    }
+  }
+  if (d.action === "Astroport swap") {
+    if (profile.id !== terraChain) throw Error("Astroport requires Terra mainnet.")
+    return siteSwapMessage(sender, d.swap)
+  }
   if (d.action === "Edit validator") {
     if (!d.edit || d.edit.validatorAddress !== d.target)
       throw Error("Invalid validator edit.")
@@ -159,12 +175,10 @@ function claims(sender: string, validatorAddress: string, profile: Network) {
   ]
 }
 
-// Build the bytes once. Only a reviewed, typed message can reach the signing button.
-export function buildSignDoc(
+export function validateEnvelope(
   account: Pick<Account, "address" | "publicKey" | "algo">,
   input: DirectDraft,
   network = chainId,
-  legacyVote = false,
   suggested?: Network,
 ) {
   const draft = Object.freeze({ ...input })
@@ -184,19 +198,12 @@ export function buildSignDoc(
     (draft.denom !== undefined && draft.denom !== profile.denom)
   )
     throw Error("Unsupported denomination.")
-  const messages =
-    draft.action === "Claim commission and rewards"
-      ? claims(account.address, draft.target, profile)
-      : [message(account.address, draft, legacyVote, profile)]
   for (const validate of [size(256), memo()]) {
     const error = validate(draft.memo)
     if (typeof error === "string") throw new Error(error)
   }
   if (/[\p{Cc}\p{Cf}\p{Cs}]/u.test(draft.memo))
     throw new Error("Remove hidden or control characters from the memo.")
-  const bodyBytes = TxBody.encode(
-    TxBody.fromPartial({ messages, memo: draft.memo }),
-  ).finish()
   // Both Pledge public key messages carry the raw key in field 1.
   const publicKey = {
     typeUrl: algorithms[account.algo].typeUrl,
@@ -220,7 +227,26 @@ export function buildSignDoc(
     AuthInfo.fromPartial({ signerInfos: [signer], fee }),
   ).finish()
   const accountNumber = integer("Account number", draft.accountNumber)
-  return { bodyBytes, authInfoBytes, chainId: network, accountNumber }
+  return { authInfoBytes, chainId: network, accountNumber }
+}
+
+export function buildSignDoc(
+  account: Pick<Account, "address" | "publicKey" | "algo">,
+  draft: DirectDraft,
+  network = chainId,
+  legacyVote = false,
+  suggested?: Network,
+) {
+  const envelope = validateEnvelope(account, draft, network, suggested)
+  const profile = networkFor(network, suggested)
+  const messages =
+    draft.action === "Claim commission and rewards"
+      ? claims(account.address, draft.target, profile)
+      : [message(account.address, draft, legacyVote, profile)]
+  const bodyBytes = TxBody.encode(
+    TxBody.fromPartial({ messages, memo: draft.memo }),
+  ).finish()
+  return { bodyBytes, ...envelope }
 }
 
 export function prepare(account: Account, input: Draft) {

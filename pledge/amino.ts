@@ -1,9 +1,15 @@
+import { customApproval, customAmino } from "./custom.ts"
 import { secp256k1 } from "@noble/curves/secp256k1.js"
 import { maxMessageBytes, messageDoc } from "./adr36.ts"
 import { base64, type Account } from "./account.ts"
 import { algorithms } from "./algorithms.ts"
 import type { Network } from "./networks.ts"
-import { buildSignDoc, votes, type DirectDraft } from "./transaction.ts"
+import {
+  buildSignDoc,
+  validateEnvelope,
+  votes,
+  type DirectDraft,
+} from "./transaction.ts"
 
 type AminoRequest = { chainId: string; signer: string; amino: string }
 
@@ -89,7 +95,7 @@ export function reviewAmino(account: Account, request: AminoRequest, network: Ne
   const { doc, fee, msg } = parseRequest(account, request, network)
   if (doc.chain_id !== network.id) throw Error("Wrong transaction chain.")
   const payment = coin(single(fee.amount))
-  const draft: DirectDraft = {
+  let draft: DirectDraft = {
     action: "Send",
     target: "",
     vote: "",
@@ -131,15 +137,26 @@ export function reviewAmino(account: Account, request: AminoRequest, network: Ne
       break
     }
     default:
-      throw Error("Unsupported Amino transaction message.")
+      draft = {
+        ...draft,
+        action: "Custom message",
+        custom: customAmino(text(msg.type), msg.value),
+      }
   }
   // Share the Direct review's network, address, memo and integer validation.
-  buildSignDoc(account, draft, request.chainId, false, network)
+  if (draft.action === "Custom message")
+    validateEnvelope(account, draft, request.chainId, network)
+  else buildSignDoc(account, draft, request.chainId, false, network)
   if (JSON.stringify(doc) !== request.amino) throw Error("Invalid Amino JSON encoding.")
   const bytes = signBytes(doc)
+  const { confirmation, check } = customApproval(draft.action === "Custom message")
   return {
     draft: Object.freeze(draft),
-    approve: () => signature(account, bytes),
+    confirmation,
+    approve: (acknowledged?: symbol) => {
+      check(acknowledged)
+      return signature(account, bytes)
+    },
   }
 }
 
