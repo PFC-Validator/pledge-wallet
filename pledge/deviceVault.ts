@@ -18,6 +18,7 @@ import { passwordKey } from "./vault.ts"
 import {
   encode,
   decode,
+  credentialKey,
   fresh,
   register,
   evaluate,
@@ -58,7 +59,7 @@ function parse(file: string): Copy {
   const seen = new Set()
   for (const slot of copy.slots) {
     decode(slot.id)
-    decode(slot.publicKey, 65)
+    credentialKey(slot.publicKey)
     decode(slot.user, 32)
     decode(slot.input, 32)
     decode(slot.wrapped, 40)

@@ -16,6 +16,11 @@ const match = (p) => p.url().startsWith("chrome-extension:")
 const page =
   context.pages().find(match) ??
   (await context.waitForEvent("page", { predicate: match }))
+const algorithmWarnings = []
+page.on("console", (message) => {
+  if (message.text().includes("pubKeyCredParams"))
+    algorithmWarnings.push(message.text())
+})
 page.on("dialog", (d) => d.accept())
 const cdp = await context.newCDPSession(page)
 await cdp.send("WebAuthn.enable")
@@ -85,6 +90,7 @@ try {
   assert.equal(await home(), address)
   const sealed = await stored()
   assert.equal(JSON.parse(sealed).method, "passkey")
+  assert.deepEqual(algorithmWarnings, [])
   assert.ok(!sealed.includes(address))
   await open()
   await page.setViewportSize({ width: 980, height: 850 })
@@ -372,6 +378,7 @@ try {
   await fill("password", replacement)
   await click("Unlock account")
   await page.getByText(/Could not unlock/).waitFor()
+  assert.deepEqual(algorithmWarnings, [])
   console.log(
     "Native passkey, site separation, migration, backup, duplicate rejection, both keys and tamper checks passed",
   )
