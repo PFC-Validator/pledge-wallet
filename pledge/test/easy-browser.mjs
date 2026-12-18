@@ -138,19 +138,36 @@ try {
   await click("Easy Wallet recovery")
   await click("Reveal seed phrase")
   // Model a native sheet holding focus after WebAuthn resolves.
-  await page.evaluate(() => {
-    Object.defineProperty(document, "hasFocus", {
-      configurable: true,
-      value() {
-        window.waitingForFocus = true
-        return false
-      },
+  const holdFocus = () =>
+    page.evaluate(() => {
+      window.waitingForFocus = false
+      Object.defineProperty(document, "hasFocus", {
+        configurable: true,
+        value() {
+          window.waitingForFocus = true
+          return false
+        },
+      })
     })
-  })
+  await holdFocus()
   await check()
   await click("Verify and reveal words")
   await page.waitForFunction(() => window.waitingForFocus)
   assert.equal(await list.count(), 0)
+  // Dismissing a reveal while the platform UI still has focus must
+  // prevent a late focus event from displaying any words.
+  await page.keyboard.press("Escape")
+  await page.evaluate(() => {
+    delete document.hasFocus
+    window.dispatchEvent(new Event("focus"))
+  })
+  await page.clock.fastForward(2100)
+  assert.equal(await list.count(), 0)
+  await page.getByText(/Reveal cancelled/).waitFor()
+  await holdFocus()
+  await check()
+  await click("Verify and reveal words")
+  await page.waitForFunction(() => window.waitingForFocus)
   await page.clock.fastForward(2100)
   await page.getByText("Return to the wallet and verify again.").waitFor()
   assert.equal(await list.count(), 0)
@@ -296,7 +313,9 @@ try {
   await fill("password", password)
   await verify()
   await same(phrase)
-  await click("Hide words")
+  assert.ok((await page.locator(".easyPanel code").textContent()).includes(original))
+  await page.keyboard.press("Escape")
+  await hidden()
   await click("Cancel")
   await key("internal")
   await page.locator('input[type="file"]').setInputFiles(path)

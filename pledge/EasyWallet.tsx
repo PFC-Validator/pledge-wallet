@@ -17,6 +17,7 @@ import { takeFormData } from "./privateForm.ts"
 // Platform verification UI can keep focus briefly after a ceremony
 // resolves. Wait a moment for the wallet window instead of failing.
 function focused(signal: AbortSignal) {
+  signal.throwIfAborted()
   if (!document.hidden && document.hasFocus()) return Promise.resolve()
   return new Promise<void>((resolve) => {
     const done = () => {
@@ -118,7 +119,9 @@ export function EasyWallet({
   const [notice, report] = useState("")
   const [visible, show] = useState(false)
   const [path, describe] = useState("")
-  const pending = useRef<AbortController | null>(null)
+  const pending = useRef<{ controller: AbortController; revealing: boolean } | null>(
+    null,
+  )
   const file = useRef({ name: "", file: "" })
   const heading = useRef<HTMLHeadingElement>(null)
   const list = useRef<HTMLOListElement>(null)
@@ -147,28 +150,38 @@ export function EasyWallet({
   }
   useLayoutEffect(() => {
     const hide = () => clear()
+    // A native verification sheet can take focus temporarily. A deliberate
+    // dismissal must also cancel any reveal still waiting for focus to return.
+    const dismiss = () => {
+      hide()
+      if (pending.current?.revealing) {
+        pending.current.controller.abort()
+        fail("Reveal cancelled. Verify again to show your words.")
+      }
+    }
     const changed = (e: StorageEvent) => {
-      if (!e.key || e.key === savedWalletsKey) hide()
+      if (!e.key || e.key === savedWalletsKey) dismiss()
     }
     function hidden() {
-      if (document.hidden) hide()
+      if (document.hidden) dismiss()
     }
     function key(e: KeyboardEvent) {
-      if (e.key === "Escape") hide()
+      if (e.key === "Escape") dismiss()
     }
     window.addEventListener("storage", changed)
     window.addEventListener("blur", hide)
-    window.addEventListener("pagehide", hide)
+    window.addEventListener("pagehide", dismiss)
     document.addEventListener("visibilitychange", hidden)
     window.addEventListener("keydown", key)
     return () => {
-      pending.current?.abort()
+      pending.current?.controller.abort()
+      pending.current = null
       clearTimeout(timer.current)
       list.current?.replaceChildren()
       file.current = { name: "", file: "" }
       window.removeEventListener("storage", changed)
       window.removeEventListener("blur", hide)
-      window.removeEventListener("pagehide", hide)
+      window.removeEventListener("pagehide", dismiss)
       document.removeEventListener("visibilitychange", hidden)
       window.removeEventListener("keydown", key)
     }
@@ -196,7 +209,7 @@ export function EasyWallet({
     timer.current = window.setTimeout(clear, 30000)
   }
   function cancel() {
-    pending.current?.abort()
+    pending.current?.controller.abort()
     clear()
     if (!busy && screen === "easy-access" && action !== "manage") navigate("manage")
     else if (!busy && action === "file-words") navigate("restore")
@@ -209,7 +222,7 @@ export function EasyWallet({
     const password = String(data.get("password") ?? "")
     const controller = new AbortController()
     const signal = controller.signal
-    pending.current = controller
+    pending.current = { controller, revealing }
     fail("")
     working(true)
     const remaining = reviewRemaining()
@@ -245,7 +258,11 @@ export function EasyWallet({
               check()
               return display(
                 words(bytes),
-                presets[bytes[32]].name + " · " + recovered.active.path,
+                presets[bytes[32]].name +
+                  " · " +
+                  recovered.active.path +
+                  " · " +
+                  recovered.active.address,
               )
             } finally {
               lockAll(recovered)
@@ -310,8 +327,10 @@ export function EasyWallet({
               : (e as Error).message,
         )
     } finally {
-      pending.current = null
-      if (!signal.aborted) working(false)
+      if (pending.current?.controller === controller) {
+        pending.current = null
+        working(false)
+      }
     }
   }
   const titles = {

@@ -23,7 +23,7 @@ In **Easy Wallet recovery**, changes affect the last saved collection. Unsaved e
 
 ### Recover or move wallets
 
-- **I have my extension copy.** Choose **Easy Wallet recovery → Reveal seed phrase**. Check the displayed address. If another wallet is selected, recovery still shows the original Easy Wallet’s first account. Verify again with the native passkey or an enrolled security key. The 24 words hide after 30 seconds, on Escape or when the wallet loses focus. Never enter them on a website or share them with support. Anyone with the words controls all accounts from that seed.
+- **I have my extension copy.** Choose **Easy Wallet recovery → Reveal seed phrase**. Check the displayed address. If another wallet is selected, recovery still shows the original Easy Wallet’s first account. Verify again with the native passkey or an enrolled security key. The 24 words hide after 30 seconds, on Escape or when the wallet loses focus. If you press Escape while the wallet is waiting to regain focus, the pending reveal is cancelled. Never enter the words on a website or share them with support. Anyone with the words controls all accounts from that seed.
 - **I lost the device or all credentials.** Open **Restore Easy Wallet** in an empty profile. Select the recovery file, enter its password and enroll a new passkey. The file restores the original seed and first account. Recreate additional derived accounts at their original paths. Independent wallets added later require separate backups.
 - **I want to move without a working passkey.** Use **Restore Easy Wallet → Reveal from recovery file** and provide the file and password. This works even when the profile already has a saved collection. It leaves that collection unchanged.
 - **I have a regular collection or single-account export.** These backups retain their original capabilities. They cannot reconstruct the 24 words. Keep the separate Easy Wallet file. A passkey alone, a forgotten file password or a deleted backup may leave you without a recovery path.
@@ -35,6 +35,10 @@ The words follow [BIP39](https://bips.dev/39/) with an empty BIP39 passphrase. U
 | Terra · secp256k1 | `m/44'/330'/0'/0/0` |
 | Cosmos Hub · secp256k1 | `m/44'/118'/0'/0/0` |
 | Pledge · ML-DSA-65 | `m/44'/330'/0'/0/0` |
+
+### Check Easy Wallet on Windows
+
+Use a fresh Chromium profile and a disposable, unfunded Easy Wallet. Verify that cancelling Windows Hello leaves the words hidden. Retry and check that the words appear only once focus returns to the wallet. Press Escape to hide them. Add your security key and repeat with its PIN prompt. Switch to another tab during verification and return. The wallet should require fresh verification before displaying any words. Never record the screen or send words, files, PINs or passwords.
 
 ## Choose a method for a standard wallet
 
