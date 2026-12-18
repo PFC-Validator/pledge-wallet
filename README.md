@@ -30,7 +30,9 @@ The extension ships small thumbnails for known bank coins from the [Cosmos Chain
 
 ## Vote on Pledge-2 or Terra
 
-Check the active chain, open **Governance**, choose a proposal, browse **All proposals** or enter a proposal number. Each tally shows voting power in LUNA and the share of all votes, including abstentions, at the indicated block. Refresh to check a newer block. A percentage alone does not determine the outcome.
+Check the active chain, open **Governance**, choose a proposal, browse **All proposals** or enter a proposal number. Each tally shows voting power in LUNA and the share of all votes, including abstentions, at the indicated block. Refresh to check a newer block. The countdown follows your device clock. The live estimate compares turnout with quorum, then checks veto power and the Yes share of non-abstaining votes. Expand the estimate to see the thresholds, including expedited rules. The chain determines the final result.
+
+Expand a live tally row to see bonded validators who voted that way. A split ballot appears under each choice with its weight. Delegators can vote independently, so the validator list alone cannot reproduce the tally. Closed proposals retain the final tally. The wallet links to recognized Phoenix Forum and Terra Agora discussion URLs in proposal metadata or text when present. The link opens an external site.
 
 **Check my vote** and **Review vote** share your public address with the selected network RPC even when Bank reads are off. Open proposals show your direct vote, including any weighted choices. Closed proposals use the most recent matching vote in retained transaction history. Missing indexed history cannot prove you never voted.
 

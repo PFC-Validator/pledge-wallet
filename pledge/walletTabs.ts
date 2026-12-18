@@ -90,6 +90,7 @@ export async function governance(
       id: String(p.id),
       title: p.title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 180),
       status: p.status,
+      end: Number(p.votingEndTime?.seconds ?? 0n) * 1000,
     })),
     next: pagination?.nextKey.length ? pagination.nextKey : undefined,
   }

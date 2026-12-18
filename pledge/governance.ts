@@ -42,11 +42,12 @@ export function tallyRows(tally: TallyResult) {
   const total = values.reduce((a, b) => a + b, 0n)
   return choices.map((choice, i) => ({
     choice,
+    units: values[i],
     power: formatAmount(String(values[i]), 6),
     percent: total ? Number((values[i] * 10000n + total / 2n) / total) / 100 : 0,
   }))
 }
-export function ballot(options: WeightedVoteOption[]) {
+export function ballotWeights(options: WeightedVoteOption[]) {
   if (!Array.isArray(options) || !options.length || options.length > 4)
     throw Error("Unexpected vote.")
   const seen = new Set<number>()
@@ -65,12 +66,17 @@ export function ballot(options: WeightedVoteOption[]) {
     const n = BigInt(a + b.padEnd(18, "0"))
     if (n <= 0n) throw Error("Invalid weight.")
     sum += n
-    return options.length === 1
-      ? choice
-      : choice + " " + formatAmount(String(n), 16) + "%"
+    return { choice, weight: formatAmount(String(n), 16) + "%" }
   })
   if (sum !== 10n ** 18n) throw Error("Incomplete vote.")
-  return labels.join(" · ")
+  return labels
+}
+export function ballot(options: WeightedVoteOption[]) {
+  return ballotWeights(options)
+    .map(({ choice, weight }) =>
+      options.length === 1 ? choice : choice + " " + weight,
+    )
+    .join(" · ")
 }
 
 type SearchResult = {
@@ -178,6 +184,8 @@ export async function proposal(chain: Chain, id: string, signal: AbortSignal) {
     id,
     session,
     title,
+    expedited: p.expedited,
+    forum: forumTopic(p.metadata, p.summary),
     summary: clean(p.summary).slice(0, 5000),
     end,
     status: p.status,
@@ -207,6 +215,8 @@ export async function prepareVote(
     p.end !== view.end ||
     p.title !== view.title ||
     p.summary !== view.summary ||
+    p.forum !== view.forum ||
+    p.expedited !== view.expedited ||
     p.session.height < view.session.height
   )
     throw new VoteError("Proposal changed or voting closed. Refresh the proposal.")
@@ -274,4 +284,35 @@ export async function prepareVote(
     )
     return { message, confirmed }
   }
+}
+
+// Proposal text is untrusted. Only expose direct topic URLs on known forums.
+// Never resolve remote metadata, render Markdown, or pass through query strings.
+export function forumTopic(metadata: string, summary: string) {
+  let field = metadata.trim()
+  if (field.startsWith("{")) {
+    try {
+      const data = JSON.parse(field)
+      field = data.forum ?? data.discussion
+    } catch {
+      field = ""
+    }
+  }
+  const topic =
+    /^https:\/\/(?:(?:forum\.phoenix\.money|agora\.terra\.money)\/t\/(?:[\w-]+\/)?\d+(?:\/\d+)?|agora\.terra\.money\/discussion\/[\w-]+)\/?$/i
+  const candidates = [field, ...(summary.match(/https:\/\/[^\s<>()\[\]"']+/gi) ?? [])]
+  for (const value of candidates) {
+    if (typeof value !== "string" || value.length > 512) continue
+    const url = value.replace(/[.,!]+$/, "")
+    if (topic.test(url)) return new URL(url).href
+  }
+}
+
+export function countdown(seconds: number) {
+  if (seconds <= 0) return "Voting ended"
+  const minutes = Math.floor(seconds / 60)
+  const hours = Math.floor(minutes / 60)
+  if (hours >= 24) return Math.floor(hours / 24) + "d " + (hours % 24) + "h left"
+  if (hours) return hours + "h " + (minutes % 60) + "m left"
+  return (minutes ? minutes + "m " : "") + (seconds % 60) + "s left"
 }

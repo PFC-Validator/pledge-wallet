@@ -9,6 +9,74 @@ import {
   QuerySpendableBalancesResponse,
 } from "cosmjs-types/cosmos/bank/v1beta1/query"
 
+import { countdown, forumTopic } from "../governance.ts"
+import { estimate, outcome } from "../governanceDetails.ts"
+import { QueryParamsResponse } from "cosmjs-types/cosmos/gov/v1/query"
+import { QueryPoolResponse } from "cosmjs-types/cosmos/staking/v1beta1/query"
+
+test("governance uses exact quorum, strict veto and non-abstaining Yes thresholds", async () => {
+  const counts = (y, n, a, v) =>
+    tallyRows({
+      yesCount: String(y),
+      noCount: String(n),
+      abstainCount: String(a),
+      noWithVetoCount: String(v),
+    })
+  const rules = { threshold: "0.5", quorum: "0.4", vetoThreshold: "0.33" }
+  const result = (...values) => estimate(counts(...values), "100", rules).label
+  assert.equal(result(39, 0, 0, 0), "Quorum not met")
+  assert.equal(result(20, 20, 0, 0), "Not passing")
+  assert.equal(result(19, 1, 20, 0), "Passing")
+  assert.equal(result(0, 0, 50, 0), "No deciding votes")
+  assert.equal(result(66, 0, 0, 34), "Veto threshold exceeded")
+  assert.equal(result(67, 0, 0, 33), "Passing")
+  assert.equal(
+    estimate(
+      counts("500000000000000001", "499999999999999999", 0, 0),
+      "1000000000000000000",
+      rules,
+    ).label,
+    "Passing",
+  )
+  assert.throws(() => estimate(counts(1, 0, 0, 0), "0", rules))
+  assert.throws(() => estimate(counts(1, 0, 0, 0), "10", { ...rules, quorum: "0.2e0" }))
+  const session = {
+    transport: {
+      request: async (_, method) =>
+        method === "Pool"
+          ? QueryPoolResponse.encode(
+              QueryPoolResponse.fromPartial({ pool: { bondedTokens: "100" } }),
+            ).finish()
+          : QueryParamsResponse.encode(
+              QueryParamsResponse.fromPartial({
+                params: { ...rules, expeditedThreshold: "0.667" },
+              }),
+            ).finish(),
+    },
+  }
+  const p = { tally: counts(60, 40, 0, 0), session }
+  assert.equal((await outcome(p)).label, "Passing")
+  assert.equal((await outcome({ ...p, expedited: true })).label, "Not passing")
+})
+
+test("countdown and forum topics handle expiry, metadata, markdown and untrusted links", () => {
+  assert.equal(countdown(90000), "1d 1h left")
+  assert.equal(countdown(3600), "1h 0m left")
+  assert.equal(countdown(59), "59s left")
+  assert.equal(countdown(0), "Voting ended")
+  const url = "https://forum.phoenix.money/t/title/42"
+  assert.equal(forumTopic(JSON.stringify({ forum: url }), ""), url)
+  assert.equal(forumTopic("ipfs://example", "[Discussion](" + url + ")"), url)
+  for (const link of [
+    "https://forum.phoenix.money.evil.invalid/t/42",
+    "http://forum.phoenix.money/t/42",
+    "https://forum.phoenix.money@evil.invalid/t/42",
+    url + "?redirect=x",
+    "javascript:alert(1)",
+  ])
+    assert.equal(forumTopic(link, link), undefined)
+})
+
 test("Pledge-2 menu preserves contract order and validates module and action pairs", () => {
   const menu = {
     version: 1,
