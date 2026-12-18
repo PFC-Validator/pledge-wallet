@@ -10,6 +10,7 @@ import {
   easyBook,
 } from "./easyRecovery.ts"
 import { requireSameCopy, updateSavedCopy, savedWalletsKey } from "./savedCopy.ts"
+import { limitPrompts } from "./passkeys.ts"
 import { reviewRemaining } from "./reviewTime.ts"
 import { takeFormData } from "./privateForm.ts"
 
@@ -212,6 +213,7 @@ export function EasyWallet({
     fail("")
     working(true)
     const remaining = reviewRemaining()
+    limitPrompts(signal, remaining)
     const current = () => !signal.aborted && remaining() > 0
     function check() {
       if (!current()) throw Error("Verification expired. Try again.")
