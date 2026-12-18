@@ -2,7 +2,50 @@
 
 Pledge creates a wallet from independent randomness or restores your existing recovery material. The unlock method protects the encrypted copy in this browser extension. A passkey alone cannot reconstruct the wallet, authorize a site or sign a transaction.
 
-## Choose a method
+## Easy Wallet
+
+**For small amounts only. Think coffee or dinner. Keep a house deposit and other significant funds elsewhere.** This is a software wallet. A compromised device or extension update can expose unlocked keys. A synced passkey also depends on the provider’s account recovery security. Use disposable wallets while testing.
+
+### Set up without writing down words
+
+1. Open **Create Easy Wallet** in a Chromium extension profile with no saved collection. Use a separate profile to keep an existing collection intact. Choose a first account. Use a unique recovery file password. **We recommend at least 20 characters. The minimum is 12.** Choose **Generate and show passphrase** to generate ten random words on this device. Save the entire password including hyphens in a password manager or another secure place separate from the file. The preview hides after 30 seconds, on Escape or when the wallet loses focus. The ten words protect the file. Your 24 seed words control the wallet.
+2. Download `pledge-easy-recovery-xxxxxxxx.json`. The last eight characters in the name identify the first account’s address. Treat the filename as a hint and compare the full address after recovery. Store a copy outside the browser and keep its password separately. The file is encrypted locally. Pledge does not upload it or reset passwords.
+3. Choose the same file and re-enter the password. Register and verify a native passkey. The wallet saves only after the backup check and credential verification succeed.
+4. Lock and test **Unlock saved wallets**. Optionally choose **Easy Wallet recovery → Add a security key** and verify the native passkey before adding a PRF-capable FIDO2 key. Repeat with a second key. Each enrolled key independently unlocks the whole saved collection and can reveal the Easy Wallet words after user verification. This mode has no wallet password prompt. The recovery file password protects the file only.
+
+### Change credentials
+
+In **Easy Wallet recovery**, changes affect the last saved collection. Unsaved edits stay in the open session and disappear on lock unless you explicitly save them. Keep a separate recovery file. Old copies remain usable with their old credentials. If a seed or signing key was exposed, create a new wallet and move the funds.
+
+- **I lost a security key.** Select **Remove security key 1** or **Remove security key 2**. Verify your native passkey and the remaining key. It becomes security key 1. If both keys are unavailable, choose **Remove both security keys** and verify the native passkey. Removing all keys leaves only native passkey access on this copy.
+- **I lost the native passkey.** Unlock with an enrolled security key. Choose **Replace native passkey** and verify the security key you want to keep. Register and verify a new native passkey on an authenticator without the old credential. The selected security key remains enrolled as key 1. This retires the old native passkey and any other security key on this copy. Enroll an additional key again if needed.
+- **I opened a separate collection export.** Back up any changes before locking. Unlock the saved extension copy to access Easy Wallet recovery. Ordinary exports have no recovery words.
+
+### Recover or move wallets
+
+- **I have my extension copy.** Choose **Easy Wallet recovery → Reveal seed phrase**. Check the displayed address. If another wallet is selected, recovery still shows the original Easy Wallet’s first account. Verify again with the native passkey or an enrolled security key. The 24 words hide after 30 seconds, on Escape or when the wallet loses focus. If you press Escape while the wallet is waiting to regain focus, the pending reveal is cancelled. Never enter the words on a website or share them with support. Anyone with the words controls all accounts from that seed.
+- **I lost the device or all credentials.** Open **Restore Easy Wallet** in an empty profile. Select the recovery file, enter its password and enroll a new passkey. The file restores the original seed and first account. Recreate additional derived accounts at their original paths. Independent wallets added later require separate backups.
+- **I want to move without a working passkey.** Use **Restore Easy Wallet → Reveal from recovery file** and provide the file and password. This works even when the profile already has a saved collection. It leaves that collection unchanged.
+- **I have a regular collection or single-account export.** These backups retain their original capabilities. They cannot reconstruct the 24 words. Keep the separate Easy Wallet file. A passkey alone, a forgotten file password or a deleted backup may leave you without a recovery path.
+
+The words follow [BIP39](https://bips.dev/39/) with an empty BIP39 passphrase. Use the key type and full derivation path shown by Pledge and compare the resulting address before transferring funds. A wallet must support the specific algorithm to reproduce that address. Terra and Pledge ML-DSA-65 share the same path, so the key type matters. Other wallets generally cannot derive ML-DSA-65 accounts from BIP39 words. For that preset, expect to restore in Pledge.
+
+| First account | Path |
+| --- | --- |
+| Terra · secp256k1 | `m/44'/330'/0'/0/0` |
+| Cosmos Hub · secp256k1 | `m/44'/118'/0'/0/0` |
+| Pledge · ML-DSA-65 | `m/44'/330'/0'/0/0` |
+
+### Check Easy Wallet on Windows and macOS
+
+Use a fresh Chromium profile and a disposable, unfunded Easy Wallet. Run these checks with Windows Hello, macOS Touch ID and an enrolled YubiKey using its PIN. Record only the OS, browser version, verification method and pass or fail. Keep screenshots, recovery files, words, PINs and passwords private.
+
+1. Cancel the verification prompt. Confirm the words stay hidden.
+2. Retry and complete verification. The wallet can wait up to two seconds for focus to return. If it takes longer, the wallet must require fresh verification. Words must appear only while the wallet is visible and focused.
+3. Press Escape while waiting for focus or switch tabs during verification. Return to the wallet and check that no words appear. Verify again.
+4. After a successful reveal, confirm that switching away clears the words immediately. Repeat and check that the words disappear within 30 seconds while the wallet stays focused.
+
+## Choose a method for a standard wallet
 
 The Firefox build offers password saves while credential support is unverified. In Chromium, select **Save in extension** or **Update saved wallets** on Home. The setting applies to the entire saved collection. Check which wallets are open before replacing a copy.
 

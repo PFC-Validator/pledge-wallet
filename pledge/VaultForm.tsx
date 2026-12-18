@@ -14,6 +14,7 @@ import {
   unlockDevice,
   updateDevice,
 } from "./deviceVault.ts"
+import { EasyCredential } from "./EasyWallet"
 import { takeFormData } from "./privateForm"
 import { requireSameCopy, updateSavedCopy } from "./savedCopy"
 import { reviewRemaining } from "./reviewTime"
@@ -36,7 +37,7 @@ export function VaultForm({
   const policy = protection(snapshot)
   const [choice, choose] = useState<"password" | Method>("password")
   const method = policy?.method ?? choice
-  const index = 0
+  const [index, select] = useState(0)
   const [action, setAction] = useState("update")
   const backup = action === "backup"
   const changing = action === "password" || action === "switch"
@@ -103,6 +104,9 @@ export function VaultForm({
           ? "This key is already enrolled. Use a different key."
           : e instanceof DOMException
             ? "Verification cancelled or unavailable. Check the credential and browser support." +
+              (method === "easy" && (policy?.count ?? 0) > 1
+                ? " Choose the credential you are using under Verify with."
+                : "") +
               " Your saved copy is unchanged."
             : (e as Error).message,
       )
@@ -173,7 +177,8 @@ export function VaultForm({
         if (snapshot)
           lockAll(await restoreCollection(snapshot, String(data.get("current"))))
         file = await saveCollection(book, password)
-      } else file = await enrollDevice(book, snapshot ?? null, method, password, signal)
+      } else if (method === "easy") throw Error("Reopen the saved Easy Wallet.")
+      else file = await enrollDevice(book, snapshot ?? null, method, password, signal)
       if (!current() || !(await updateSavedCopy(snapshot, file, current)))
         throw Error("Save expired. Try again.")
       if (!signal.aborted)
@@ -261,6 +266,14 @@ export function VaultForm({
                   )}
                 </>
               )}
+              {method === "easy" && policy && (
+                <EasyCredential
+                  count={policy.count}
+                  index={index}
+                  select={select}
+                  disabled={busy}
+                />
+              )}
               {method === "passkey" && (
                 <div className="factorNote">
                   <Fingerprint />
@@ -304,7 +317,7 @@ export function VaultForm({
                   )}
                 </>
               )}
-              {policy?.method === "passkey" && (
+              {(policy?.method === "passkey" || policy?.method === "easy") && (
                 <small>Passkey label ends in {policy.label}</small>
               )}
               {book &&
@@ -443,7 +456,7 @@ export function VaultForm({
                   : backup
                     ? "Verify current key"
                     : !book
-                      ? method === "passkey"
+                      ? method === "passkey" || (method === "easy" && index === 0)
                         ? "Unlock with passkey"
                         : "Unlock account"
                       : enrolling
@@ -462,7 +475,7 @@ export function VaultForm({
           onClick={() => {
             if (
               confirm(
-                "Remove this extension’s encrypted copy? You’ll need a separate backup or recovery words. This does not delete credentials from your authenticator.",
+                "Remove this extension’s encrypted copy? You’ll need a separate backup or recovery words. Saved site permissions and credentials on your authenticator will remain.",
               )
             )
               void run(async (signal) => {

@@ -1,3 +1,13 @@
+import {
+  policyFor,
+  policyKey,
+  savePolicy,
+  remembers,
+  sameSite,
+  sessionOnly,
+  type Permission,
+  type Mode,
+} from "./accountPreferences.ts"
 import { useReviewReady } from "./reviewDecision"
 import { SignerRows, MemoRow } from "./ReviewRows.tsx"
 import { denoms } from "./bankAssets.ts"
@@ -52,7 +62,11 @@ type Prompt = {
   rejectAndDisconnect: () => void
   decide: (
     accept: boolean,
-    options?: { expired?: boolean; confirmation?: symbol },
+    options?: {
+      remember?: boolean
+      expired?: boolean
+      confirmation?: symbol
+    },
   ) => void
 }
 
@@ -85,13 +99,101 @@ export function useConnections(
   const grants = useRef(new Map<Port, Set<string>>())
   const [prompt, setPrompt] = useState<Prompt>()
   const [expiredOrigin, setExpiredOrigin] = useState("")
-  const [sites, setSites] = useState<SiteGrant[]>([])
+  const [sites, setSites] = useState<(SiteGrant & { remembered: boolean })[]>([])
+  const policy = useRef(sessionOnly)
+  const [mode, showMode] = useState<Mode>("session")
+  const deadline = useRef<ReturnType<typeof reviewRemaining> | undefined>(undefined)
+  const timerId = useRef<number | undefined>(undefined)
+  const [until, showUntil] = useState<number>()
+  const [policyError, setPolicyError] = useState("")
+  const blocked = useRef(new Set<string>())
+  const storageFailure =
+    "Saved permissions could not be removed. Connections are paused for this account. Revoke all remaining permissions before closing the wallet."
   function refresh() {
-    setSites(listGrants(grants.current))
+    if (!grants.current.size) {
+      deadline.current = undefined
+      clearTimeout(timerId.current)
+      showUntil(undefined)
+    }
+    const rows = listGrants(grants.current)
+    for (const { origin, chainId } of policy.current.remembered)
+      if (!rows.some((r) => r.origin === origin && r.chainId === chainId))
+        rows.push({ origin, chainId, pages: 0 })
+    setSites(
+      rows.map((row) => ({
+        ...row,
+        remembered: policy.current.remembered.some((r) => sameSite(r, row)),
+      })),
+    )
   }
-  function disconnectSite(site: Pick<SiteGrant, "origin" | "chainId">) {
-    revokeSite(grants.current, site, pending.current)
+  function expireGrants() {
+    if (!deadline.current || deadline.current() > 0) return false
+    clearConnections()
+    return true
+  }
+  function grant(port: Port, id: string) {
+    const ids = grants.current.get(port) ?? new Set<string>()
+    ids.add(id)
+    grants.current.set(port, ids)
+    if (policy.current.mode === "cold" && !deadline.current) {
+      const remaining = reviewRemaining(30 * 60_000)
+      deadline.current = remaining
+      showUntil(Date.now() + remaining())
+      function schedule() {
+        if (deadline.current === remaining && !expireGrants())
+          timerId.current = window.setTimeout(schedule, Math.ceil(remaining()))
+      }
+      schedule()
+    }
     refresh()
+  }
+  function clearConnections() {
+    revokeAll(grants.current, pending.current)
+    refresh()
+  }
+  function setMode(mode: Mode) {
+    if (!current.current) return
+    const next = { mode, remembered: [] }
+    savePolicy(current.current, next)
+    policy.current = next
+    showMode(mode)
+    blocked.current.delete(current.current.address)
+    setPolicyError("")
+    clearConnections()
+  }
+  function forget(site?: Permission | string) {
+    const { remembered } = policy.current
+    const keep = remembered.filter((r) =>
+      typeof site === "string" ? site !== r.origin : site && !sameSite(site, r),
+    )
+    if (keep.length === remembered.length || !current.current) return true
+    const next = { ...policy.current, remembered: keep }
+    try {
+      savePolicy(current.current, next)
+    } catch {
+      // Keep the stored rows visible for retry. Never silently reconnect
+      // using a permission the user just attempted to revoke.
+      blocked.current.add(current.current.address)
+      setPolicyError(storageFailure)
+      clearConnections()
+      return false
+    }
+    policy.current = next
+    if (!keep.length) {
+      blocked.current.delete(current.current.address)
+      setPolicyError("")
+    }
+    return true
+  }
+  function disconnectSite(site: Permission | string) {
+    if (!forget(site)) return false
+    if (typeof site === "string") {
+      for (const row of listGrants(grants.current))
+        if (row.origin === site) revokeSite(grants.current, row, pending.current)
+      if (pending.current?.origin === site) pending.current.decide(false)
+    } else revokeSite(grants.current, site, pending.current)
+    refresh()
+    return true
   }
   function revoke(port: Port, id?: string) {
     const request = pending.current
@@ -103,19 +205,57 @@ export function useConnections(
     refresh()
   }
   function disconnect() {
-    revokeAll(grants.current, pending.current)
-    refresh()
+    if (!forget()) return false
+    clearConnections()
+    return true
   }
   useLayoutEffect(() => {
     const previous = current.current
     current.current = account
-    if (previous && previous !== account) disconnect()
+    function load() {
+      policy.current = account && inExtension ? policyFor(account) : sessionOnly
+      if (account && !policy.current.remembered.length)
+        blocked.current.delete(account.address)
+      setPolicyError(
+        account && blocked.current.has(account.address) ? storageFailure : "",
+      )
+      showMode(policy.current.mode)
+    }
+    load()
+    if (previous && previous !== account) clearConnections()
+    else refresh()
+    // A page may have requested enable while the wallet was locked.
+    // Resume only that live request after the matching account unlocks.
+    const waiting = pending.current
+    if (
+      !previous &&
+      account &&
+      !blocked.current.has(account.address) &&
+      waiting?.method === "enable" &&
+      remembers(policy.current, waiting.origin, waiting.network) &&
+      chainAccount(account, waiting.network)
+    )
+      waiting.decide(true)
+    if (!account || !inExtension) return
+    const key = policyKey(account)
+    function sync(event: StorageEvent) {
+      if (!event.key || event.key === key) {
+        load()
+        clearConnections()
+      }
+    }
+    window.addEventListener("storage", sync)
+    return () => {
+      window.removeEventListener("storage", sync)
+      clearTimeout(timerId.current)
+    }
   }, [account])
   useEffect(() => {
     if (!inExtension) return
     let active = true
     let tabId: number | undefined
     function expireRequest() {
+      expireGrants()
       const request = pending.current
       if (request && request.remaining() <= 0) request.decide(false)
     }
@@ -150,10 +290,19 @@ export function useConnections(
           const id = req.chainId
           const account = current.current
           if (req.method === "disable") {
-            revoke(port, id)
+            if (
+              policy.current.remembered.some(
+                (r) => r.origin === origin && r.chainId === id,
+              )
+            ) {
+              if (!disconnectSite({ origin, chainId: id }))
+                throw Error("Could not remove the saved connection.")
+            } else revoke(port, id)
             send()
             return
           }
+          if (account && blocked.current.has(account.address))
+            throw Error("Finish revoking site permissions in the wallet first.")
           const adding = req.method === "suggest"
           const network = adding
             ? suggestion(id, req.info)
@@ -172,6 +321,15 @@ export function useConnections(
             return
           }
           const signer = chainAccount(account, network)
+          if (
+            req.method === "enable" &&
+            signer &&
+            remembers(policy.current, origin, network)
+          ) {
+            grant(port, id)
+            send()
+            return
+          }
           let review: Prompt["review"]
           let message: Prompt["message"]
           if (!adding && req.method !== "enable") {
@@ -235,6 +393,7 @@ export function useConnections(
               }
               if (expireIfIdle?.())
                 return send(undefined, "Wallet locked. Connect again.")
+              if (expireGrants()) return send(undefined, "Account disconnected.")
               if (adding) {
                 suggested.set(id, network)
                 send()
@@ -250,12 +409,49 @@ export function useConnections(
                   send(undefined, "Signing failed.")
                 }
               } else {
+                if (current.current && blocked.current.has(current.current.address))
+                  return send(
+                    undefined,
+                    "Finish revoking site permissions in the wallet first.",
+                  )
                 if (!chainAccount(current.current, network))
                   return send(undefined, "Choose a compatible account.")
-                const ids = grants.current.get(port) ?? new Set<string>()
-                ids.add(req.chainId)
-                grants.current.set(port, ids)
-                refresh()
+                if (
+                  options?.remember &&
+                  policy.current.mode === "hot" &&
+                  origin.startsWith("https://")
+                ) {
+                  const permission: Permission = {
+                    origin,
+                    chainId: id,
+                    ...(network.custom ? { network } : {}),
+                  }
+                  const remembered = policy.current.remembered.filter(
+                    (r) => !sameSite(r, permission),
+                  )
+                  function failed(reason: string) {
+                    setPolicyError(reason)
+                    send(undefined, reason)
+                  }
+                  if (remembered.length >= 64)
+                    return failed(
+                      "The wallet has 64 saved permissions. Revoke one or retry with Just this page.",
+                    )
+                  const next = {
+                    ...policy.current,
+                    remembered: [...remembered, permission],
+                  }
+                  try {
+                    if (!current.current) throw Error()
+                    savePolicy(current.current, next)
+                  } catch {
+                    return failed(
+                      "Could not save this connection. No access granted. Retry with Just this page.",
+                    )
+                  }
+                  policy.current = next
+                }
+                grant(port, id)
                 send()
               }
               followUpUntil = performance.now() + 30_000
@@ -269,6 +465,7 @@ export function useConnections(
             reviewLifetime,
           )
           pending.current = next
+          if (req.method === "enable") setPolicyError("")
           setExpiredOrigin("")
           setPrompt(next)
           window.scrollTo(0, 0)
@@ -303,7 +500,16 @@ export function useConnections(
     const timer = window.setTimeout(() => setExpiredOrigin(""), 12000)
     return () => clearTimeout(timer)
   }, [expiredOrigin])
-  return { prompt, sites, disconnect, disconnectSite, expiredOrigin }
+  return {
+    prompt,
+    sites,
+    disconnect,
+    disconnectSite,
+    expiredOrigin,
+    settings: { mode, setMode },
+    until,
+    policyError,
+  }
 }
 
 function RequestClock({ prompt }: { prompt: Prompt }) {
@@ -362,7 +568,20 @@ function SwapDetails({ swap }: { swap: SiteSwap }) {
   )
 }
 
-export function Approval({ prompt, account }: { prompt: Prompt; account?: Account }) {
+export function Approval({
+  prompt,
+  account,
+  mode,
+  until,
+}: {
+  prompt: Prompt
+  account?: Account
+  mode: Mode
+  until?: number
+}) {
+  const [once, setOnce] = useState<Prompt>()
+  const canRemember =
+    mode === "hot" && prompt.method === "enable" && prompt.origin.startsWith("https://")
   const verify = prompt.review?.verify
   const [checked, setChecked] = useState<{ prompt: Prompt; height?: bigint }>()
   useEffect(() => {
@@ -670,8 +889,50 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
           )}
           <p>
             Share your address and public key with this page. Each signature requires
-            separate approval.
+            separate approval.{" "}
+            {!canRemember &&
+              mode !== "cold" &&
+              signer &&
+              "Access ends when this page closes or the wallet locks."}
+            {mode === "cold" &&
+              (until
+                ? "All sites disconnect at " +
+                  new Date(until).toLocaleTimeString() +
+                  "."
+                : "All sites disconnect in 30 minutes.")}
           </p>
+          {canRemember && signer && (
+            <fieldset className="siteChoice">
+              <legend>Connection duration</legend>
+              <label>
+                <input
+                  type="radio"
+                  name="duration"
+                  checked={once === prompt}
+                  onChange={() => setOnce(prompt)}
+                />
+                <span>
+                  Just this page
+                  <small>Ends on navigation, lock or account change.</small>
+                </span>
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="duration"
+                  checked={once !== prompt}
+                  onChange={() => setOnce(undefined)}
+                />
+                <span>
+                  Until revoked
+                  <small>
+                    Remember this site for this account and network on this device.
+                    Revoke in Site permissions.
+                  </small>
+                </span>
+              </label>
+            </fieldset>
+          )}
           {signer ? (
             <dl>
               <div>
@@ -693,7 +954,12 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
         </button>
         <button
           disabled={!ready || (!adding && !signer) || needsConfirmation}
-          onClick={() => prompt.decide(true, { confirmation: confirmed })}
+          onClick={() =>
+            prompt.decide(true, {
+              confirmation: confirmed,
+              remember: canRemember && once !== prompt,
+            })
+          }
         >
           {message
             ? "Sign message"

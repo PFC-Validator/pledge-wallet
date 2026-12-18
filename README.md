@@ -4,6 +4,16 @@ Review and sign supported Cosmos transactions in Chrome or a temporary Firefox e
 
 **Use disposable accounts while testing.** The wallet can sign real transactions. Keep funded recovery phrases and validator consensus keys out of test profiles.
 
+## Easy Wallet
+
+**Keep only small amounts here. Think coffee or dinner. Never use Easy Wallet for a house deposit or other significant funds.** Use disposable accounts while testing.
+
+In a Chromium extension profile without saved wallets, choose **Create Easy Wallet**. You can start without seeing or writing down any seed words. Choose **Generate and show passphrase** for ten random words generated on this device, or enter a unique password. **We recommend 20 or more characters. The minimum is 12.** Anyone who obtains your recovery file can try guesses offline. Download the encrypted file, select it again and re-enter its password to check it. Register a native passkey for day-to-day access. Keep the file and its unique password separate. Anyone with both can recover the wallet. A synced passkey alone cannot restore deleted wallet data.
+
+**Each optional security key can unlock every saved wallet and reveal the Easy Wallet seed phrase with its PIN or biometric check alone.** Anyone with a copy of the profile, a key and its PIN has that access. Keep spare keys and PINs separate.
+
+Choose **Easy Wallet recovery → Reveal seed phrase** and verify again to move to a compatible wallet. See [Easy Wallet recovery and security keys](PASSKEYS.md#easy-wallet) for supported paths, independent backups and device loss.
+
 ## Save on this device
 
 Create or recover a wallet in the extension. Save with **Wallet password** or choose **Use this session only**. Chromium also offers **Native passkey** and **Password + YubiKey**. See [unlock methods, backup keys and Bitwarden](PASSKEYS.md). The encrypted copy includes the BIP39-derived seed, imported account keys, names and current selection. Keep the original words and any BIP39 passphrase separately. After a site connection flow, choose **Save in extension** on the home screen. Choose **Update saved wallets** after changing your collection. Saving replaces the previous snapshot with the open wallets. Changing credentials on a passkey or security-key copy leaves unsaved edits in the current session. Use **Unlock saved wallets** after locking or reopening. Never rely on extension storage as your only backup.
@@ -163,6 +173,17 @@ The inactivity timer also covers wallet creation, phrase recovery and unlocking 
 
 Start a connection from a click or keyboard action on the site. Automatic connection requests on page load are declined. After you approve a request, that page can ask for the next review within 30 seconds without another click. Each signature still requires your approval.
 
+On the first connection to an HTTPS site, choose how long it can read your public address and key.
+
+- **Just this page** ends access when you leave or reload the page, lock or close the wallet, or switch accounts.
+- **Until revoked** is selected by default in Hot mode. It saves the exact HTTPS origin (including any nonstandard port), account and network in this browser profile. The site can reconnect after you unlock that account, even after a browser restart. A suggested network still needs approval on each page, and its details must match.
+
+Open **Home → Site permissions** to see saved and temporary permissions for the active account, including sites with no open pages. **Revoke** removes one network across all tabs, **Revoke this site** removes all its networks, and **Revoke all sites** clears the account's list. Each action ends the corresponding live connections. If storage fails, retry revocation before closing the wallet. Clearing extension data also removes saved permissions and may erase the wallet.
+
+Use **Site connections** on that screen to change the policy for this account. **Hot · remember sites** offers both durations. **Ask each session** requires approval for every page and network. **Cold · 30 minutes** also ends all connections 30 minutes after the first approval. Additional connections cannot extend that limit. The 15-minute idle lock can end access sooner. Changing policy removes all permissions for the account.
+
+Saved sites, network details and the account address are stored unencrypted in this browser profile, separately from the wallet and its backups. Forgetting the saved wallet leaves those preferences in place. Revoke access first if you plan to restore the same account on this device. HTTP demos only support temporary connections.
+
 The wallet allows up to 12 reviews per minute for each site across its tabs and chains. Rejecting a request or letting it expire pauses new prompts from that site for 30 seconds. Blocked retries do not extend the pause. Other sites can still request review, and existing connections can still read their approved account or disconnect. When the pause ends, retry from the site. If you close the wallet, the same page must wait five seconds before reopening it.
 
 Finish setup, recovery, wallet management, backup, the receive screen or manual transaction entry before starting a new website review. While these screens are open, new prompts are declined immediately. No request is queued for later.
@@ -246,9 +267,9 @@ const [account] = await signer.getAccounts()
 const { signed, signature } = await signer.signDirect(account.address, signDoc)
 ```
 
-The [demo source](pledge/demo.ts) builds a vote using [buildSignDoc](pledge/transaction.ts). A page can also call `getKey(chainId)`, `getOfflineSigner(chainId)`, `signDirect(chainId, address, signDoc)` and `disable(chainId)`. Connection approval is separate for each page and chain and lasts until navigation, disconnect, lock or wallet closure. The provider also supports `ping()`, `experimentalSuggestChain`, `getChainInfoWithoutEndpoints`, `getChainInfosWithoutEndpoints`, and the `keplr_keystorechange` event. Concurrent connection requests for the same chain share a prompt. Each website request that needs approval has a two-minute countdown beside the requesting origin. The timer turns amber in the final 30 seconds. If it expires, start a fresh request from the site. Review the chain ID, signer address, key type, derivation path and exact memo. The wallet labels site-suggested networks separately from built-in ones.
+The [demo source](pledge/demo.ts) builds a vote using [buildSignDoc](pledge/transaction.ts). A page can also call `getKey(chainId)`, `getOfflineSigner(chainId)`, `signDirect(chainId, address, signDoc)` and `disable(chainId)`. Each new page must call `enable(chainId)` even when [site access](#website-prompts) is saved. Calling `disable(chainId)` on a connected site also removes its saved permission for that network. The provider also supports `ping()`, `experimentalSuggestChain`, `getChainInfoWithoutEndpoints`, `getChainInfosWithoutEndpoints`, and the `keplr_keystorechange` event. Concurrent connection requests for the same chain share a prompt. Each website request that needs approval has a two-minute countdown beside the requesting origin. The timer turns amber in the final 30 seconds. If it expires, start a fresh request from the site. Review the chain ID, signer address, key type, derivation path and exact memo. The wallet labels site-suggested networks separately from built-in ones.
 
-Under **Connected sites**, choose **Disconnect** beside an origin and chain to revoke that permission across all open pages on the same origin. During transaction or message review, **Reject and disconnect this site** also cancels the pending request and revokes that chain permission across all tabs for the site. **Reject** alone leaves the connection open. Other chains and sites stay connected. **Disconnect all** clears all grants. The extension accepts up to 32 outstanding requests per page, including requests waiting for the popup to open. A site that receives a signature can broadcast it.
+During transaction or message review, **Reject and disconnect this site** cancels the pending request and revokes that chain permission across all tabs for the site. **Reject** alone leaves the connection open. Other chains and sites stay connected. The extension accepts up to 32 outstanding requests per page, including requests waiting for the popup to open. A site that receives a signature can broadcast it.
 
 Use the connected account’s `algo` to choose the public key type in the single direct signer info. Use `/cosmos.crypto.mldsa65.PubKey` for `ml_dsa_65` and `/cosmos.crypto.secp256k1.PubKey` for `secp256k1`. The provider returns the original signing fields and a Base64 signature. Clients hard-coded to compressed secp256k1 keys need explicit ML-DSA support. Direct signing accepts canonical single-message native transfers, delegations, validator profile edits and v1 or v1beta1 governance votes. A paired claim must contain exactly a validator commission withdrawal followed by a delegator reward withdrawal, both for the connected operator. With secp256k1, `signAmino` and `getOfflineSignerOnlyAmino` support single native transfers, delegations and simple governance votes. Both modes require a supported fee currency. The site receives the signature and handles submission.
 

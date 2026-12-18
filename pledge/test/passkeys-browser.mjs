@@ -115,6 +115,24 @@ try {
   )
   await click("Connect")
   await pending
+  // A saved site may reconnect to this account after a native unlock.
+  // Its next message still needs a separate approval.
+  await click("Lock wallet")
+  await assert.rejects(
+    site.evaluate(() => window.keplr.getKey("phoenix-1")),
+    /enable/,
+  )
+  const reconnect = site.evaluate(() => window.keplr.enable("phoenix-1"))
+  await button("Connect").waitFor()
+  await click("Unlock saved wallets")
+  await click("Unlock with passkey")
+  await reconnect
+  assert.equal(
+    await site.evaluate(
+      async () => (await window.keplr.getKey("phoenix-1")).bech32Address,
+    ),
+    address,
+  )
   const rejected = assert.rejects(
     site.evaluate(
       (addr) => window.keplr.signArbitrary("phoenix-1", addr, "test"),

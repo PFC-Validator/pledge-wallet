@@ -45,6 +45,7 @@ test("public extension bundles only include approved dependencies", () => {
   for (const name of [
     "account.ts",
     "passkeys.ts",
+    "easyRecovery.ts",
     "vault.ts",
     "deviceVault.ts",
     "savedCopy.ts",
