@@ -12,6 +12,7 @@ import {
 import { requireSameCopy, updateSavedCopy, savedWalletsKey } from "./savedCopy.ts"
 import { limitPrompts } from "./passkeys.ts"
 import { reviewRemaining } from "./reviewTime.ts"
+import { RecoveryPassword } from "./RecoveryPassword"
 import { takeFormData } from "./privateForm.ts"
 
 // Platform verification UI can keep focus briefly after a ceremony
@@ -429,9 +430,9 @@ export function EasyWallet({
                 <>
                   <small>Step 1 of 2 · Save a recovery file</small>
                   <p>
-                    Use a passkey for everyday access. Reveal your 24 words later if you
-                    move wallets. A synced passkey also relies on your provider’s
-                    account security.
+                    A synced passkey relies on your provider’s account security. If you
+                    lose your wallet data, a passkey alone can’t restore it. Keep your
+                    recovery file and password safe.
                   </p>
                   <label>
                     First account
@@ -444,9 +445,9 @@ export function EasyWallet({
                     </select>
                   </label>
                   <p className="warning">
-                    A passkey alone cannot restore deleted wallet data. Anyone with the
-                    recovery file and password can spend your funds. Use a unique
-                    password and store it separately.
+                    Anyone with the file can try password guesses offline. With the
+                    password they can spend your funds without your passkey. Keep the
+                    file and password separate.
                   </p>
                 </>
               )}
@@ -597,45 +598,37 @@ export function EasyWallet({
                   />
                 </label>
               )}
-              {(action === "create" || (needsFile && !blockedRestore)) && (
+              {action === "create" && (
+                <RecoveryPassword busy={busy} changed={() => fail("")} />
+              )}
+              {needsFile && !blockedRestore && (
                 <label>
                   Recovery file password
                   <input
                     required
                     type="password"
                     name="password"
-                    placeholder="At least 12 characters"
                     minLength={12}
                     maxLength={1024}
-                    autoComplete={
-                      action === "create" ? "new-password" : "current-password"
-                    }
-                    disabled={busy}
-                  />
-                </label>
-              )}
-              {action === "create" && (
-                <label>
-                  Confirm password
-                  <input
-                    required
-                    type="password"
-                    name="confirm"
-                    minLength={12}
-                    maxLength={1024}
-                    autoComplete="new-password"
+                    autoComplete="current-password"
                     disabled={busy}
                   />
                 </label>
               )}
               {(revealing || action === "create" || changing) && (
                 <label className="remember">
-                  <input key={index} required type="checkbox" disabled={busy} />
+                  <input
+                    key={index}
+                    name="acknowledge"
+                    required
+                    type="checkbox"
+                    disabled={busy}
+                  />
                   {revealing
                     ? "My screen is private. I understand anyone with these words can take my funds."
                     : changing
                       ? "I understand how this changes access to my wallet."
-                      : "I understand the risks and will keep only small amounts here."}
+                      : "I saved this unique password separately from the file and will keep only small amounts here."}
                 </label>
               )}
               {error && <p role="alert">{error}</p>}

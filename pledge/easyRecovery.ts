@@ -95,7 +95,40 @@ export async function openWords(seal: SealedWords, by: CryptoKey, local = true) 
   return bytes
 }
 
+export const recoveryMinimum = 12
+
+// Ten independent uniform 11-bit choices. This is a file password, not a
+// mnemonic or a derivative of the wallet seed. The English list has 2048 words.
+export function generateRecoveryPassword() {
+  const indices = crypto.getRandomValues(new Uint16Array(10))
+  try {
+    return Array.from(indices, (n) => wordlist[n & 0x7ff]).join("-")
+  } finally {
+    indices.fill(0)
+  }
+}
+
+// Creation only. Keep the original password bytes and rules for existing files.
+export function checkRecoveryPassword(password: string) {
+  if (password.length > 1024 || Array.from(password.trim()).length < recoveryMinimum)
+    throw Error(
+      "Use a unique recovery password of 12 to 1024 characters. We recommend 20 or more.",
+    )
+  const compact = password.toLowerCase().replace(/[\s._-]/gu, "")
+  if (
+    compact.length < 2 ||
+    /^(.+)\1+$/u.test(compact) ||
+    /^(?:password|qwerty|letmein|pledgewallet|correcthorsebatterystaple)[0-9!]*$/u.test(
+      compact,
+    )
+  )
+    throw Error(
+      "That password is easy to guess. Generate a passphrase or use a unique random password.",
+    )
+}
+
 export async function createRecovery(password: string, preset: number) {
+  checkRecoveryPassword(password)
   if (!Number.isInteger(preset) || !presets[preset])
     throw Error("Choose a supported network.")
   const salt = random(16)

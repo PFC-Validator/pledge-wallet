@@ -8,7 +8,7 @@ Review and sign supported Cosmos transactions in Chrome or a temporary Firefox e
 
 **Keep only small amounts here. Think coffee or dinner. Never use Easy Wallet for a house deposit or other significant funds.** Use disposable accounts while testing.
 
-In a Chromium extension profile without saved wallets, choose **Create Easy Wallet**. You can start without seeing or writing down any seed words. Download a password-encrypted recovery file, select it again and re-enter its password to check it. Register a native passkey for day-to-day access. Keep the file and its unique password separate. Anyone with both can recover the wallet. A synced passkey alone cannot restore deleted wallet data.
+In a Chromium extension profile without saved wallets, choose **Create Easy Wallet**. You can start without seeing or writing down any seed words. Choose **Generate and show passphrase** for ten random words generated on this device, or enter a unique password. **We recommend 20 or more characters. The minimum is 12.** Anyone who obtains your recovery file can try guesses offline. Download the encrypted file, select it again and re-enter its password to check it. Register a native passkey for day-to-day access. Keep the file and its unique password separate. Anyone with both can recover the wallet. A synced passkey alone cannot restore deleted wallet data.
 
 **Each optional security key can unlock every saved wallet and reveal the Easy Wallet seed phrase with its PIN or biometric check alone.** Anyone with a copy of the profile, a key and its PIN has that access. Keep spare keys and PINs separate.
 

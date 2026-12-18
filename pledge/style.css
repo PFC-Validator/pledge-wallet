@@ -1421,6 +1421,24 @@ input[type="checkbox"] {
 .phrasePreview {overflow-wrap:anywhere;white-space:pre-wrap;user-select:none}
 
 .easyPanel,.easyAccount {display:grid;gap:14px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.recoveryChoice {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+.recoveryChoice button {
+  padding-inline: 10px;
+  font-size: 14px;
+}
+.recoveryPreview {
+  padding: 12px;
+  font-size: 15px;
+  line-height: 1.6;
+  background: #eff1ff;
+  border-radius: 10px;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
 .easyPanel h2:focus {outline:none}
 .easyPanel form,.easyPanel label {min-width:0;display:grid;grid-template-columns:minmax(0,1fr)}
 .easyPanel select {max-width:100%;width:100%;height:44px;padding:8px}

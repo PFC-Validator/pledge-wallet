@@ -40,7 +40,6 @@ const presence = (authenticatorId, enabled) =>
 const button = (name) => page.getByRole("button", { name, exact: true })
 const click = (name) => button(name).click()
 const fill = (field, value) => page.locator('[name="' + field + '"]').fill(value)
-const password = randomUUID()
 const stored = () =>
   page.evaluate(() => localStorage.getItem("pledge-wallet.encrypted-collection.v1"))
 const address = async () => {
@@ -51,6 +50,7 @@ const check = () => page.locator(".easyPanel input[type=checkbox]").check()
 const list = page.locator(".easyWords li")
 const inspect = async (name) => {
   assert.equal(await list.count(), 0)
+  assert.equal(await page.locator(".recoveryPreview").count(), 0)
   assert.ok(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   )
@@ -94,8 +94,55 @@ try {
   const native = await key("internal")
   await button("Create Easy Wallet").press("Enter")
   await inspect("create")
-  await fill("password", password)
-  await fill("confirm", password)
+  await page.getByText(/We recommend 20 or more characters/).waitFor()
+  for (const name of ["password", "confirm"]) {
+    assert.equal(
+      await page.locator(`input[name=${name}]`).getAttribute("minlength"),
+      "12",
+    )
+  }
+  await page.setViewportSize({ width: 960, height: 900 })
+  await inspect("create-desktop")
+  await page.setViewportSize({ width: 360, height: 820 })
+  await fill("password", "correct horse battery staple")
+  await fill("confirm", "correct horse battery staple")
+  await check()
+  await click("Download recovery file")
+  await page.getByText(/easy to guess/).waitFor()
+  assert.equal(await stored(), null)
+  const preview = page.locator(".recoveryPreview")
+  await button("Generate and show passphrase").press("Enter")
+  await preview.waitFor()
+  assert.ok(
+    await page.evaluate(() => {
+      const field = document.querySelector("input[name=password]")
+      return (
+        field.type === "password" &&
+        field.value.split("-").length === 10 &&
+        field.value === document.querySelector(".recoveryPreview").textContent &&
+        document.documentElement.scrollWidth <= innerWidth &&
+        !document.querySelector("input[type=checkbox]").checked &&
+        !JSON.stringify(localStorage).includes(field.value)
+      )
+    }),
+  )
+  await page.keyboard.press("Escape")
+  await preview.waitFor({ state: "detached" })
+  await click("Show passphrase")
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")))
+  await preview.waitFor({ state: "detached" })
+  await click("Show passphrase")
+  await page.clock.fastForward(31000)
+  await preview.waitFor({ state: "detached" })
+  // Keep the disposable passphrase out of locator descriptions and failure logs.
+  const password = await page.evaluate(
+    () => document.querySelector("input[name=password]").value,
+  )
+  const enterPassword = (field) =>
+    page.locator('[name="' + field + '"]').evaluate((node, secret) => {
+      node.value = secret
+    }, password)
+  await enterPassword("confirm")
   await check()
   const [download] = await Promise.all([
     page.waitForEvent("download"),
@@ -109,7 +156,7 @@ try {
   await click("Verify file and create passkey")
   await page.getByText(/Check the Easy Wallet recovery file/).waitFor()
   assert.equal(await stored(), null)
-  await fill("password", password)
+  await enterPassword("password")
   await click("Verify file and create passkey")
   const original = await address()
   assert.match(original, /^terra1/)
@@ -118,7 +165,13 @@ try {
     "pledge-easy-recovery-" + original.slice(-8) + ".json",
   )
   const snapshot = await stored()
-  assert.ok(!snapshot.includes(original) && !snapshot.includes(password))
+  assert.ok(!snapshot.includes(original))
+  assert.ok(
+    await page.evaluate(
+      (secret) => !JSON.stringify(localStorage).includes(secret),
+      password,
+    ),
+  )
   assert.equal(JSON.parse(snapshot).method, "easy")
   await click("Lock wallet")
   await page.reload()
@@ -323,7 +376,7 @@ try {
   await click("Restore Easy Wallet")
   await click("Reveal from recovery file")
   await page.locator('input[type="file"]').setInputFiles(path)
-  await fill("password", password)
+  await enterPassword("password")
   await verify()
   await same(phrase)
   assert.ok((await page.locator(".easyPanel code").textContent()).includes(original))
@@ -332,7 +385,7 @@ try {
   await click("Cancel")
   await key("internal")
   await page.locator('input[type="file"]').setInputFiles(path)
-  await fill("password", password)
+  await enterPassword("password")
   await click("Restore with a new passkey")
   assert.equal(await address(), original)
   await click("Easy Wallet recovery")

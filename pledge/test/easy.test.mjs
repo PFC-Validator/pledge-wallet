@@ -6,6 +6,8 @@ import { wordlist } from "@scure/bip39/wordlists/english.js"
 import { lockAll, recoverAccounts, restoreCollection } from "../account.ts"
 import {
   createRecovery,
+  generateRecoveryPassword,
+  checkRecoveryPassword,
   readRecovery,
   words,
   easyBook,
@@ -13,6 +15,7 @@ import {
   sealWords,
   presets,
 } from "../easyRecovery.ts"
+import { passwordKey } from "../vault.ts"
 import { protection } from "../deviceVault.ts"
 import { encode, decode } from "../passkeys.ts"
 
@@ -43,8 +46,46 @@ test("24-word migration reproduces each supported Easy Wallet account and path w
   assert.throws(() => words(new Uint8Array(32)))
   assert.throws(() => words(new Uint8Array(33).fill(255)))
 })
-test("portable recovery requires the file password, authenticates the preset and keeps raw material out of JSON", async () => {
-  const password = randomUUID()
+test("generated recovery passwords use ten independent words from the bundled list", () => {
+  assert.equal(new Set(wordlist).size, 2048)
+  const first = generateRecoveryPassword()
+  assert.ok(first !== generateRecoveryPassword())
+  const parts = first.split("-")
+  assert.ok(parts.length === 10 && parts.every((word) => wordlist.includes(word)))
+  checkRecoveryPassword(first)
+})
+
+test("new recovery files reject short or predictable passwords, older files still open", async () => {
+  for (const password of [
+    "abcdefghijk",
+    "   too short    ",
+    "1".repeat(25),
+    "-".repeat(24),
+    "passwordpasswordpassword",
+    "correct horse battery staple",
+    "password123456789012345",
+  ])
+    await assert.rejects(createRecovery(password, 0), /unique|easy to guess/)
+  const password = "password1234"
+  const salt = crypto.getRandomValues(new Uint8Array(16))
+  const bytes = crypto.getRandomValues(new Uint8Array(33))
+  bytes[32] = 0
+  const file = JSON.stringify({
+    format: "pledge-wallet/easy-recovery/v1",
+    salt: encode(salt),
+    seal: await sealWords(bytes, await passwordKey(password, salt), false),
+  })
+  const restored = await readRecovery(file, password)
+  try {
+    assert.ok(bytes.every((value, i) => restored[i] === value))
+  } finally {
+    restored.fill(0)
+    bytes.fill(0)
+  }
+})
+
+test("a new file accepts 12 characters, authenticates the preset and keeps raw material out of JSON", async () => {
+  const password = randomUUID().slice(0, 12)
   const { file, name } = await createRecovery(password, 1)
   const bytes = await readRecovery(file, password)
   try {
