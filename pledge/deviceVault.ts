@@ -257,6 +257,10 @@ export async function enrollDevice(
       throw Error("Unlock with the enrolled credential first.")
     lockAll(await restoreCollection(previous, password))
   }
+  const { salt, entry } = await enrollCredential(method, password, signal)
+  return rotate(book, method, salt, [entry])
+}
+async function enrollCredential(method: Method, password: string, signal: AbortSignal) {
   const salt = encode(fresh())
   const base =
     method === "security-key"
@@ -264,7 +268,7 @@ export async function enrollDevice(
       : undefined
   const info = await register(method, [], signal)
   const key = await wrapping(method, salt, info, base, signal)
-  return rotate(book, method, salt, [{ info, key }])
+  return { salt, entry: { info, key } }
 }
 export async function updateDevice(
   book: Collection,
@@ -277,8 +281,26 @@ export async function updateDevice(
   lockAll(auth.book)
   return save(book, auth.policy, auth.root, [auth.root])
 }
+// Credential management never commits unrelated session edits. Reopen the
+// authenticated snapshot only after all prompts, then lock it even on error.
+async function rotateSaved(
+  file: string,
+  root: CryptoKey,
+  method: Method,
+  salt: string,
+  entries: Entry[],
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted()
+  const saved = await read(parse(file), root)
+  try {
+    signal.throwIfAborted()
+    return await rotate(saved, method, salt, entries)
+  } finally {
+    lockAll(saved)
+  }
+}
 export async function changeBackup(
-  book: Collection,
   file: string,
   password: string,
   index: number,
@@ -286,6 +308,7 @@ export async function changeBackup(
 ) {
   const {
     book: old,
+    root,
     entry,
     policy,
     base,
@@ -297,7 +320,7 @@ export async function changeBackup(
   return async () => {
     const info = await register(method, slots, signal)
     const key = await wrapping(method, salt, info, base, signal)
-    return rotate(book, method, salt, [entry, { info, key }])
+    return rotateSaved(file, root, method, salt, [entry, { info, key }], signal)
   }
 }
 
@@ -305,7 +328,6 @@ export async function changeBackup(
 // the verified first assertion, then require the other credential if present.
 // No plaintext password or PRF output is needed during the physical key swap.
 export async function changeProtection(
-  book: Collection,
   file: string,
   password: string,
   method: Method,
@@ -316,8 +338,10 @@ export async function changeProtection(
   if (current !== "passkey" && current !== "security-key")
     throw Error("Expected a credential-protected copy.")
   if (method !== current) {
-    lockAll((await authenticate(file, password, 0, signal)).book)
-    return enrollDevice(book, null, method, nextPassword, signal)
+    const { root, book } = await authenticate(file, password, 0, signal)
+    lockAll(book)
+    const { salt, entry } = await enrollCredential(method, nextPassword, signal)
+    return rotateSaved(file, root, method, salt, [entry], signal)
   }
   if (method !== "security-key") throw Error("Choose a different unlock method.")
   if (password === nextPassword) throw Error("Choose a different wallet password.")
@@ -328,10 +352,11 @@ export async function changeProtection(
   if (!auth.renewed) throw Error("Password change failed.")
   const first = { info: auth.entry.info, key: auth.renewed }
   const other = auth.policy.slots.find((slot) => slot.id !== first.info.id)
-  if (!other) return rotate(book, method, salt, [first])
+  const root = auth.root
+  if (!other) return rotateSaved(file, root, method, salt, [first], signal)
   const { wrapped: _, ...info } = other
   return async () => {
     const key = await wrapping(method, salt, info, base, signal)
-    return rotate(book, method, salt, [first, { info, key }])
+    return rotateSaved(file, root, method, salt, [first, { info, key }], signal)
   }
 }

@@ -40,6 +40,7 @@ export function VaultForm({
   const [action, setAction] = useState("update")
   const backup = action === "backup"
   const changing = action === "password" || action === "switch"
+  const credentialsOnly = backup || changing
   const target =
     action === "switch" && method === "security-key" ? "passkey" : "security-key"
   const [phase, step] = useState<Phase>()
@@ -141,18 +142,19 @@ export function VaultForm({
         !phase &&
         snapshot &&
         !confirm(
-          "Replace the saved copy with all open wallets? Wallets missing from this session will only be available from your separate backups.",
+          credentialsOnly
+            ? "Change access to the previously saved wallets? Unsaved changes will stay in this session only."
+            : "Replace the saved copy with all open wallets? Wallets missing from this session will only be available from your separate backups.",
         )
       )
         return
       if (!current()) throw Error("Setup expired. Try again.")
       let file: string
       if (phase) file = await phase.finish()
-      else if ((backup || changing) && snapshot) {
+      else if (credentialsOnly && snapshot) {
         const result = backup
-          ? await changeBackup(book, snapshot, password, index, signal)
+          ? await changeBackup(snapshot, password, index, signal)
           : await changeProtection(
-              book,
               snapshot,
               currentPassword ? String(data.get("current")) : password,
               target,
@@ -181,7 +183,7 @@ export function VaultForm({
             ? action === "password"
               ? "Wallet password changed. All enrolled keys still work with the new password."
               : target === "passkey"
-                ? "Wallets saved with native passkey unlock."
+                ? "Native passkey enabled for your saved wallets."
                 : "Security key enrolled. Choose Update saved wallets to add a backup key."
             : phase
               ? "Two security keys enrolled. Either key works with your password."
@@ -230,10 +232,11 @@ export function VaultForm({
               {book && (
                 <>
                   <small>
-                    Save every open wallet. Keep a separate recovery phrase or encrypted
-                    backup. We cannot reset access.
+                    {credentialsOnly
+                      ? "Only the last saved copy changes. To keep unsaved edits, save them separately before locking."
+                      : "Save every open wallet. Keep a separate recovery phrase or encrypted backup. We cannot reset access."}
                   </small>
-                  {snapshot && (
+                  {snapshot && !credentialsOnly && (
                     <small>
                       Saving replaces the current copy, including wallets missing from
                       this session.
@@ -338,7 +341,7 @@ export function VaultForm({
                 <small>
                   {action === "password"
                     ? two
-                      ? "Have both keys ready. Verify one, then the other. Both keys stay enrolled."
+                      ? "Have both keys ready. Connect one at a time. Verify the first, then swap keys when prompted. Both stay enrolled."
                       : "Verify your current password and security key. This keeps your key enrolled."
                     : target === "passkey"
                       ? "Verify your current password and key, then create a native passkey. This replaces password and security key access. Your provider may sync the passkey."
