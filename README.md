@@ -165,7 +165,7 @@ The wallet allows up to 12 reviews per minute for each site across its tabs and 
 
 Finish setup, recovery, wallet management, backup, the receive screen or manual transaction entry before starting a new website review. While these screens are open, new prompts are declined immediately. No request is queued for later.
 
-Approval becomes available 750 milliseconds after a review opens. You can always reject immediately. Website and manual reviews expire after two minutes. If the manual review expires, your draft stays available for another review while the wallet remains unlocked. Leaving a flagged ADR-36 message clears its confirmation checkbox.
+Approval becomes available 750 milliseconds after a review opens. You can always reject immediately. Website and manual reviews expire after two minutes. If the manual review expires, your draft stays available for another review while the wallet remains unlocked. Leaving a flagged ADR-36 message or a custom transaction clears its confirmation checkbox.
 
 ### Create or recover an account
 
@@ -248,7 +248,17 @@ The [demo source](pledge/demo.ts) builds a vote using [buildSignDoc](pledge/tran
 
 Under **Connected sites**, choose **Disconnect** beside an origin and chain to revoke that permission across all open pages on the same origin. During transaction or message review, **Reject and disconnect this site** also cancels the pending request and revokes that chain permission across all tabs for the site. **Reject** alone leaves the connection open. Other chains and sites stay connected. **Disconnect all** clears all grants. The extension accepts up to 32 outstanding requests per page, including requests waiting for the popup to open. A site that receives a signature can broadcast it.
 
-Use the connected account’s `algo` to choose the public key type in the single direct signer info. Use `/cosmos.crypto.mldsa65.PubKey` for `ml_dsa_65` and `/cosmos.crypto.secp256k1.PubKey` for `secp256k1`. The provider returns the original signing fields and a Base64 signature. Clients hard-coded to compressed secp256k1 keys need explicit ML-DSA support. Direct signing accepts canonical single-message native transfers, delegations, validator profile edits and v1 or v1beta1 governance votes. A paired claim must contain exactly a validator commission withdrawal followed by a delegator reward withdrawal, both for the connected operator. With secp256k1, `signAmino` and `getOfflineSignerOnlyAmino` support single native transfers, delegations and simple governance votes. Both modes require a supported fee currency. Amounts are shown in base units. Additional transaction message types, IBC and automatic broadcast are unsupported.
+Use the connected account’s `algo` to choose the public key type in the single direct signer info. Use `/cosmos.crypto.mldsa65.PubKey` for `ml_dsa_65` and `/cosmos.crypto.secp256k1.PubKey` for `secp256k1`. The provider returns the original signing fields and a Base64 signature. Clients hard-coded to compressed secp256k1 keys need explicit ML-DSA support. Direct signing accepts canonical single-message native transfers, delegations, validator profile edits and v1 or v1beta1 governance votes. A paired claim must contain exactly a validator commission withdrawal followed by a delegator reward withdrawal, both for the connected operator. With secp256k1, `signAmino` and `getOfflineSignerOnlyAmino` support single native transfers, delegations and simple governance votes. Both modes require a supported fee currency. The site receives the signature and handles submission.
+
+### Custom transactions
+
+On **Wallet**, a connected site can request a single chain-specific message using Direct or Amino. The review shows the type and exact protobuf value in Base64 for Direct or the JSON value for Amino. A Direct `/cosmwasm.wasm.v1.MsgExecuteContract` also shows the contract address, attached funds in base units and JSON payload. Strings with non-ASCII characters use Unicode escapes. Check the network, signer, payload, memo and fee. Decode binary data independently before confirming. A message can authorize future spending even if it attaches no funds. Reject any request you cannot verify. Each custom signature requires a fresh checkbox confirmation.
+
+The wallet still checks the transaction envelope, key, fee currency, gas and sequence. A malformed recognized action cannot fall back to custom signing. The existing paired reward claim remains the only supported multi-message transaction.
+
+### Astroport site swaps
+
+On [Astroport](https://app.astroport.fi/swap?chain=terra), connect via **Keplr** and choose Terra. The wallet can review supported LUNA/USDC.inj requests while the quote form is open. The wallet checks the router, factory and route against Terra RPC data before enabling approval. Review the offer, minimum, fee, recipient, deadline and pools. Check the price independently. A site route can include deprecated USDC.n. If verification fails, reject and request a fresh quote. The site can submit a signed swap.
 
 ### Off-chain messages (ADR-36)
 

@@ -947,7 +947,7 @@ function Wallet() {
   const { prompt, sites, disconnect, disconnectSite, expiredOrigin } = useConnections(
     account,
     expireIfIdle,
-    privateScreen ? "blocked" : panel === "swap" ? "connect" : "all",
+    privateScreen ? "blocked" : panel === "swap" ? "swap" : "all",
   )
   const hub = (account?.hub || account?.custom) && !prompt && !setup && !manage
   const manual = !!chainId && !account?.hub && !account?.custom

@@ -6,6 +6,7 @@ import { rpc, RpcReadError } from "./registry-rpc.ts"
 import { bridgeTx, contractTx } from "./contractTx.ts"
 import { bech32 } from "bech32"
 import { units, unavailable } from "./astroport.ts"
+import { terraEntry, type Hop } from "./siteSwap.ts"
 import { reviewRemaining, reviewLifetime } from "./reviewTime.ts"
 import {
   targets,
@@ -23,7 +24,6 @@ import {
 } from "./bridgeNetworks.ts"
 
 export class BridgeError extends Error {}
-const terraEntry = "terra13jfx06k2zpajtxymdgq2r6mrezzx3ngrhzfe24gdh9mqs8x67lmspee8lp"
 const osmoEntry = "osmo10a3k4hvk37cc4hnxctw4p95fhscd2z6h2rmx0aukc6rm8u9qqx9smfsh7u"
 const orbiter = "noble15xt7kx5mles58vkkfxvf0lq78sw04jajvfgd4d"
 const feeRecipient = "noble1h7al2ky08phtcuwk9tyljcynr3kj2ac7w5jt5a"
@@ -34,7 +34,6 @@ const channelDenom: Record<string, string> = {
   "channel-253": terraAssets["USDC.n"],
   "channel-1": terraAssets.OSMO,
 }
-type Hop = { pool: string; denom_in: string; denom_out: string }
 function check(test: unknown): asserts test {
   if (!test)
     throw new BridgeError(
@@ -549,26 +548,49 @@ async function checkVenue(
     )
     return
   }
+  await verifyTerraRoute(client, q.hops, "bridge")
+}
+
+export async function verifyTerraRoute(
+  client: ReturnType<typeof rpc>,
+  hops: readonly Hop[],
+  via: "bridge" | "skip" | "router",
+) {
   const factory = "terra14x9fr055x5hvr48hzy2t4q7kvjvfttsvxusa4xsdcy702mnzsvuqprer8r"
   const asset = (denom: string) =>
     denom.startsWith("terra1")
       ? { token: { contract_addr: denom } }
       : { native_token: { denom } }
   await Promise.all([
-    client.verifyCode(
-      terraEntry,
-      "3239",
-      "ad769c800f304595d8d5009c88315210d056c6b03beb3e86ab64c216c3ae01e1",
-    ),
-    client.verifyCode(
-      factory,
-      "3108",
-      "363b4859ac08d9acbf2387b864cf74d3f7954ac34b52acae9d9d71c6fdde1dd1",
-    ),
-    ...q.hops.map(async (hop) => {
+    via !== "router" &&
+      client.verifyCode(
+        terraEntry,
+        "3239",
+        "ad769c800f304595d8d5009c88315210d056c6b03beb3e86ab64c216c3ae01e1",
+      ),
+    via === "bridge" &&
+      client.verifyCode(
+        factory,
+        "3108",
+        "363b4859ac08d9acbf2387b864cf74d3f7954ac34b52acae9d9d71c6fdde1dd1",
+      ),
+    ...hops.map(async (hop) => {
       const infos = [asset(hop.denom_in), asset(hop.denom_out)]
+      // Skip still routes through this earlier XYK pool. Pin both its code
+      // and its assets. Bridge quotes always require the current factory pair.
+      const previous =
+        via === "skip" &&
+        hop.pool === "terra1a0druggg6c7u88ps37q03jxuexznjmq0xnhg8c8d7xnfaelq4t0qype5j3"
+      if (previous)
+        await client.verifyCode(
+          hop.pool,
+          "392",
+          "a5155c856cebff4519a63a3acb4985971f3ed98289519cf588a92425464476e1",
+        )
       const pair = JSON.parse(
-        await client.smartText(factory, { pair: { asset_infos: infos } }),
+        previous
+          ? await client.smartText(hop.pool, { pair: {} })
+          : await client.smartText(factory, { pair: { asset_infos: infos } }),
       )
       check(
         pair.contract_addr === hop.pool &&

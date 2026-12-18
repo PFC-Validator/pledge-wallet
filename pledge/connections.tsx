@@ -1,5 +1,8 @@
 import { useReviewReady } from "./reviewDecision"
 import { SignerRows, MemoRow } from "./ReviewRows.tsx"
+import { denoms } from "./bankAssets.ts"
+import { formatAmount } from "./balances.ts"
+import { router, terraEntry, type SiteSwap } from "./siteSwap.ts"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { bech32 } from "bech32"
 import { base64, type Account } from "./account.ts"
@@ -70,7 +73,7 @@ function keyOf(account: Account) {
 export function useConnections(
   account?: Account,
   expireIfIdle?: () => boolean,
-  availability: "all" | "connect" | "blocked" = "all",
+  availability: "all" | "swap" | "blocked" = "all",
 ) {
   const prompts = useRef(availability)
   useLayoutEffect(() => {
@@ -182,7 +185,8 @@ export function useConnections(
               return
             }
             if (req.method === "message") message = reviewMessage(signer, req, network)
-            else if (req.method === "sign") review = reviewDirect(signer, req, network)
+            else if (req.method === "sign")
+              review = reviewDirect(signer, req, network, origin)
             else if (req.method === "amino") review = reviewAmino(signer, req, network)
             else throw Error("Unsupported method.")
           }
@@ -191,7 +195,9 @@ export function useConnections(
           // of context. Existing public-key reads and disconnects still work.
           if (
             prompts.current === "blocked" ||
-            (prompts.current === "connect" && req.method !== "enable")
+            (prompts.current === "swap" &&
+              req.method !== "enable" &&
+              review?.draft.action !== "Astroport swap")
           )
             throw Error("Finish the current wallet task, then try again.")
           limits.start(
@@ -329,8 +335,51 @@ function describe(c: Network["stakeCurrency"]) {
   return c.coinDenom + " (" + c.coinMinimalDenom + ", " + c.coinDecimals + " decimals)"
 }
 
+function SwapDetails({ swap }: { swap: SiteSwap }) {
+  const route = [swap.from, ...swap.hops.map((h) => h.denom_out)]
+  const old = route.includes(denoms["USDC.n"])
+  return (
+    <>
+      <details>
+        <summary>Contract and {swap.hops.length === 1 ? "pool" : "pools"}</summary>
+        <small>
+          {swap.kind === "skip" ? "Skip · Terra Astroport" : "Astroport Router 2.0"}
+        </small>
+        <code>{swap.kind === "skip" ? terraEntry : router}</code>
+        <small>Pay token</small>
+        <code>{swap.from}</code>
+        {swap.hops.map((hop, i) => (
+          <div key={hop.pool}>
+            <small>Pool {i + 1}</small>
+            <code>{hop.pool}</code>
+            <small>Output token</small>
+            <code>{hop.denom_out}</code>
+          </div>
+        ))}
+      </details>
+      {old && <p className="warning">This site’s route includes deprecated USDC.n.</p>}
+    </>
+  )
+}
+
 export function Approval({ prompt, account }: { prompt: Prompt; account?: Account }) {
-  const ready = useReviewReady(prompt)
+  const verify = prompt.review?.verify
+  const [checked, setChecked] = useState<{ prompt: Prompt; height?: bigint }>()
+  useEffect(() => {
+    if (!verify) return
+    const task = new AbortController()
+    verify(task.signal).then(
+      (height) => {
+        if (!task.signal.aborted) setChecked({ prompt, height })
+      },
+      () => {
+        if (!task.signal.aborted) setChecked({ prompt })
+      },
+    )
+    return () => task.abort()
+  }, [prompt, verify])
+  const check = checked?.prompt === prompt ? checked : undefined
+  const ready = useReviewReady(!verify || check?.height ? prompt : undefined)
   const heading = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true })
@@ -340,9 +389,10 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
   const terra = prompt.chainId === terraChain
   const { network, message } = prompt
   // Confirmation belongs to this exact review, even if the next payload is identical.
+  const confirmation = message?.confirmation ?? prompt.review?.confirmation
   const [confirmed, setConfirmed] = useState<symbol>()
   useEffect(() => {
-    if (!message?.confirmation) return
+    if (!confirmation) return
     const reset = () => setConfirmed(undefined)
     window.addEventListener("blur", reset)
     document.addEventListener("visibilitychange", reset)
@@ -350,21 +400,45 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
       window.removeEventListener("blur", reset)
       document.removeEventListener("visibilitychange", reset)
     }
-  }, [message])
-  const needsConfirmation =
-    !!message?.confirmation && confirmed !== message.confirmation
+  }, [confirmation])
+  const needsConfirmation = !!confirmation && confirmed !== confirmation
   const adding = prompt.method === "suggest"
   const signer = chainAccount(account, network)
   if ((d || message) && !signer) return null
   const incompatible = account && !signer
   const target =
-    d?.action === "Send"
+    d?.action === "Send" || d?.action === "Astroport swap"
       ? "Recipient"
       : d?.action === "Vote"
         ? "Proposal ID"
         : "Validator"
   function details(draft: DirectDraft) {
     switch (draft.action) {
+      case "Custom message":
+        return [
+          ["Message type", draft.custom.type],
+          ...(draft.custom.contract
+            ? [
+                ["Contract", draft.custom.contract],
+                ["Attached funds", draft.custom.funds!],
+              ]
+            : []),
+        ]
+      case "Astroport swap": {
+        const s = draft.swap
+        const coin = (amount: string, denom: string) =>
+          formatAmount(amount, 6) + (denom === denoms.LUNA ? " LUNA" : " USDC.inj")
+        return [
+          ["You pay", coin(s.amount, s.from)],
+          ["Minimum received", coin(s.minimum, s.to)],
+          [
+            "Swap timeout",
+            s.kind === "skip"
+              ? new Date(Number(BigInt(String(s.timeout)) / 1000000n)).toISOString()
+              : "None",
+          ],
+        ]
+      }
       case "Edit validator":
         return validatorRows(draft.edit)
       case "Claim commission and rewards":
@@ -478,6 +552,25 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
         </>
       ) : d && signer ? (
         <>
+          {d.action === "Custom message" && (
+            <p role="alert" className="warning">
+              The wallet can’t verify what this message does. Signing may transfer funds
+              or give someone control of your account.
+            </p>
+          )}
+          {verify &&
+            (check?.height ? (
+              <small role="status">
+                Astroport route checked at block {String(check.height)}. Check the
+                minimum against an independent price.
+              </small>
+            ) : check ? (
+              <p role="alert">
+                Could not verify this route. Reject and request a fresh quote.
+              </p>
+            ) : (
+              <p role="status">Checking Astroport contracts and pools on Terra…</p>
+            ))}
           {d.action === "Edit validator" && (
             <p className="warning">
               Review the public validator profile.{" "}
@@ -497,7 +590,7 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
             {[
               ["Action", d.action],
               ["Format", prompt.method === "amino" ? "Amino" : "Direct"],
-              [target, d.target],
+              ...(d.action === "Custom message" ? [] : [[target, d.target]]),
               ...details(d),
               ["Fee", d.fee + " " + d.feeDenom],
               ["Gas limit", d.gas],
@@ -511,11 +604,55 @@ export function Approval({ prompt, account }: { prompt: Prompt; account?: Accoun
             ))}
             <MemoRow memo={d.memo} />
           </dl>
+          {d.action === "Astroport swap" && (
+            <div className="message-body">
+              <SwapDetails swap={d.swap} />
+            </div>
+          )}
+          {d.action === "Custom message" && (
+            <div className="message-body">
+              {d.custom.json !== undefined && (
+                <>
+                  <strong>
+                    {d.custom.contract ? "Contract message" : "Message value"} (JSON)
+                  </strong>
+                  <code className="memo" dir="ltr">
+                    {d.custom.json}
+                  </code>
+                </>
+              )}
+              {d.custom.data !== undefined &&
+                (d.custom.json === undefined ? (
+                  <>
+                    <strong>Message bytes (Base64)</strong>
+                    <code>{d.custom.data || "Empty (0 bytes)"}</code>
+                  </>
+                ) : (
+                  <details>
+                    <summary>Exact message bytes (Base64)</summary>
+                    <code>{d.custom.data}</code>
+                  </details>
+                ))}
+            </div>
+          )}
           <p className="warning">
             {network.id !== rehearsalId
               ? "This site can broadcast the transaction and spend real funds."
               : "This site can broadcast the signed transaction. Other rehearsal networks share this chain ID."}
           </p>
+          {d.action === "Custom message" && (
+            <label className="confirm-message">
+              <input
+                type="checkbox"
+                checked={!!confirmation && confirmed === confirmation}
+                onChange={(event) =>
+                  setConfirmed(event.target.checked ? confirmation : undefined)
+                }
+              />
+              I checked the full message independently and understand what it
+              authorizes.
+            </label>
+          )}
         </>
       ) : (
         <>
