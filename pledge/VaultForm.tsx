@@ -90,7 +90,10 @@ export function VaultForm({
         name === "InvalidStateError"
           ? "This key is already enrolled. Use a different key."
           : e instanceof DOMException
-            ? "Verification cancelled or unavailable. Check the credential and browser support. Your saved copy is unchanged."
+            ? "Verification cancelled or unavailable. Check the credential and browser support." +
+              // Each prompt names one credential. The other key is refused.
+              (two && !phase ? " Choose the key you inserted: Primary or Backup." : "") +
+              " Your saved copy is unchanged."
             : (e as Error).message,
       )
     } finally {
@@ -153,7 +156,9 @@ export function VaultForm({
           phase
             ? "Two security keys enrolled. Either key works with your password."
             : method === "security-key" && !two
-              ? "Security key enrolled. Choose Update saved wallets to add a backup key."
+              ? enrolling
+                ? "Security key enrolled. Choose Update saved wallets to add a backup key."
+                : "Wallets saved. Only one security key is enrolled. Choose Update saved wallets to add a backup key."
               : method === "passkey"
                 ? "Wallets saved with native passkey unlock."
                 : "Wallets encrypted and saved on this device.",
