@@ -35,7 +35,21 @@ fields and messages are untrusted inputs.
   public account for one chain. It must not expose other accounts or grant
   signing authority. Navigation ends that page's grant. Disconnecting a site
   for a chain revokes that permission across tabs for the origin. Account
-  changes, locking and wallet closure end connections and pending approvals.
+  changes, locking and wallet closure end live connections and pending approvals.
+  **Just this page** and the session-only policy require approval on each new
+  page. Cold mode also revokes all grants 30 minutes after the
+  first grant. The timer uses wall and monotonic clocks and is checked before
+  a request and approval. Cold mode alone cannot isolate a key from the device.
+  Hot mode defaults to **Until revoked** on HTTPS. It trusts unencrypted local
+  extension storage for public-account access by account, exact origin and
+  chain. Each page must still call enable. Suggested networks require separate
+  per-page approval and matching network details. Reconnecting after unlock
+  can reveal the selected address without another prompt. A profile compromise
+  or rollback can change or restore permissions. Revoking a saved grant removes
+  it from storage and disconnects matching pages. If the write fails, the wallet
+  stops live access and blocks reconnection for that account in this window.
+  Retry before closing the wallet because old grants can return on restart.
+  No stored permission authorizes a signature.
 - **Signing.** Each signature requires fresh approval in the wallet. Manual
   and site reviews expire after two minutes, including time asleep. Website
   requests must show the requesting origin, network, signer, key type and path.

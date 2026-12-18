@@ -52,6 +52,7 @@ import {
 } from "./account.ts"
 import { Wallets } from "./Wallets"
 import { readSavedCopy, savedWalletsKey } from "./savedCopy"
+import { SitePermissions } from "./SitePermissions"
 import { useConnections, Approval, inExtension } from "./connections"
 import { prepare, chainId, terraChain, votes, type Draft } from "./transaction.ts"
 
@@ -98,6 +99,7 @@ function Copy({ text, label }: { text: string; label: string }) {
 }
 
 type Panel =
+  | "sites"
   | "easy-create"
   | "easy-restore"
   | "easy-access"
@@ -115,6 +117,7 @@ type Panel =
   | "qr"
 
 function AccountPanel({
+  permissions,
   panel,
   setPanel,
   setup,
@@ -127,6 +130,7 @@ function AccountPanel({
   manage,
   title,
 }: {
+  permissions?: React.ReactNode
   book?: Collection
   visible: boolean
   setup: (mode: SetupMode) => void
@@ -455,6 +459,7 @@ function AccountPanel({
                 <Layers />
                 Wallets <ChevronRight className="next" aria-hidden="true" />
               </button>
+              {permissions}
               {!panels.includes("tokens") && (
                 <button className="secondary" onClick={() => setPanel("tokens")}>
                   <Coins /> My tokens{" "}
@@ -920,7 +925,16 @@ function Wallet() {
     change()
     setTimedOut(true)
   })
-  const { prompt, sites, disconnect, disconnectSite, expiredOrigin } = useConnections(
+  const {
+    prompt,
+    sites,
+    disconnect,
+    disconnectSite,
+    expiredOrigin,
+    settings,
+    until,
+    policyError,
+  } = useConnections(
     account,
     expireIfIdle,
     privateScreen ? "blocked" : panel === "swap" ? "swap" : "all",
@@ -951,6 +965,21 @@ function Wallet() {
     window.addEventListener("pagehide", clear)
     return () => window.removeEventListener("pagehide", clear)
   }, [book])
+  const permissionsRef = useRef<HTMLButtonElement>(null)
+  const permissionsButton =
+    inExtension && account ? (
+      <button
+        type="button"
+        className="secondary"
+        ref={permissionsRef}
+        aria-label="Site permissions"
+        onClick={() => setPanel("sites")}
+      >
+        <ShieldCheck aria-hidden="true" /> Site permissions
+        <span className="siteCount">{new Set(sites.map((s) => s.origin)).size}</span>
+        <ChevronRight className="next" aria-hidden="true" />
+      </button>
+    ) : undefined
   function showWallets() {
     prompt?.decide(false)
     setManage(true)
@@ -1011,6 +1040,7 @@ function Wallet() {
                 (chainId || (inExtension ? "Connect a dApp" : "Account management")))}
           </code>
         </div>
+        {policyError && <p role="alert">{policyError}</p>}
         {expiredOrigin && !setup && !manage && !timedOut && (
           <div className="idle-notice" role="status">
             <span>
@@ -1031,8 +1061,8 @@ function Wallet() {
           <div className="idle-notice" role="status">
             <LockKeyhole aria-hidden="true" />
             <span>
-              Wallet locked after {idleMinutes} minutes of inactivity. All sites
-              disconnected.
+              Wallet locked after {idleMinutes} minutes of inactivity. Live connections
+              ended. Saved permissions remain.
             </span>
           </div>
         )}
@@ -1067,7 +1097,12 @@ function Wallet() {
         )}
         {!setup && !manage && prompt && (
           <>
-            <Approval prompt={prompt} account={account} />
+            <Approval
+              prompt={prompt}
+              account={account}
+              mode={settings.mode}
+              until={until}
+            />
             {account && (
               <button className="sub wide" onClick={showWallets}>
                 Reject and switch account
@@ -1080,8 +1115,24 @@ function Wallet() {
           key={session}
           hidden={!!setup || manage || panel === "tokens"}
         >
-          <div hidden={(!!prompt && !!account) || compose}>
+          {panel === "sites" && account && (
+            <SitePermissions
+              address={account.address}
+              sites={sites}
+              mode={settings.mode}
+              setMode={settings.setMode}
+              until={until}
+              revoke={disconnectSite}
+              revokeAll={disconnect}
+              back={() => {
+                setPanel("home")
+                requestAnimationFrame(() => permissionsRef.current?.focus())
+              }}
+            />
+          )}
+          <div hidden={(!!prompt && !!account) || compose || panel === "sites"}>
             <AccountPanel
+              permissions={permissionsButton}
               panel={panel}
               setPanel={setPanel}
               manage={showWallets}
@@ -1094,42 +1145,10 @@ function Wallet() {
               selectBook={setBook}
               onChange={change}
             />
-            {inExtension && account && panel === "home" && (
-              <>
-                {manual && (
-                  <button className="wide" onClick={() => setCompose(true)}>
-                    New transaction <ArrowRight />
-                  </button>
-                )}
-                {!!sites.length && (
-                  <section className="connections">
-                    <strong>Connected sites</strong>
-                    {sites.map((site) => (
-                      <div className="siteGrant" key={site.origin + " " + site.chainId}>
-                        <div>
-                          <code>{site.origin}</code>
-                          <small>
-                            {site.chainId}
-                            {site.pages > 1 ? " · " + site.pages + " pages" : ""}
-                          </small>
-                        </div>
-                        <button
-                          className="sub"
-                          aria-label={
-                            "Disconnect " + site.origin + " on " + site.chainId
-                          }
-                          onClick={() => disconnectSite(site)}
-                        >
-                          Disconnect
-                        </button>
-                      </div>
-                    ))}
-                    <button className="sub" onClick={disconnect}>
-                      Disconnect all
-                    </button>
-                  </section>
-                )}
-              </>
+            {inExtension && account && panel === "home" && manual && (
+              <button className="wide" onClick={() => setCompose(true)}>
+                New transaction <ArrowRight />
+              </button>
             )}
           </div>
           {hub && !inExtension && (

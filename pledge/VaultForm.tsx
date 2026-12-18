@@ -475,7 +475,7 @@ export function VaultForm({
           onClick={() => {
             if (
               confirm(
-                "Remove this extension’s encrypted copy? You’ll need a separate backup or recovery words. This does not delete credentials from your authenticator.",
+                "Remove this extension’s encrypted copy? You’ll need a separate backup or recovery words. Saved site permissions and credentials on your authenticator will remain.",
               )
             )
               void run(async (signal) => {
