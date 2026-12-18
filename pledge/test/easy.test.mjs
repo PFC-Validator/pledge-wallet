@@ -45,10 +45,19 @@ test("24-word migration reproduces each supported Easy Wallet account and path w
 })
 test("portable recovery requires the file password, authenticates the preset and keeps raw material out of JSON", async () => {
   const password = randomUUID()
-  const file = await createRecovery(password, 1)
+  const { file, name } = await createRecovery(password, 1)
   const bytes = await readRecovery(file, password)
   try {
     assert.equal(bytes[32], 1)
+    const book = await easyBook(bytes)
+    try {
+      assert.equal(
+        name,
+        "pledge-easy-recovery-" + book.active.address.slice(-8) + ".json",
+      )
+    } finally {
+      lockAll(book)
+    }
     for (const value of [
       password,
       words(bytes),

@@ -9,7 +9,7 @@ import { LocalTokens } from "./LocalTokens"
 import { useReviewReady } from "./reviewDecision"
 import { reviewRemaining } from "./reviewTime"
 import { VaultForm } from "./VaultForm"
-import { protection, isEasyAccount } from "./deviceVault.ts"
+import { protection, hasEasyRoot } from "./deviceVault.ts"
 import { EasyWallet, SpendingWarning } from "./EasyWallet"
 import { takeFormData } from "./privateForm"
 import { idleMinutes, useIdleLock } from "./idle"
@@ -176,7 +176,9 @@ function AccountPanel({
   const [snapshot, setSnapshot] = useState(readSavedCopy)
   const saved = snapshot != null
   const policy = protection(snapshot)
-  const easy = policy?.method === "easy" && isEasyAccount(book)
+  const easy = policy?.method === "easy"
+  const easySetup =
+    inExtension && visible && __EXTENSION_PROTOCOL__ === "chrome-extension:"
   useEffect(() => {
     if (!inExtension || panel !== "home") return
     const refresh = (event?: StorageEvent) => {
@@ -354,7 +356,7 @@ function AccountPanel({
         {panel === "home" &&
           (!account ? (
             <>
-              {inExtension && visible && snapshot === null && (
+              {easySetup && snapshot === null && (
                 <button onClick={() => setPanel("easy-create")}>
                   <Plus />
                   Create Easy Wallet
@@ -374,7 +376,7 @@ function AccountPanel({
                 </button>
               )}
               <button
-                className={saved || (inExtension && visible) ? "secondary" : undefined}
+                className={saved || easySetup ? "secondary" : undefined}
                 disabled={busy}
                 onClick={() => setup("create")}
               >
@@ -429,7 +431,7 @@ function AccountPanel({
                   manage={() => setPanel("chains")}
                 />
               )}
-              {easy && (
+              {easy && hasEasyRoot(book) ? (
                 <button
                   className="secondary"
                   onClick={() => {
@@ -441,6 +443,13 @@ function AccountPanel({
                   Easy Wallet recovery
                   <ChevronRight className="next" />
                 </button>
+              ) : (
+                easy && (
+                  <small>
+                    To manage Easy Wallet recovery, lock and unlock the saved copy. Save
+                    any unsaved changes separately first.
+                  </small>
+                )
               )}
               <button onClick={manage}>
                 <Layers />

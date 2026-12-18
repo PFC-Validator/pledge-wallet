@@ -2,7 +2,7 @@
 // The last byte records the initial account preset. No BIP39 passphrase.
 import { entropyToMnemonic } from "@scure/bip39"
 import { wordlist } from "@scure/bip39/wordlists/english.js"
-import { addAccount, rootFromPhrase, type Selection } from "./account.ts"
+import { addAccount, lockAll, rootFromPhrase, type Selection } from "./account.ts"
 import { decode, encode } from "./passkeys.ts"
 import { passwordKey } from "./vault.ts"
 
@@ -103,11 +103,20 @@ export async function createRecovery(password: string, preset: number) {
   const bytes = random(33)
   bytes[32] = preset
   try {
-    return JSON.stringify({
+    const file = JSON.stringify({
       format: recoveryFormat,
       salt: encode(salt),
       seal: await sealWords(bytes, by, false),
     })
+    const book = await easyBook(bytes)
+    try {
+      return {
+        file,
+        name: "pledge-easy-recovery-" + book.active.address.slice(-8) + ".json",
+      }
+    } finally {
+      lockAll(book)
+    }
   } finally {
     bytes.fill(0)
   }

@@ -26,14 +26,9 @@ import {
 } from "./passkeys.ts"
 
 const easyRoots = new WeakSet<object>()
-export function isEasyAccount(book?: Collection) {
-  const first = book?.groups[0]
-  return !!(
-    book &&
-    first?.root &&
-    easyRoots.has(first.root) &&
-    first.accounts.includes(book.active)
-  )
+export function hasEasyRoot(book?: Collection) {
+  const root = book?.groups[0]?.root
+  return !!root && easyRoots.has(root)
 }
 const format = "pledge-wallet/device/v3"
 type Slot = CredentialInfo & { wrapped: string }
@@ -329,29 +324,30 @@ function checkEasyRoot(book: Collection, previous: Collection) {
 async function saveEasy(
   book: Collection,
   salt: string,
-  entry: Entry,
+  entries: Entry[],
   bytes: Uint8Array<ArrayBuffer>,
 ) {
   const root = await crypto.subtle.generateKey({ name: "AES-KW", length: 256 }, true, [
     "wrapKey",
     "unwrapKey",
   ])
-  const wrapped = await wrap(root, entry.key)
   const recovery = await sealWords(bytes, root)
-  const check = await unwrap(wrapped, entry.key)
-  const verified = await openWords(recovery, check)
-  try {
-    if (!verified.every((b, i) => b === bytes[i]))
-      throw Error("Recovery verification failed.")
-  } finally {
-    verified.fill(0)
+  const slots: Slot[] = [],
+    checks: CryptoKey[] = []
+  for (const { info, key } of entries) {
+    const wrapped = await wrap(root, key)
+    const check = await unwrap(wrapped, key)
+    const verified = await openWords(recovery, check)
+    try {
+      if (!verified.every((b, i) => b === bytes[i]))
+        throw Error("Recovery verification failed.")
+    } finally {
+      verified.fill(0)
+    }
+    slots.push({ ...info, wrapped })
+    checks.push(check)
   }
-  return save(
-    book,
-    { format, method: "easy", salt, slots: [{ ...entry.info, wrapped }], recovery },
-    root,
-    [check],
-  )
+  return save(book, { format, method: "easy", salt, slots, recovery }, root, checks)
 }
 
 export async function enrollEasy(bytes: Uint8Array<ArrayBuffer>, signal: AbortSignal) {
@@ -360,7 +356,7 @@ export async function enrollEasy(bytes: Uint8Array<ArrayBuffer>, signal: AbortSi
     const salt = encode(fresh())
     const info = await register("passkey", [], signal)
     const key = await wrapping("passkey", salt, info, undefined, signal, true)
-    const file = await saveEasy(book, salt, { info, key }, bytes)
+    const file = await saveEasy(book, salt, [{ info, key }], bytes)
     easyRoots.add(book.groups[0].root!)
     return { file, book }
   } catch (error) {
@@ -369,37 +365,81 @@ export async function enrollEasy(bytes: Uint8Array<ArrayBuffer>, signal: AbortSi
   }
 }
 
-// Require the platform passkey to change access. Each external credential
-// can independently unlock the copy, including for revealing recovery words.
+// Only re-encrypt the previously saved collection. Keep no extra decrypted
+// collection open during additional prompts. Rotation requires fresh PRF
+// output from each credential that will survive the change.
+type KeyChange =
+  | { action: "add" }
+  | { action: "remove"; keep: number }
+  | { action: "replace"; keep: number }
 export async function editEasyKeys(
   book: Collection,
   file: string,
-  remove: boolean,
+  change: KeyChange,
   signal: AbortSignal,
 ) {
-  const auth = await authenticate(file, "", 0, signal)
+  const keep = change.action === "add" ? 0 : change.keep
+  const copy = parse(file)
+  if (
+    copy.method !== "easy" ||
+    !copy.slots[keep] ||
+    (change.action === "replace" && keep === 0) ||
+    (change.action === "remove" && copy.slots.length <= (keep ? 2 : 1))
+  )
+    throw Error("Choose an enrolled security key.")
+  const auth = await authenticate(
+    file,
+    "",
+    change.action === "replace" ? keep : 0,
+    signal,
+  )
   lockAll(auth.book)
   checkEasyRoot(book, auth.book)
   const { policy, entry } = auth
   if (policy.method !== "easy") throw Error("Expected an Easy Wallet.")
   const { slots, salt, recovery } = policy
-  if (remove) {
+  const enroll = async (method: Method) => {
+    const info = await register(method, slots, signal)
+    const key = await wrapping(method, salt, info, undefined, signal, true)
+    return { info, key }
+  }
+  let entries: Entry[] = [entry]
+  if (change.action === "add") {
+    if (slots.length >= 3) throw Error("Two security keys already enrolled.")
+    const { info, key } = await enroll("security-key")
+    // Rewrap inside Web Crypto only after verifying the existing snapshot.
+    const wrapped = await wrap(await unwrap(slots[0].wrapped, entry.key, true), key)
+    const saved = await read(copy, auth.root)
+    try {
+      return await save(
+        saved,
+        { ...policy, slots: [...slots, { ...info, wrapped }] },
+        auth.root,
+        [auth.root, await unwrap(wrapped, key)],
+      )
+    } finally {
+      lockAll(saved)
+    }
+  }
+  if (change.action === "replace") {
+    entries = [await enroll("passkey"), entry]
+  } else if (keep) {
+    const survivor = await authenticate(file, "", keep, signal)
+    lockAll(survivor.book)
+    entries.push(survivor.entry)
+  }
+  signal.throwIfAborted()
+  const saved = await read(copy, auth.root)
+  try {
     const bytes = await openWords(recovery, auth.root)
     try {
-      return await saveEasy(book, salt, entry, bytes)
+      return await saveEasy(saved, salt, entries, bytes)
     } finally {
       bytes.fill(0)
     }
+  } finally {
+    lockAll(saved)
   }
-  if (slots.length >= 3) throw Error("Two security keys already enrolled.")
-  const info = await register("security-key", slots, signal)
-  const key = await wrapping("security-key", salt, info, undefined, signal, true)
-  // Rewrap inside Web Crypto only after verifying the existing snapshot.
-  const wrapped = await wrap(await unwrap(slots[0].wrapped, entry.key, true), key)
-  return save(book, { ...policy, slots: [...slots, { ...info, wrapped }] }, auth.root, [
-    auth.root,
-    await unwrap(wrapped, key),
-  ])
 }
 
 export async function revealEasy(

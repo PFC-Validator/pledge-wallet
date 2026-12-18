@@ -93,6 +93,7 @@ type Action =
   | "reveal"
   | "add"
   | "remove"
+  | "replace"
 export function EasyWallet({
   screen,
   book,
@@ -113,30 +114,34 @@ export function EasyWallet({
   const [index, select] = useState(0)
   const [busy, working] = useState(false)
   const [error, fail] = useState("")
+  const [notice, report] = useState("")
   const [visible, show] = useState(false)
   const [path, describe] = useState("")
   const pending = useRef<AbortController | null>(null)
-  const file = useRef("")
+  const file = useRef({ name: "", file: "" })
   const heading = useRef<HTMLHeadingElement>(null)
   const list = useRef<HTMLOListElement>(null)
   const timer = useRef<number | undefined>(undefined)
   const revealing = action === "file-words" || action === "reveal"
   const needsFile =
     action === "verify" || action === "restore" || action === "file-words"
-  const blockedRestore = action === "restore" && snapshot !== null
-  const changing = action === "add" || action === "remove"
-  const active = book?.active
+  const enrollment = __EXTENSION_PROTOCOL__ === "chrome-extension:"
+  const blockedRestore = action === "restore" && (snapshot !== null || !enrollment)
+  const changing = action === "add" || action === "remove" || action === "replace"
   const first = book?.groups[0]
+  const active =
+    book && first?.accounts.includes(book.active) ? book.active : first?.accounts[0]
 
   function clear() {
     clearTimeout(timer.current)
     list.current?.replaceChildren()
     show(false)
   }
-  function navigate(next: Action) {
+  function navigate(next: Action, keep = 0) {
     clear()
     fail("")
-    select(0)
+    report("")
+    select(keep)
     go(next)
   }
   useLayoutEffect(() => {
@@ -159,7 +164,7 @@ export function EasyWallet({
       pending.current?.abort()
       clearTimeout(timer.current)
       list.current?.replaceChildren()
-      file.current = ""
+      file.current = { name: "", file: "" }
       window.removeEventListener("storage", changed)
       window.removeEventListener("blur", hide)
       window.removeEventListener("pagehide", hide)
@@ -198,7 +203,7 @@ export function EasyWallet({
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending.current || visible || action === "manage") return
+    if (pending.current || visible || action === "manage" || blockedRestore) return
     const data = takeFormData(event.currentTarget)
     const password = String(data.get("password") ?? "")
     const controller = new AbortController()
@@ -219,14 +224,14 @@ export function EasyWallet({
         const backup = await createRecovery(password, Number(data.get("preset")))
         check()
         file.current = backup
-        download("pledge-easy-recovery.json", backup)
+        download(backup.name, backup.file)
         navigate("verify")
       } else if (needsFile) {
         const input = data.get("file")
         if (!(input instanceof File) || input.size > 1024)
           throw Error("Choose your Easy Wallet recovery file.")
         const contents = await input.text()
-        if (action === "verify" && file.current !== contents)
+        if (action === "verify" && file.current.file !== contents)
           throw Error("Choose the file you just downloaded for this wallet.")
         const bytes = await readRecovery(contents, password)
         try {
@@ -261,19 +266,32 @@ export function EasyWallet({
         }
       } else if (book && snapshot) {
         if (action === "reveal") {
-          if (!first?.accounts.includes(book.active))
-            throw Error("Select an Easy Wallet account.")
+          if (!active) throw Error("Select an Easy Wallet account.")
           const phrase = await revealEasy(book, snapshot, index, signal)
           await focused(signal)
           check()
-          display(phrase, book.active.label + " · " + book.active.path)
+          display(phrase, active.label + " · " + active.path)
         } else if (changing) {
-          const next = await editEasyKeys(book, snapshot, action === "remove", signal)
+          const next = await editEasyKeys(
+            book,
+            snapshot,
+            action === "add" ? { action } : { action, keep: index },
+            signal,
+          )
           check()
           if (!(await updateSavedCopy(snapshot, next, current)))
             throw Error("Setup expired.")
           saved(next)
           navigate("manage")
+          report(
+            action === "replace"
+              ? "Native passkey replaced. Your verified security key is key 1."
+              : action === "add"
+                ? "Security key added."
+                : index
+                  ? "Security key removed. The remaining key is now key 1."
+                  : "All security keys removed.",
+          )
         }
       }
     } catch (e) {
@@ -302,7 +320,12 @@ export function EasyWallet({
     reveal: "Reveal seed phrase",
     "file-words": "Reveal from recovery file",
     add: "Add a security key",
-    remove: "Remove security keys",
+    remove: index
+      ? "Remove security key " + (3 - index)
+      : count === 3
+        ? "Remove both security keys"
+        : "Remove security key 1",
+    replace: "Replace native passkey",
   }
   return (
     <section className="easyPanel" translate="no">
@@ -341,6 +364,7 @@ export function EasyWallet({
                 {count > 1 ? " or an enrolled security key" : ""}. Keep your recovery
                 file and its password separate.
               </p>
+              {notice && <p role="status">{notice}</p>}
               <small>Security keys enrolled · {count - 1} of 2</small>
               {count < 3 && (
                 <button className="secondary" onClick={() => navigate("add")}>
@@ -349,9 +373,27 @@ export function EasyWallet({
                 </button>
               )}
               {count > 1 && (
-                <button className="sub" onClick={() => navigate("remove")}>
-                  Remove security keys
-                </button>
+                <>
+                  <button className="secondary" onClick={() => navigate("replace", 1)}>
+                    <Fingerprint />
+                    Replace native passkey
+                  </button>
+                  {count === 3 && (
+                    <>
+                      <button className="sub" onClick={() => navigate("remove", 2)}>
+                        Remove security key 1
+                      </button>
+                      <button className="sub" onClick={() => navigate("remove", 1)}>
+                        Remove security key 2
+                      </button>
+                    </>
+                  )}
+                  <button className="sub" onClick={() => navigate("remove")}>
+                    {count === 3
+                      ? "Remove both security keys"
+                      : "Remove security key 1"}
+                  </button>
+                </>
               )}
               <button onClick={() => navigate("reveal")}>Reveal seed phrase</button>
             </>
@@ -390,11 +432,12 @@ export function EasyWallet({
                     device may prompt twice. Keep the file somewhere safe outside this
                     browser.
                   </p>
+                  <code>{file.current.name}</code>
                   <button
                     type="button"
                     disabled={busy}
                     className="sub"
-                    onClick={() => download("pledge-easy-recovery.json", file.current)}
+                    onClick={() => download(file.current.name, file.current.file)}
                   >
                     Download again
                   </button>
@@ -406,11 +449,18 @@ export function EasyWallet({
                     The original file restores your Easy Wallet. Add any later accounts
                     again at their original paths. Other wallets need their own backups.
                   </p>
-                  {snapshot !== null && (
+                  {!enrollment ? (
                     <p className="warning">
-                      This profile already holds saved wallets. Use an empty profile to
-                      restore with a new passkey, or reveal the words here.
+                      Passkey setup requires the Chromium extension. You can still
+                      reveal the words here with your file and password.
                     </p>
+                  ) : (
+                    snapshot !== null && (
+                      <p className="warning">
+                        This profile already holds saved wallets. Use an empty profile
+                        to restore with a new passkey, or reveal the words here.
+                      </p>
+                    )
                   )}
                   <button
                     type="button"
@@ -424,14 +474,53 @@ export function EasyWallet({
               )}
               {changing && (
                 <>
-                  <p>
-                    {action === "add"
-                      ? "Verify the native passkey first, then insert a different PRF-capable FIDO2 key. Each key can unlock all saved wallets and reveal the Easy Wallet words with its own PIN or biometric check."
-                      : "Verify the native passkey to remove all security keys from this copy. You can enroll replacements later. Old copies keep their previous access."}
-                  </p>
+                  {action === "add" ? (
+                    <p>
+                      Verify the native passkey first, then insert a different
+                      PRF-capable FIDO2 key. Each key can unlock all saved wallets and
+                      reveal the Easy Wallet words with its own PIN or biometric check.
+                      It can also replace your native passkey.
+                    </p>
+                  ) : action === "replace" ? (
+                    <>
+                      <p>
+                        Verify an enrolled security key, then create and verify a new
+                        native passkey. The old passkey loses access to this copy.
+                      </p>
+                      {count === 3 && (
+                        <>
+                          <label>
+                            Security key to keep
+                            <select
+                              value={index}
+                              onChange={(e) => select(Number(e.target.value))}
+                              disabled={busy}
+                            >
+                              <option value={1}>Security key 1</option>
+                              <option value={2}>Security key 2</option>
+                            </select>
+                          </label>
+                          <p className="warning">
+                            This also removes security key {3 - index}. The key you keep
+                            becomes key 1. You can add another key later.
+                          </p>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <p className="warning">
+                      {index
+                        ? "Verify the native passkey, then security key " +
+                          index +
+                          ". This removes key " +
+                          (3 - index) +
+                          " and keeps the verified key as key 1."
+                        : "Verify the native passkey to remove all security keys from this copy. Only the native passkey will unlock it."}
+                    </p>
+                  )}
                   <small>
-                    Keep a separate recovery file. Changing keys also saves your open
-                    collection.
+                    Changes apply to the saved copy only. Unsaved wallet edits stay
+                    unsaved. Old copies keep their previous access.
                   </small>
                 </>
               )}
@@ -443,6 +532,12 @@ export function EasyWallet({
                   </p>
                   {action === "reveal" && active && (
                     <>
+                      {active !== book?.active && (
+                        <p>
+                          These words belong to the original Easy Wallet. The selected
+                          wallet has a different backup.
+                        </p>
+                      )}
                       <div className="easyAccount">
                         <strong>
                           {first?.name} · {active.label}
@@ -509,7 +604,7 @@ export function EasyWallet({
               )}
               {(revealing || action === "create" || changing) && (
                 <label className="remember">
-                  <input required type="checkbox" disabled={busy} />
+                  <input key={index} required type="checkbox" disabled={busy} />
                   {revealing
                     ? "My screen is private. I understand anyone with these words can take my funds."
                     : changing
@@ -528,7 +623,9 @@ export function EasyWallet({
                       : revealing
                         ? "Verify and reveal words"
                         : changing
-                          ? "Verify passkey"
+                          ? action === "replace"
+                            ? "Verify security key"
+                            : "Verify passkey"
                           : action === "verify"
                             ? "Verify file and create passkey"
                             : "Restore with a new passkey"}

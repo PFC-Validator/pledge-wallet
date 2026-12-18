@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { chromium } from "playwright"
+import { createTestWallet } from "./setup.mjs"
 const dir = fileURLToPath(new URL("../dist/extension", import.meta.url))
 const context = await chromium.launchPersistentContext("", {
   channel: "chromium",
@@ -112,6 +113,10 @@ try {
   await click("Verify file and create passkey")
   const original = await address()
   assert.match(original, /^terra1/)
+  assert.equal(
+    download.suggestedFilename(),
+    "pledge-easy-recovery-" + original.slice(-8) + ".json",
+  )
   const snapshot = await stored()
   assert.ok(!snapshot.includes(original) && !snapshot.includes(password))
   assert.equal(JSON.parse(snapshot).method, "easy")
@@ -132,7 +137,35 @@ try {
   assert.equal(await list.count(), 0)
   await click("Easy Wallet recovery")
   await click("Reveal seed phrase")
-  await verify()
+  // Model a native sheet holding focus after WebAuthn resolves.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hasFocus", {
+      configurable: true,
+      value() {
+        window.waitingForFocus = true
+        return false
+      },
+    })
+  })
+  await check()
+  await click("Verify and reveal words")
+  await page.waitForFunction(() => window.waitingForFocus)
+  assert.equal(await list.count(), 0)
+  await page.clock.fastForward(2100)
+  await page.getByText("Return to the wallet and verify again.").waitFor()
+  assert.equal(await list.count(), 0)
+  await page.evaluate(() => {
+    window.waitingForFocus = false
+  })
+  await check()
+  await click("Verify and reveal words")
+  await page.waitForFunction(() => window.waitingForFocus)
+  assert.equal(await list.count(), 0)
+  await page.evaluate(() => {
+    delete document.hasFocus
+    window.dispatchEvent(new Event("focus"))
+  })
+  await list.first().waitFor()
   assert.equal(await list.count(), 24)
   const phrase = await read()
   assert.ok(
@@ -148,6 +181,24 @@ try {
   await hidden()
   await click("Cancel")
   await page.setViewportSize({ width: 960, height: 900 })
+  await click("Back")
+  await click("Wallets")
+  await click("Rename Easy Wallet")
+  await fill("name", "Unsaved change")
+  await click("Save name")
+  await click("Wallets")
+  await click("Add wallet")
+  await createTestWallet(page, true)
+  assert.notEqual(await address(), original)
+  await page.getByText(/Think coffee or dinner/).waitFor()
+  await click("Easy Wallet recovery")
+  await click("Reveal seed phrase")
+  await page.getByText(/The selected wallet has a different backup/).waitFor()
+  assert.equal(await page.locator(".easyAccount code").first().textContent(), original)
+  await verify()
+  await same(phrase)
+  await click("Hide words")
+  await click("Cancel")
   const one = await key()
   await click("Add a security key")
   await check()
@@ -160,6 +211,12 @@ try {
   await click("Verify passkey")
   await page.getByText(/Security keys enrolled · 2/).waitFor()
   await inspect("keys")
+  const twoKeys = JSON.parse(await stored())
+  await click("Replace native passkey")
+  await page.getByLabel("Security key to keep").selectOption("2")
+  await page.getByText(/This also removes security key 1/).waitFor()
+  await inspect("replace-two")
+  await click("Cancel")
   await click("Back")
   await click("Lock wallet")
   await presence(native, false)
@@ -169,13 +226,57 @@ try {
   assert.equal(await address(), original)
   await click("Easy Wallet recovery")
   await click("Reveal seed phrase")
+  await page.getByText(/Easy Wallet ·/).waitFor()
   await page.getByLabel("Verify with").selectOption("2")
   await verify()
   await same(phrase)
   await click("Hide words")
   await click("Cancel")
   await presence(native, true)
-  await click("Remove security keys")
+  await page.setViewportSize({ width: 360, height: 820 })
+  await click("Remove security key 1")
+  await inspect("remove-one")
+  await check()
+  await click("Verify passkey")
+  await page.getByText(/Security keys enrolled · 1/).waitFor()
+  const kept = JSON.parse(await stored())
+  assert.deepEqual(
+    kept.slots.map((s) => s.id),
+    [twoKeys.slots[0].id, twoKeys.slots[2].id],
+  )
+  assert.notEqual(kept.slots[0].wrapped, twoKeys.slots[0].wrapped)
+  assert.notEqual(kept.recovery.data, twoKeys.recovery.data)
+  await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: native })
+  await click("Back")
+  await click("Lock wallet")
+  await click("Unlock saved wallets")
+  await page.getByLabel("Verify with").selectOption("1")
+  await click("Unlock account")
+  assert.equal(await address(), original)
+  const replacement = await key("internal")
+  await click("Easy Wallet recovery")
+  await button("Replace native passkey").press("Enter")
+  await inspect("replace-one")
+  await check()
+  await click("Verify security key")
+  await page.getByText(/Native passkey replaced/).waitFor()
+  await page.getByText(/Security keys enrolled · 1/).waitFor()
+  const replaced = JSON.parse(await stored())
+  assert.notEqual(replaced.slots[0].id, kept.slots[0].id)
+  assert.equal(replaced.slots[1].id, kept.slots[1].id)
+  assert.notEqual(replaced.slots[1].wrapped, kept.slots[1].wrapped)
+  await click("Back")
+  await click("Lock wallet")
+  await click("Unlock saved wallets")
+  await click("Unlock with passkey")
+  assert.equal(await address(), original)
+  await click("Easy Wallet recovery")
+  await click("Reveal seed phrase")
+  await verify()
+  await same(phrase)
+  await click("Hide words")
+  await click("Cancel")
+  await click("Remove security key 1")
   await check()
   await click("Verify passkey")
   await page.getByText(/Security keys enrolled · 0/).waitFor()
@@ -186,7 +287,9 @@ try {
   await click("Lock wallet")
   await click("Unlock saved wallets")
   await click("Forget saved wallets")
-  await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: native })
+  await cdp.send("WebAuthn.removeVirtualAuthenticator", {
+    authenticatorId: replacement,
+  })
   await click("Restore Easy Wallet")
   await click("Reveal from recovery file")
   await page.locator('input[type="file"]').setInputFiles(path)

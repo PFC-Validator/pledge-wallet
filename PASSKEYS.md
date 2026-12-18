@@ -8,16 +8,23 @@ Pledge creates a wallet from independent randomness or restores your existing re
 
 ### Set up without writing down words
 
-1. Open **Create Easy Wallet** in an extension profile with no saved collection. Use a separate profile to keep an existing collection intact. Choose a first account and a unique recovery file password of at least 12 characters.
-2. Download `pledge-easy-recovery.json`. Store a copy outside the browser and keep its password separately. The file is encrypted locally. Pledge does not upload it or reset passwords.
+1. Open **Create Easy Wallet** in a Chromium extension profile with no saved collection. Use a separate profile to keep an existing collection intact. Choose a first account and a unique recovery file password of at least 12 characters.
+2. Download `pledge-easy-recovery-xxxxxxxx.json`. The last eight characters in the name identify the first account’s address. Treat the filename as a hint and compare the full address after recovery. Store a copy outside the browser and keep its password separately. The file is encrypted locally. Pledge does not upload it or reset passwords.
 3. Choose the same file and re-enter the password. Register and verify a native passkey. The wallet saves only after the backup check and credential verification succeed.
 4. Lock and test **Unlock saved wallets**. Optionally choose **Easy Wallet recovery → Add a security key** and verify the native passkey before adding a PRF-capable FIDO2 key. Repeat with a second key. Each enrolled key independently unlocks the whole saved collection and can reveal the Easy Wallet words after user verification. This mode has no wallet password prompt. The recovery file password protects the file only.
-5. To retire a lost key, use the native passkey to **Remove security keys**, then add the keys you still trust. Old copies remain usable with their old credentials. If a seed or signing key was exposed, create a new wallet and move the funds.
+
+### Change credentials
+
+In **Easy Wallet recovery**, changes affect the last saved collection. Unsaved edits stay in the open session and disappear on lock unless you explicitly save them. Keep a separate recovery file. Old copies remain usable with their old credentials. If a seed or signing key was exposed, create a new wallet and move the funds.
+
+- **I lost a security key.** Select **Remove security key 1** or **Remove security key 2**. Verify your native passkey and the remaining key. It becomes security key 1. If both keys are unavailable, choose **Remove both security keys** and verify the native passkey. Removing all keys leaves only native passkey access on this copy.
+- **I lost the native passkey.** Unlock with an enrolled security key. Choose **Replace native passkey** and verify the security key you want to keep. Register and verify a new native passkey on an authenticator without the old credential. The selected security key remains enrolled as key 1. This retires the old native passkey and any other security key on this copy. Enroll an additional key again if needed.
+- **I opened a separate collection export.** Back up any changes before locking. Unlock the saved extension copy to access Easy Wallet recovery. Ordinary exports have no recovery words.
 
 ### Recover or move wallets
 
-- **I have my extension copy.** Select an account from the original Easy Wallet, then **Easy Wallet recovery → Reveal seed phrase**. Verify again with the native passkey or an enrolled security key. The 24 words hide after 30 seconds, on Escape or when the wallet loses focus. Never enter them on a website or share them with support. Anyone with the words controls all accounts from that seed.
-- **I lost the device or passkey.** Open **Restore Easy Wallet** in an empty profile. Select the recovery file, enter its password and enroll a new passkey. The file restores the original seed and first account. Recreate additional derived accounts at their original paths. Independent wallets added later require separate backups.
+- **I have my extension copy.** Choose **Easy Wallet recovery → Reveal seed phrase**. Check the displayed address. If another wallet is selected, recovery still shows the original Easy Wallet’s first account. Verify again with the native passkey or an enrolled security key. The 24 words hide after 30 seconds, on Escape or when the wallet loses focus. Never enter them on a website or share them with support. Anyone with the words controls all accounts from that seed.
+- **I lost the device or all credentials.** Open **Restore Easy Wallet** in an empty profile. Select the recovery file, enter its password and enroll a new passkey. The file restores the original seed and first account. Recreate additional derived accounts at their original paths. Independent wallets added later require separate backups.
 - **I want to move without a working passkey.** Use **Restore Easy Wallet → Reveal from recovery file** and provide the file and password. This works even when the profile already has a saved collection. It leaves that collection unchanged.
 - **I have a regular collection or single-account export.** These backups retain their original capabilities. They cannot reconstruct the 24 words. Keep the separate Easy Wallet file. A passkey alone, a forgotten file password or a deleted backup may leave you without a recovery path.
 
