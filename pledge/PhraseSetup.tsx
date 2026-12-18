@@ -239,12 +239,12 @@ export function PhraseSetup({
     setError("")
     setBusy(true)
     try {
-      const extra = passphrase.current?.value
-      if (passphrase.current) passphrase.current.value = ""
-      if (input.current) input.current.value = ""
       if (!/^(0|[1-9][0-9]{0,6})$/.test(index) || Number(index) > 1000000)
         throw Error("Use a wallet index from 0 to 1000000.")
       if (name.trim()) walletName(name)
+      const extra = passphrase.current?.value
+      if (passphrase.current) passphrase.current.value = ""
+      if (input.current) input.current.value = ""
       const root = await rootFromPhrase(text, extra)
       if (!active.current) {
         root.lock()

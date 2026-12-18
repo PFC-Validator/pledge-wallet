@@ -33,6 +33,7 @@ export const fresh = () => crypto.getRandomValues(new Uint8Array(32))
 
 function origin() {
   if (
+    __EXTENSION_PROTOCOL__ !== "chrome-extension:" ||
     window.top !== window ||
     location.protocol !== __EXTENSION_PROTOCOL__ ||
     location.origin !== chrome.runtime.getURL("").replace(/\/$/, "") ||
@@ -83,6 +84,17 @@ export function verifyContext(
     throw Error("Could not verify the credential, origin or user verification.")
 }
 
+// A browser timeout is a hint. Callers also check their deadline at commit.
+const limits = new WeakMap<AbortSignal, () => number>()
+export function limitPrompts(signal: AbortSignal, remaining: () => number) {
+  limits.set(signal, remaining)
+}
+function promptTimeout(signal: AbortSignal) {
+  const ms = Math.floor(limits.get(signal)?.() ?? 90000)
+  if (ms <= 0) throw Error("Verification expired. Try again.")
+  return Math.min(90000, ms)
+}
+
 export async function register(
   mode: Method,
   exclude: CredentialInfo[],
@@ -91,17 +103,22 @@ export async function register(
   const expected = origin()
   const challenge = fresh(),
     user = fresh()
+  const name =
+    "Pledge Wallet " +
+    new Date().toISOString().slice(0, 10) +
+    " · " +
+    encode(user).slice(0, 6)
   signal.throwIfAborted()
   const c = await navigator.credentials.create({
     signal,
     publicKey: {
       challenge,
-      timeout: 90000,
+      timeout: promptTimeout(signal),
       rp: { name: "Pledge Wallet" },
       user: {
         id: user,
-        name: "Pledge Wallet " + encode(user).slice(0, 6),
-        displayName: "Pledge Wallet",
+        name,
+        displayName: name,
       },
       pubKeyCredParams: [{ type: "public-key", alg: -7 }],
       authenticatorSelection: {
@@ -166,34 +183,44 @@ export async function register(
   }
 }
 
-// Each prompt names exactly one credential. Verify its assertion before
-// allowing any PRF result to reach key derivation, including at enrollment.
-export async function evaluate(
+// Match the returned raw ID before checking the assertion and using its PRF.
+// A single candidate also covers enrollment and operations tied to one key.
+export async function evaluate<T extends CredentialInfo>(
   mode: Method,
-  info: CredentialInfo,
+  candidates: T[],
   signal: AbortSignal,
 ) {
   const expected = origin()
   const challenge = fresh()
   signal.throwIfAborted()
+  if (!candidates.length) throw Error("Choose an enrolled credential.")
+  const input = (info: CredentialInfo) => ({ first: decode(info.input, 32) })
+  const prf =
+    candidates.length === 1
+      ? { eval: input(candidates[0]) }
+      : {
+          evalByCredential: Object.fromEntries(candidates.map((c) => [c.id, input(c)])),
+        }
   const c = await navigator.credentials.get({
     signal,
     publicKey: {
       challenge,
-      timeout: 90000,
+      timeout: promptTimeout(signal),
       userVerification: "required",
-      allowCredentials: [descriptor(info, mode)],
-      extensions: { prf: { eval: { first: decode(info.input, 32) } } },
+      allowCredentials: candidates.map((info) => descriptor(info, mode)),
+      extensions: { prf },
     },
   })
   signal.throwIfAborted()
   if (
     !(c instanceof PublicKeyCredential) ||
     !(c.response instanceof AuthenticatorAssertionResponse) ||
-    c.authenticatorAttachment !== attachment(mode) ||
-    encode(new Uint8Array(c.rawId)) !== info.id
+    c.authenticatorAttachment !== attachment(mode)
   )
     throw Error("Use the enrolled credential.")
+  const id = encode(new Uint8Array(c.rawId))
+  const info = candidates.find((c) => c.id === id)
+  if (!info) throw Error("Use the enrolled credential.")
   const { authenticatorData, clientDataJSON, signature, userHandle } = c.response
   const data = new Uint8Array(authenticatorData)
   verifyContext(expected, challenge, "webauthn.get", mode, clientDataJSON, data)
@@ -212,5 +239,5 @@ export async function evaluate(
     throw Error(
       "This browser or credential did not supply WebAuthn PRF. The saved copy is unchanged.",
     )
-  return new Uint8Array(result)
+  return { info, secret: new Uint8Array(result) }
 }

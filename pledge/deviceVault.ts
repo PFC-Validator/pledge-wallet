@@ -17,20 +17,16 @@ import {
   type CredentialInfo,
 } from "./passkeys.ts"
 
-const format = "pledge-wallet/device/v3"
+import { deviceFormat as format, protectedCopy } from "./savedCopy.ts"
 type Slot = CredentialInfo & { wrapped: string }
-type Policy = { format: typeof format; method: Method; salt: string; slots: Slot[] }
+type Policy = {
+  format: typeof format
+  method: Method
+  salt: string
+  slots: Slot[]
+}
 type Copy = Policy & { dataKey: string; iv: string; encrypted: string }
 type Entry = { info: CredentialInfo; key: CryptoKey }
-
-export function protectedCopy(file: string | null | undefined) {
-  if (file == null) return false
-  try {
-    return JSON.parse(file)?.format === format
-  } catch {
-    return false
-  }
-}
 
 function parse(file: string): Copy {
   if (file.length > maxBackupSize) throw Error()
@@ -67,7 +63,11 @@ export function protection(file: string | null | undefined) {
   if (!file || !protectedCopy(file)) return
   try {
     const copy = parse(file)
-    return { method: copy.method, count: copy.slots.length }
+    return {
+      method: copy.method,
+      count: copy.slots.length,
+      label: copy.slots[0].user.slice(0, 6),
+    }
   } catch {
     return { method: "invalid" as const, count: 0 }
   }
@@ -84,36 +84,45 @@ async function wrapping(
   signal: AbortSignal,
 ) {
   if ((method === "security-key") !== !!password) throw Error("Missing unlock factor.")
-  const secret = await evaluate(method, info, signal)
+  const { secret } = await evaluate(method, [info], signal)
   try {
-    const base =
-      password ??
-      (await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey"]))
-    return await crypto.subtle.deriveKey(
-      {
-        name: "HKDF",
-        hash: "SHA-256",
-        salt: password ? secret : decode(salt, 32),
-        info: new TextEncoder().encode(
-          JSON.stringify([
-            format,
-            method,
-            salt,
-            info.id,
-            info.publicKey,
-            info.user,
-            info.input,
-          ]),
-        ),
-      },
-      base,
-      { name: "AES-KW", length: 256 },
-      false,
-      ["wrapKey", "unwrapKey"],
-    )
+    return await deriveWrapping(method, salt, info, password, secret)
   } finally {
     secret.fill(0)
   }
+}
+async function deriveWrapping(
+  method: Method,
+  salt: string,
+  info: CredentialInfo,
+  password: CryptoKey | undefined,
+  secret: Uint8Array<ArrayBuffer>,
+) {
+  const base =
+    password ??
+    (await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey"]))
+  return await crypto.subtle.deriveKey(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: password ? secret : decode(salt, 32),
+      info: new TextEncoder().encode(
+        JSON.stringify([
+          format,
+          method,
+          salt,
+          info.id,
+          info.publicKey,
+          info.user,
+          info.input,
+        ]),
+      ),
+    },
+    base,
+    { name: "AES-KW", length: 256 },
+    false,
+    ["wrapKey", "unwrapKey"],
+  )
 }
 async function wrap(key: CryptoKey, by: CryptoKey) {
   return encode(new Uint8Array(await crypto.subtle.wrapKey("raw", key, by, "AES-KW")))
@@ -193,24 +202,30 @@ async function authenticate(
   password: string,
   index: number,
   signal: AbortSignal,
+  renewal?: { salt: string; base: CryptoKey },
 ) {
   const copy = parse(file)
   const { method, salt, slots } = copy
-  const slot = slots[index]
-  if (!slot) throw Error("Choose an enrolled credential.")
-  const { wrapped, ...info } = slot
+  const candidates = method === "security-key" ? slots : [slots[index]]
+  if (!candidates[0]) throw Error("Choose an enrolled credential.")
   const base =
     method === "security-key"
       ? await passwordKey(password, decode(salt), true)
       : undefined
-  const key = await wrapping(method, salt, info, base, signal)
+  const { info: slot, secret } = await evaluate(method, candidates, signal)
+  const { wrapped, ...info } = slot
   try {
+    const key = await deriveWrapping(method, salt, info, base, secret)
     const root = await unwrap(wrapped, key)
+    const renewed =
+      renewal &&
+      (await deriveWrapping(method, renewal.salt, info, renewal.base, secret))
     const book = await read(copy, root)
     return {
       book,
       root,
       entry: { info, key },
+      renewed,
       base,
       policy: { format, method, salt, slots } as Policy,
     }
@@ -218,6 +233,8 @@ async function authenticate(
     throw Error(
       "Could not unlock the saved copy. Check your credential and any required password.",
     )
+  } finally {
+    secret.fill(0)
   }
 }
 export async function unlockDevice(
@@ -281,5 +298,40 @@ export async function changeBackup(
     const info = await register(method, slots, signal)
     const key = await wrapping(method, salt, info, base, signal)
     return rotate(book, method, salt, [entry, { info, key }])
+  }
+}
+
+// A password change keeps every enrolled key. Derive a fresh wrapper from
+// the verified first assertion, then require the other credential if present.
+// No plaintext password or PRF output is needed during the physical key swap.
+export async function changeProtection(
+  book: Collection,
+  file: string,
+  password: string,
+  method: Method,
+  nextPassword: string,
+  signal: AbortSignal,
+) {
+  const current = protection(file)?.method
+  if (current !== "passkey" && current !== "security-key")
+    throw Error("Expected a credential-protected copy.")
+  if (method !== current) {
+    lockAll((await authenticate(file, password, 0, signal)).book)
+    return enrollDevice(book, null, method, nextPassword, signal)
+  }
+  if (method !== "security-key") throw Error("Choose a different unlock method.")
+  if (password === nextPassword) throw Error("Choose a different wallet password.")
+  const salt = encode(fresh())
+  const base = await passwordKey(nextPassword, decode(salt), true)
+  const auth = await authenticate(file, password, 0, signal, { salt, base })
+  lockAll(auth.book)
+  if (!auth.renewed) throw Error("Password change failed.")
+  const first = { info: auth.entry.info, key: auth.renewed }
+  const other = auth.policy.slots.find((slot) => slot.id !== first.info.id)
+  if (!other) return rotate(book, method, salt, [first])
+  const { wrapped: _, ...info } = other
+  return async () => {
+    const key = await wrapping(method, salt, info, base, signal)
+    return rotate(book, method, salt, [first, { info, key }])
   }
 }

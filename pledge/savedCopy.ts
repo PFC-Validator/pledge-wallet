@@ -1,4 +1,13 @@
-import { protectedCopy } from "./deviceVault.ts"
+export const deviceFormat = "pledge-wallet/device/v3"
+export function protectedCopy(file: string | null | undefined) {
+  if (file == null) return false
+  try {
+    return JSON.parse(file)?.format === deviceFormat
+  } catch {
+    return false
+  }
+}
+
 // null means empty. An unreadable store must never be treated as empty.
 export const savedWalletsKey = "pledge-wallet.encrypted-collection.v1"
 export function readSavedCopy(): string | null | undefined {

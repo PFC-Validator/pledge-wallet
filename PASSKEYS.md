@@ -4,7 +4,7 @@ Pledge creates a wallet from independent randomness or restores your existing re
 
 ## Choose a method
 
-Select **Save in extension** or **Update saved wallets** on Home. The setting applies to the entire saved collection. Check which wallets are open before replacing a copy.
+The Firefox build offers password saves while credential support is unverified. In Chromium, select **Save in extension** or **Update saved wallets** on Home. The setting applies to the entire saved collection. Check which wallets are open before replacing a copy.
 
 | Unlock method | What you need |
 | --- | --- |
@@ -16,14 +16,26 @@ For a password-protected collection, enter the current password to migrate. The 
 
 **Keep recovery words and any BIP39 passphrase or a tested encrypted backup offline.** Lock the wallet and verify each method before relying on it. Clearing browser data, replacing the extension, changing its ID or losing access to the authenticator may prevent unlock. A synced passkey does not sync the encrypted collection. Each downloaded backup opens with its own password alone. Use a distinct backup password. Older files and snapshots keep their previous protection.
 
+## Change protection
+
+Choose **Update saved wallets → Save action**. Check the open wallets first. Like other updates, this replaces the saved collection with all open wallets.
+
+- To switch between native passkey and password plus security key, verify the old method and enroll the new one. Switching to a security key starts with one key. Add a backup after saving.
+- To change a security-key password, choose **Change wallet password**. Enter the current password and a new one. Verify each enrolled key in turn. If a key is missing, replace it first. The old password still works with older snapshots and their original keys.
+- For a password-only copy, enter the current password and confirm the new password on **Update saved wallets**. Replacing an existing copy from **Save all wallets** requires its current password.
+
+New credentials have a UTC creation date and a random six-character suffix. Match the suffix on the passkey unlock screen to your provider before cleaning up unused entries. Forgetting a copy only removes local data. Pledge cannot know whether a synced credential still protects another snapshot, so it does not request deletion from the provider.
+
+**If the saved copy is damaged**, use **Wallets → Save all wallets** while still unlocked. Check the downloaded backup and verify that it covers every wallet you need before locking. If it does not, keep the session open until you have independent recovery material. To start over, lock and choose **Unlock saved wallets → Forget saved wallets**, then **Restore from file**. Forgetting destroys the browser copy. Damage does not authorize a password-only overwrite.
+
 ## Add or replace a backup key
 
 1. Save with **Password + YubiKey**. Choose **Update saved wallets → Save action → Add a backup key**.
-2. Enter the wallet password and verify the enrolled key. Remove it. Insert a different key and choose **Register backup key**. The entire change has a two-minute deadline.
-3. Lock, select **Unlock saved wallets**, and test **Primary key** and **Backup key** separately with the same password. Store the spare separately.
-4. If one is lost, choose **Replace the other key**, select the **Key to keep**, verify it, then register the replacement. The retained key becomes primary. The replacement becomes backup. The removed key cannot open the new copy, but its old copies remain usable with the corresponding password.
+2. Enter the wallet password and verify the enrolled key. Remove it. Insert a different key and choose **Register backup key**. Each phase has a two-minute deadline. The second phase starts when the wallet asks you to swap keys.
+3. Lock, select **Unlock saved wallets**, and test each key separately with the same password. Store the spare separately.
+4. If one is lost, choose **Replace the other key**, connect only the key you want to keep, verify it, then register the replacement. The retained key becomes primary. The replacement becomes backup. The removed key cannot open the new copy, but its old copies remain usable with the corresponding password.
 
-Both keys are alternatives. Keeping two only protects against losing one authenticator. If you lose both or want a different method for an already credential-protected collection, verify your independent recovery material before removing the local copy. **Forget saved wallets** removes the local ciphertext and cannot recover funds or remove authenticator entries.
+Both keys are alternatives. Keeping two only protects against losing one authenticator. If you lose both, verify your independent recovery material before removing the local copy. **Forget saved wallets** removes the local ciphertext and cannot recover funds or remove authenticator entries.
 
 ## Bitwarden
 

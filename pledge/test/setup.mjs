@@ -124,6 +124,14 @@ export async function recoverTestWallet(
   const { entropyToMnemonic } = await import("@scure/bip39")
   const { wordlist } = await import("@scure/bip39/wordlists/english.js")
   await phrase.fill(entropyToMnemonic(new Uint8Array(16), wordlist))
+  if (protect) {
+    const name = page.getByLabel("Wallet name (optional)")
+    await name.fill("Test\u200b")
+    await click("Find addresses")
+    await page.getByText(/Use a wallet name of 1 to 36/).waitFor()
+    assert.ok(await phrase.evaluate((el) => el.value.length > 0))
+    await name.fill("")
+  }
   await click("Find addresses")
   await page.getByText("Choose your address").waitFor()
   assert.equal(await page.locator(".candidate").count(), 5)

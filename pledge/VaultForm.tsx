@@ -8,6 +8,7 @@ import {
 } from "./account.ts"
 import {
   changeBackup,
+  changeProtection,
   enrollDevice,
   protection,
   unlockDevice,
@@ -16,7 +17,7 @@ import {
 import { takeFormData } from "./privateForm"
 import { requireSameCopy, updateSavedCopy } from "./savedCopy"
 import { reviewRemaining } from "./reviewTime"
-import type { Method } from "./passkeys.ts"
+import { limitPrompts, type Method } from "./passkeys.ts"
 
 type Phase = { finish: () => Promise<string>; remaining: () => number }
 export function VaultForm({
@@ -35,8 +36,12 @@ export function VaultForm({
   const policy = protection(snapshot)
   const [choice, choose] = useState<"password" | Method>("password")
   const method = policy?.method ?? choice
-  const [index, select] = useState(0)
-  const [backup, setBackup] = useState(false)
+  const index = 0
+  const [action, setAction] = useState("update")
+  const backup = action === "backup"
+  const changing = action === "password" || action === "switch"
+  const target =
+    action === "switch" && method === "security-key" ? "passkey" : "security-key"
   const [phase, step] = useState<Phase>()
   const [busy, working] = useState(false)
   const [error, fail] = useState("")
@@ -44,12 +49,19 @@ export function VaultForm({
   const heading = useRef<HTMLHeadingElement>(null)
   const creating = !!book && !policy
   const newPassword =
-    creating && (method === "password" || (!snapshot && method === "security-key"))
+    (creating && (method === "password" || (!snapshot && method === "security-key"))) ||
+    (changing && target === "security-key")
+  const currentPassword = !!snapshot && newPassword && method !== "passkey"
   const needsPassword =
-    method === "password" || method === "security-key" || (creating && !!snapshot)
+    method === "password" ||
+    method === "security-key" ||
+    (creating && !!snapshot) ||
+    newPassword
   const two = policy?.count === 2
   const enrolling = creating && method !== "password"
-  const unavailable = method === "invalid" || snapshot === undefined
+  const supported = __EXTENSION_PROTOCOL__ === "chrome-extension:"
+  const unavailable =
+    method === "invalid" || snapshot === undefined || (!supported && !!policy)
 
   useLayoutEffect(() => () => pending.current?.abort(), [])
   useLayoutEffect(() => {
@@ -90,8 +102,6 @@ export function VaultForm({
           ? "This key is already enrolled. Use a different key."
           : e instanceof DOMException
             ? "Verification cancelled or unavailable. Check the credential and browser support." +
-              // Each prompt names one credential. The other key is refused.
-              (two && !phase ? " Choose the key you inserted: Primary or Backup." : "") +
               " Your saved copy is unchanged."
             : (e as Error).message,
       )
@@ -106,6 +116,7 @@ export function VaultForm({
     const password = String(data.get("password") ?? "")
     void run(async (signal) => {
       const remaining = phase?.remaining ?? reviewRemaining()
+      limitPrompts(signal, remaining)
       function current() {
         return !signal.aborted && remaining() > 0
       }
@@ -134,32 +145,53 @@ export function VaultForm({
         )
       )
         return
-      if (backup && !phase && snapshot) {
-        const finish = await changeBackup(book, snapshot, password, index, signal)
-        if (!current()) throw Error("Setup expired. Try again.")
-        step({ finish, remaining })
-        return
-      }
+      if (!current()) throw Error("Setup expired. Try again.")
       let file: string
       if (phase) file = await phase.finish()
-      else if (policy && snapshot)
+      else if ((backup || changing) && snapshot) {
+        const result = backup
+          ? await changeBackup(book, snapshot, password, index, signal)
+          : await changeProtection(
+              book,
+              snapshot,
+              currentPassword ? String(data.get("current")) : password,
+              target,
+              password,
+              signal,
+            )
+        if (!current()) throw Error("Setup expired. Try again.")
+        if (typeof result === "function") {
+          step({ finish: result, remaining: reviewRemaining() })
+          return
+        }
+        file = result
+      } else if (policy && snapshot)
         file = await updateDevice(book, snapshot, password, index, signal)
-      else if (method === "password") file = await saveCollection(book, password)
-      else file = await enrollDevice(book, snapshot ?? null, method, password, signal)
+      else if (method === "password") {
+        if (snapshot)
+          lockAll(await restoreCollection(snapshot, String(data.get("current"))))
+        file = await saveCollection(book, password)
+      } else file = await enrollDevice(book, snapshot ?? null, method, password, signal)
       if (!current() || !(await updateSavedCopy(snapshot, file, current)))
         throw Error("Save expired. Try again.")
       if (!signal.aborted)
         saved(
           file,
-          phase
-            ? "Two security keys enrolled. Either key works with your password."
-            : method === "security-key" && !two
-              ? enrolling
-                ? "Security key enrolled. Choose Update saved wallets to add a backup key."
-                : "Wallets saved. Only one security key is enrolled. Choose Update saved wallets to add a backup key."
-              : method === "passkey"
+          changing
+            ? action === "password"
+              ? "Wallet password changed. All enrolled keys still work with the new password."
+              : target === "passkey"
                 ? "Wallets saved with native passkey unlock."
-                : "Wallets encrypted and saved on this device.",
+                : "Security key enrolled. Choose Update saved wallets to add a backup key."
+            : phase
+              ? "Two security keys enrolled. Either key works with your password."
+              : method === "security-key" && !two
+                ? enrolling
+                  ? "Security key enrolled. Choose Update saved wallets to add a backup key."
+                  : "Wallets saved. Only one security key is enrolled. Choose Update saved wallets to add a backup key."
+                : method === "passkey"
+                  ? "Wallets saved with native passkey unlock."
+                  : "Wallets encrypted and saved on this device.",
         )
     })
   }
@@ -168,7 +200,9 @@ export function VaultForm({
     <form onSubmit={submit} className="vault">
       <h3 ref={heading} tabIndex={-1}>
         {phase
-          ? "Connect the backup key"
+          ? changing
+            ? "Verify the other key"
+            : "Connect the backup key"
           : !book
             ? "Unlock saved wallets"
             : snapshot
@@ -177,14 +211,19 @@ export function VaultForm({
       </h3>
       {unavailable ? (
         <p role="alert">
-          The saved copy is unavailable or damaged. Try a separate backup.
+          {method === "invalid"
+            ? "This saved copy is damaged. Save all open wallets to a separate file and check the backup before locking. To start over, lock, choose Unlock saved wallets, then Forget saved wallets and restore the backup."
+            : policy && !supported
+              ? "Credential unlock requires the Chromium extension. Restore a separate backup here."
+              : "Extension storage is unavailable. Try a separate backup."}
         </p>
       ) : (
         <>
           {phase ? (
             <small>
-              Remove the key you just verified. Insert a different key, then register
-              and verify it. The saved copy changes only after both keys pass.
+              {changing
+                ? "Remove the first key and insert your other enrolled key. Both must verify before the password changes."
+                : "Remove the key you just verified. Insert a different key, then register and verify it. The saved copy changes only after both keys pass."}
             </small>
           ) : (
             <>
@@ -200,7 +239,7 @@ export function VaultForm({
                       this session.
                     </small>
                   )}
-                  {creating && (
+                  {creating && supported && (
                     <label>
                       Unlock with
                       <select
@@ -253,50 +292,80 @@ export function VaultForm({
                       </small>
                     </div>
                   </div>
-                  {book && policy && (
-                    <label>
-                      Save action
-                      <select
-                        disabled={busy}
-                        value={backup ? "backup" : "update"}
-                        onChange={(e) => {
-                          setBackup(e.target.value === "backup")
-                          fail("")
-                        }}
-                      >
-                        <option value="update">Keep current protection</option>
-                        <option value="backup">
-                          {two ? "Replace the other key" : "Add a backup key"}
-                        </option>
-                      </select>
-                    </label>
-                  )}
-                  {two && (
-                    <label>
-                      {backup ? "Key to keep" : "Security key"}
-                      <select
-                        disabled={busy}
-                        value={index}
-                        onChange={(e) => select(Number(e.target.value))}
-                      >
-                        <option value={0}>Primary key</option>
-                        <option value={1}>Backup key</option>
-                      </select>
-                    </label>
-                  )}
                   {backup && (
                     <small>
                       {two
-                        ? "The key you verify becomes primary. The other key loses access to the new copy. Older copies are unchanged."
+                        ? "Insert only the key to keep. The verified key becomes primary. The other key loses access to the new copy. Older copies are unchanged."
                         : "First verify your current key. You’ll then be asked to insert a different key."}
                     </small>
                   )}
                 </>
               )}
+              {policy?.method === "passkey" && (
+                <small>Passkey label ends in {policy.label}</small>
+              )}
+              {book &&
+                policy &&
+                (method === "passkey" || method === "security-key") && (
+                  <label>
+                    Save action
+                    <select
+                      disabled={busy}
+                      value={action}
+                      onChange={(e) => {
+                        setAction(e.target.value)
+                        fail("")
+                      }}
+                    >
+                      <option value="update">Keep current protection</option>
+                      {method === "security-key" && (
+                        <>
+                          <option value="backup">
+                            {two ? "Replace the other key" : "Add a backup key"}
+                          </option>
+                          <option value="password">Change wallet password</option>
+                        </>
+                      )}
+                      <option value="switch">
+                        {method === "passkey"
+                          ? "Switch to password + security key"
+                          : "Switch to native passkey"}
+                      </option>
+                    </select>
+                  </label>
+                )}
+              {changing && (
+                <small>
+                  {action === "password"
+                    ? two
+                      ? "Have both keys ready. Verify one, then the other. Both keys stay enrolled."
+                      : "Verify your current password and security key. This keeps your key enrolled."
+                    : target === "passkey"
+                      ? "Verify your current password and key, then create a native passkey. This replaces password and security key access. Your provider may sync the passkey."
+                      : "Verify your current passkey, then register a PRF-capable security key. The new password and key will replace passkey access."}{" "}
+                  Older copies keep their previous protection.
+                </small>
+              )}
+              {currentPassword && (
+                <label>
+                  Current wallet password
+                  <input
+                    type="password"
+                    name="current"
+                    autoComplete="current-password"
+                    required
+                    minLength={12}
+                    maxLength={1024}
+                    disabled={busy}
+                  />
+                </label>
+              )}
               {needsPassword && (
-                <label key={method}>
+                <label key={method + action}>
                   {newPassword
-                    ? "Wallet password"
+                    ? snapshot
+                      ? "New wallet password"
+                      : "Wallet password"
                     : enrolling
                       ? "Current wallet password"
                       : "Password"}
@@ -326,7 +395,7 @@ export function VaultForm({
                   />
                 </label>
               )}
-              {enrolling && (
+              {(enrolling || action === "switch") && (
                 <label className="remember" key={method + "-recovery"}>
                   <input type="checkbox" required disabled={busy} />I have a separate
                   recovery copy. Losing access to my credential or extension data could
@@ -361,18 +430,24 @@ export function VaultForm({
                 ? "Working…"
                 : "Verifying…"
               : phase
-                ? "Register backup key"
-                : backup
-                  ? "Verify current key"
-                  : !book
-                    ? method === "passkey"
-                      ? "Unlock with passkey"
-                      : "Unlock account"
-                    : enrolling
+                ? changing
+                  ? "Verify other key"
+                  : "Register backup key"
+                : changing
+                  ? action === "password"
+                    ? "Change wallet password"
+                    : "Change protection"
+                  : backup
+                    ? "Verify current key"
+                    : !book
                       ? method === "passkey"
-                        ? "Create passkey and save"
-                        : "Register key and save"
-                      : "Encrypt and save"}
+                        ? "Unlock with passkey"
+                        : "Unlock account"
+                      : enrolling
+                        ? method === "passkey"
+                          ? "Create passkey and save"
+                          : "Register key and save"
+                        : "Encrypt and save"}
           </button>
         </>
       )}
