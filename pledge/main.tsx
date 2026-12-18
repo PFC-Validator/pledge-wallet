@@ -9,7 +9,8 @@ import { LocalTokens } from "./LocalTokens"
 import { useReviewReady } from "./reviewDecision"
 import { reviewRemaining } from "./reviewTime"
 import { VaultForm } from "./VaultForm"
-import { protection } from "./deviceVault.ts"
+import { protection, isEasyAccount } from "./deviceVault.ts"
+import { EasyWallet, SpendingWarning } from "./EasyWallet"
 import { takeFormData } from "./privateForm"
 import { idleMinutes, useIdleLock } from "./idle"
 import { SignerRows, MemoRow } from "./ReviewRows.tsx"
@@ -97,6 +98,9 @@ function Copy({ text, label }: { text: string; label: string }) {
 }
 
 type Panel =
+  | "easy-create"
+  | "easy-restore"
+  | "easy-access"
   | "vote"
   | "bridge"
   | "swap"
@@ -172,6 +176,7 @@ function AccountPanel({
   const [snapshot, setSnapshot] = useState(readSavedCopy)
   const saved = snapshot != null
   const policy = protection(snapshot)
+  const easy = policy?.method === "easy" && isEasyAccount(book)
   useEffect(() => {
     if (!inExtension || panel !== "home") return
     const refresh = (event?: StorageEvent) => {
@@ -238,7 +243,10 @@ function AccountPanel({
   }
   return (
     <aside>
-      <section className={account ? "wallet" : "wallet locked"}>
+      <section
+        hidden={panel.startsWith("easy-")}
+        className={account ? "wallet" : "wallet locked"}
+      >
         <svg className="art" viewBox="-145 -145 290 290" aria-hidden="true">
           {Array.from({ length: 60 }, (_, i) => (
             <ellipse
@@ -310,22 +318,49 @@ function AccountPanel({
             <h2>{saved ? "Unlock your wallets" : "Set up your wallet"}</h2>
             <p>
               {saved
-                ? policy?.method === "passkey"
-                  ? "Use your native passkey to open this device’s copy."
-                  : policy?.method === "security-key"
-                    ? "Use your wallet password and an enrolled security key."
-                    : policy
-                      ? "The saved copy is damaged."
-                      : "Use your password to open the encrypted copy on this device."
+                ? policy?.method === "easy"
+                  ? "Verify with your passkey or an enrolled security key."
+                  : policy?.method === "passkey"
+                    ? "Use your native passkey to open this device’s copy."
+                    : policy?.method === "security-key"
+                      ? "Use your wallet password and an enrolled security key."
+                      : policy
+                        ? "The saved copy is damaged."
+                        : "Use your password to open the encrypted copy on this device."
                 : "Create a new account or bring an existing one to this device."}
             </p>
           </>
         )}
       </section>
       <section className="actions" data-panel={panel}>
+        {visible &&
+          inExtension &&
+          snapshot !== undefined &&
+          (panel === "easy-create" ||
+            panel === "easy-restore" ||
+            panel === "easy-access") && (
+            <EasyWallet
+              screen={panel}
+              key={panel}
+              book={book}
+              snapshot={snapshot}
+              count={policy?.count ?? 0}
+              opened={onChange}
+              saved={setSnapshot}
+              close={home}
+              download={download}
+            />
+          )}
         {panel === "home" &&
           (!account ? (
             <>
+              {inExtension && visible && snapshot === null && (
+                <button onClick={() => setPanel("easy-create")}>
+                  <Plus />
+                  Create Easy Wallet
+                  <ArrowRight className="next" />
+                </button>
+              )}
               {snapshot === undefined && (
                 <p role="alert">
                   Extension storage is unavailable. Try again or restore a backup file.
@@ -339,7 +374,7 @@ function AccountPanel({
                 </button>
               )}
               <button
-                className={saved ? "secondary" : undefined}
+                className={saved || (inExtension && visible) ? "secondary" : undefined}
                 disabled={busy}
                 onClick={() => setup("create")}
               >
@@ -359,10 +394,18 @@ function AccountPanel({
                 <FileKey2 />
                 Restore from file <ChevronRight className="next" aria-hidden="true" />
               </button>
+              {inExtension && visible && snapshot !== undefined && (
+                <button className="secondary" onClick={() => setPanel("easy-restore")}>
+                  <FileKey2 />
+                  Restore Easy Wallet
+                  <ChevronRight className="next" />
+                </button>
+              )}
             </>
           ) : (
             <>
               {notice && <p role="status">{notice}</p>}
+              {easy && <SpendingWarning />}
               {inExtension && visible && (
                 <HomeTabs
                   key={focus === "terra2" ? "terra2" : "pledge-2"}
@@ -385,6 +428,19 @@ function AccountPanel({
                   account={account}
                   manage={() => setPanel("chains")}
                 />
+              )}
+              {easy && (
+                <button
+                  className="secondary"
+                  onClick={() => {
+                    setNotice("")
+                    setPanel("easy-access")
+                  }}
+                >
+                  <KeyRound />
+                  Easy Wallet recovery
+                  <ChevronRight className="next" />
+                </button>
               )}
               <button onClick={manage}>
                 <Layers />
@@ -496,7 +552,8 @@ function AccountPanel({
               <small>
                 This file restores only this account. To keep every account and derive
                 more, use Wallets → Save all wallets. This file opens with its password
-                alone. Use a separate backup password.
+                alone. Use a separate backup password.{" "}
+                {easy && "Keep your original Easy Wallet file to recover the words."}
               </small>
             )}
             {panel === "restore" && (

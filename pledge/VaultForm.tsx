@@ -1,3 +1,4 @@
+import { EasyCredential } from "./EasyWallet"
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react"
 import { Fingerprint, KeyRound, LockKeyhole } from "lucide-react"
 import {
@@ -142,6 +143,7 @@ export function VaultForm({
       else if (policy && snapshot)
         file = await updateDevice(book, snapshot, password, index, signal)
       else if (method === "password") file = await saveCollection(book, password)
+      else if (method === "easy") throw Error("Reopen the saved Easy Wallet.")
       else file = await enrollDevice(book, snapshot ?? null, method, password, signal)
       if (!current() || !(await updateSavedCopy(snapshot, file, current)))
         throw Error("Save expired. Try again.")
@@ -213,6 +215,14 @@ export function VaultForm({
                     </label>
                   )}
                 </>
+              )}
+              {method === "easy" && policy && (
+                <EasyCredential
+                  count={policy.count}
+                  index={index}
+                  select={select}
+                  disabled={busy}
+                />
               )}
               {method === "passkey" && (
                 <div className="factorNote">
@@ -360,7 +370,7 @@ export function VaultForm({
                 : backup
                   ? "Verify current key"
                   : !book
-                    ? method === "passkey"
+                    ? method === "passkey" || (method === "easy" && index === 0)
                       ? "Unlock with passkey"
                       : "Unlock account"
                     : enrolling

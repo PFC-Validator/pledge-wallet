@@ -4,6 +4,14 @@ Review and sign supported Cosmos transactions in Chrome or a temporary Firefox e
 
 **Use disposable accounts while testing.** The wallet can sign real transactions. Keep funded recovery phrases and validator consensus keys out of test profiles.
 
+## Easy Wallet
+
+**Keep only small amounts here. Think coffee or dinner. Never use Easy Wallet for a house deposit or other significant funds.** Use disposable accounts while testing.
+
+In an extension profile without saved wallets, choose **Create Easy Wallet**. You can start without seeing or writing down any seed words. Download a password-encrypted recovery file, select it again and re-enter its password to check it. Register a native passkey for day-to-day access. Keep the file and its unique password separate. Anyone with both can recover the wallet. A synced passkey alone cannot restore deleted wallet data.
+
+Choose **Easy Wallet recovery → Reveal seed phrase** and verify again to move to a compatible wallet. See [Easy Wallet recovery and security keys](PASSKEYS.md#easy-wallet) for supported paths, independent backups and device loss.
+
 ## Save on this device
 
 Create or recover a wallet in the extension. Choose **Wallet password**, **Native passkey** or **Password + YubiKey** when saving, or **Use this session only**. See [unlock methods, backup keys and Bitwarden](PASSKEYS.md). The encrypted copy includes the BIP39-derived seed, imported account keys, names and current selection. Keep the original words and any BIP39 passphrase separately. After a site connection flow, choose **Save in extension** on the home screen. Choose **Update saved wallets** after changing your collection. Saving replaces the previous snapshot with the open wallets. Use **Unlock saved wallets** after locking or reopening. Never rely on extension storage as your only backup.

@@ -1306,3 +1306,20 @@ input[type="checkbox"] {
 .vault select {width:100%;min-width:0;max-width:100%;height:44px;padding:8px}
 .vault label,.vault button {min-width:0;white-space:normal}
 .phrasePreview {overflow-wrap:anywhere;white-space:pre-wrap;user-select:none}
+
+.easyPanel,.easyAccount {display:grid;gap:14px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.easyPanel h2:focus {outline:none}
+.easyPanel form,.easyPanel label {min-width:0;display:grid;grid-template-columns:minmax(0,1fr)}
+.easyPanel select {max-width:100%;width:100%;height:44px;padding:8px}
+.easyPanel input {min-width:0}
+.easyPanel small {text-align:left;line-height:1.45}
+.easyPanel .remember {display:flex;align-items:flex-start;gap:10px;line-height:1.45}
+.easyPanel .remember input {margin-top:2px}
+.easyPanel button {white-space:normal}
+.easyPanel p {font-size:14px;line-height:1.5}
+.easyAccount {gap:5px;background:#eff1ff;padding:12px;font-size:14px;border-radius:10px}
+.spending {display:flex;align-items:flex-start;gap:12px;background:#fff1d8;color:#67440c;padding:14px;border-radius:10px;font-size:14px;line-height:1.5}
+.spending strong {display:block;margin-bottom:3px}
+.spending svg {flex:none;margin-top:2px}
+.wordGrid.easyWords {user-select:none}
+@media (max-width:425px) {.wordGrid.easyWords {grid-template-columns:repeat(2,minmax(0,1fr))}}

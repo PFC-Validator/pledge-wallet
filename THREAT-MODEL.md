@@ -105,6 +105,14 @@ The [device vault](pledge/deviceVault.ts) uses one platform passkey or one or tw
 
 Each save uses a fresh AES-256-GCM data key and nonce. AES-KW wraps that key under a random collection wrapping key. Each enrolled credential has a separate AES-KW wrapper for the collection key. Native mode derives the credential wrapping key via HKDF-SHA-256 from the PRF result with a random public salt. Security key mode uses Argon2id(password) as HKDF input with the secret PRF result as HKDF-Extract's HMAC key. The derivation binds the version, method, salt, credential ID, public key, user handle and per-credential PRF input. These public fields and wrapped keys are authenticated with the ciphertext. Changing key membership rotates the collection wrapping key and checks that each slot decrypts the result. A fresh assertion verifies the current credential before updating. No password-only slot exists in either credential mode. Snapshot comparison under a Web Lock prevents stale concurrent writes. Storage rollback, deletion and exposure of previously saved backups remain possible.
 
+### Easy Wallet
+
+[Easy Wallet](pledge/EasyWallet.tsx) generates 256 independent random bits with Web Crypto. [Recovery](pledge/easyRecovery.ts) uses these bits for a 24-word English BIP39 mnemonic with an empty BIP39 passphrase. The last byte of the encrypted 33-byte record specifies the first account preset. The recovery file and local record each use a separate AES-GCM key, nonce and authenticated format label. The file uses a password-derived Argon2id wrapping key. Anyone with both file and password can recover the words without the extension copy. Theft of the file permits offline password guessing.
+
+The device policy uses a separate HKDF context for Easy Wallet. Slot zero is the native passkey. Up to two user-verified external keys are independent alternatives. Each unlocks the entire collection without a wallet password. Credential management requires the native passkey. Removing the external keys rotates the collection wrapping key and reseals the entropy. Rollback can restore old access.
+
+Ordinary unlock reads the signing collection without decrypting the entropy record. Revealing from the device requires fresh WebAuthn verification, a matching saved snapshot and a check that the entropy recreates the original root. Revealing from a recovery file requires its password. The wallet clears the display on blur, hide, Escape, timeout or exit. Screenshots, accessibility tools, compromised browser code and memory copies remain risks. Existing wallets and regular exports do not acquire revealable words.
+
 ### Incident-informed safeguards
 
 | Incident | Controls and residual risk |

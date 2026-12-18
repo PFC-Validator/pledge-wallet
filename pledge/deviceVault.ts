@@ -1,4 +1,12 @@
 import {
+  easyBook,
+  openWords,
+  sealWords,
+  validateSeal,
+  words,
+  type SealedWords,
+} from "./easyRecovery.ts"
+import {
   encryptCollection,
   decryptCollection,
   lockAll,
@@ -17,9 +25,21 @@ import {
   type CredentialInfo,
 } from "./passkeys.ts"
 
+const easyRoots = new WeakSet<object>()
+export function isEasyAccount(book?: Collection) {
+  const first = book?.groups[0]
+  return !!(
+    book &&
+    first?.root &&
+    easyRoots.has(first.root) &&
+    first.accounts.includes(book.active)
+  )
+}
 const format = "pledge-wallet/device/v3"
 type Slot = CredentialInfo & { wrapped: string }
-type Policy = { format: typeof format; method: Method; salt: string; slots: Slot[] }
+type Policy = { format: typeof format; salt: string; slots: Slot[] } & (
+  { method: Method } | { method: "easy"; recovery: SealedWords }
+)
 type Copy = Policy & { dataKey: string; iv: string; encrypted: string }
 type Entry = { info: CredentialInfo; key: CryptoKey }
 
@@ -37,10 +57,11 @@ function parse(file: string): Copy {
   const copy = JSON.parse(file)
   if (
     copy.format !== format ||
-    !["passkey", "security-key"].includes(copy.method) ||
+    !["passkey", "security-key", "easy"].includes(copy.method) ||
     !Array.isArray(copy.slots) ||
     copy.slots.length < 1 ||
-    copy.slots.length > (copy.method === "security-key" ? 2 : 1) ||
+    copy.slots.length >
+      (copy.method === "easy" ? 3 : copy.method === "security-key" ? 2 : 1) ||
     typeof copy.iv !== "string" ||
     typeof copy.encrypted !== "string"
   )
@@ -58,9 +79,13 @@ function parse(file: string): Copy {
     seen.add(slot.id)
     seen.add(slot.publicKey)
   }
-  const { method, salt, slots, dataKey, iv, encrypted } = copy
-  if (JSON.stringify({ format, method, salt, slots, dataKey, iv, encrypted }) !== file)
-    throw Error()
+  const { method, salt, slots, recovery, dataKey, iv, encrypted } = copy
+  if (method === "easy") validateSeal(recovery)
+  const policy =
+    method === "easy"
+      ? { format, method, salt, slots, recovery }
+      : { format, method, salt, slots }
+  if (JSON.stringify({ ...policy, dataKey, iv, encrypted }) !== file) throw Error()
   return copy
 }
 export function protection(file: string | null | undefined) {
@@ -82,8 +107,10 @@ async function wrapping(
   info: CredentialInfo,
   password: CryptoKey | undefined,
   signal: AbortSignal,
+  easy = false,
 ) {
-  if ((method === "security-key") !== !!password) throw Error("Missing unlock factor.")
+  if ((method === "security-key" && !easy) !== !!password)
+    throw Error("Missing unlock factor.")
   const secret = await evaluate(method, info, signal)
   try {
     const base =
@@ -96,7 +123,7 @@ async function wrapping(
         salt: password ? secret : decode(salt, 32),
         info: new TextEncoder().encode(
           JSON.stringify([
-            format,
+            easy ? "pledge-wallet/easy-unlock/v1" : format,
             method,
             salt,
             info.id,
@@ -118,14 +145,14 @@ async function wrapping(
 async function wrap(key: CryptoKey, by: CryptoKey) {
   return encode(new Uint8Array(await crypto.subtle.wrapKey("raw", key, by, "AES-KW")))
 }
-function unwrap(wrapped: string, by: CryptoKey) {
+function unwrap(wrapped: string, by: CryptoKey, allowRewrap = false) {
   return crypto.subtle.unwrapKey(
     "raw",
     decode(wrapped, 40),
     by,
     "AES-KW",
     { name: "AES-KW", length: 256 },
-    false,
+    allowRewrap,
     ["unwrapKey", "wrapKey"],
   )
 }
@@ -203,7 +230,8 @@ async function authenticate(
     method === "security-key"
       ? await passwordKey(password, decode(salt), true)
       : undefined
-  const key = await wrapping(method, salt, info, base, signal)
+  const kind = method === "easy" ? (index === 0 ? "passkey" : "security-key") : method
+  const key = await wrapping(kind, salt, info, base, signal, method === "easy")
   try {
     const root = await unwrap(wrapped, key)
     const book = await read(copy, root)
@@ -212,7 +240,10 @@ async function authenticate(
       root,
       entry: { info, key },
       base,
-      policy: { format, method, salt, slots } as Policy,
+      policy:
+        method === "easy"
+          ? ({ format, method, salt, slots, recovery: copy.recovery } as Policy)
+          : ({ format, method, salt, slots } as Policy),
     }
   } catch {
     throw Error(
@@ -226,7 +257,10 @@ export async function unlockDevice(
   index: number,
   signal: AbortSignal,
 ) {
-  return (await authenticate(file, password, index, signal)).book
+  const auth = await authenticate(file, password, index, signal)
+  if (auth.policy.method === "easy" && auth.book.groups[0]?.root)
+    easyRoots.add(auth.book.groups[0].root)
+  return auth.book
 }
 export async function enrollDevice(
   book: Collection,
@@ -258,6 +292,7 @@ export async function updateDevice(
 ) {
   const auth = await authenticate(file, password, index, signal)
   lockAll(auth.book)
+  if (auth.policy.method === "easy") checkEasyRoot(book, auth.book)
   return save(book, auth.policy, auth.root, [auth.root])
 }
 export async function changeBackup(
@@ -281,5 +316,113 @@ export async function changeBackup(
     const info = await register(method, slots, signal)
     const key = await wrapping(method, salt, info, base, signal)
     return rotate(book, method, salt, [entry, { info, key }])
+  }
+}
+
+// Easy Wallet is the first group in its saved collection. Saving extra
+// accounts must never reassign the sealed phrase to another wallet.
+function checkEasyRoot(book: Collection, previous: Collection) {
+  if (!book.groups[0]?.root || book.groups[0].root.id !== previous.groups[0]?.root?.id)
+    throw Error("Reopen the original Easy Wallet to continue.")
+}
+
+async function saveEasy(
+  book: Collection,
+  salt: string,
+  entry: Entry,
+  bytes: Uint8Array<ArrayBuffer>,
+) {
+  const root = await crypto.subtle.generateKey({ name: "AES-KW", length: 256 }, true, [
+    "wrapKey",
+    "unwrapKey",
+  ])
+  const wrapped = await wrap(root, entry.key)
+  const recovery = await sealWords(bytes, root)
+  const check = await unwrap(wrapped, entry.key)
+  const verified = await openWords(recovery, check)
+  try {
+    if (!verified.every((b, i) => b === bytes[i]))
+      throw Error("Recovery verification failed.")
+  } finally {
+    verified.fill(0)
+  }
+  return save(
+    book,
+    { format, method: "easy", salt, slots: [{ ...entry.info, wrapped }], recovery },
+    root,
+    [check],
+  )
+}
+
+export async function enrollEasy(bytes: Uint8Array<ArrayBuffer>, signal: AbortSignal) {
+  const book = await easyBook(bytes)
+  try {
+    const salt = encode(fresh())
+    const info = await register("passkey", [], signal)
+    const key = await wrapping("passkey", salt, info, undefined, signal, true)
+    const file = await saveEasy(book, salt, { info, key }, bytes)
+    easyRoots.add(book.groups[0].root!)
+    return { file, book }
+  } catch (error) {
+    lockAll(book)
+    throw error
+  }
+}
+
+// Require the platform passkey to change access. Each external credential
+// can independently unlock the copy, including for revealing recovery words.
+export async function editEasyKeys(
+  book: Collection,
+  file: string,
+  remove: boolean,
+  signal: AbortSignal,
+) {
+  const auth = await authenticate(file, "", 0, signal)
+  lockAll(auth.book)
+  checkEasyRoot(book, auth.book)
+  const { policy, entry } = auth
+  if (policy.method !== "easy") throw Error("Expected an Easy Wallet.")
+  const { slots, salt, recovery } = policy
+  if (remove) {
+    const bytes = await openWords(recovery, auth.root)
+    try {
+      return await saveEasy(book, salt, entry, bytes)
+    } finally {
+      bytes.fill(0)
+    }
+  }
+  if (slots.length >= 3) throw Error("Two security keys already enrolled.")
+  const info = await register("security-key", slots, signal)
+  const key = await wrapping("security-key", salt, info, undefined, signal, true)
+  // Rewrap inside Web Crypto only after verifying the existing snapshot.
+  const wrapped = await wrap(await unwrap(slots[0].wrapped, entry.key, true), key)
+  return save(book, { ...policy, slots: [...slots, { ...info, wrapped }] }, auth.root, [
+    auth.root,
+    await unwrap(wrapped, key),
+  ])
+}
+
+export async function revealEasy(
+  book: Collection,
+  file: string,
+  index: number,
+  signal: AbortSignal,
+) {
+  const auth = await authenticate(file, "", index, signal)
+  lockAll(auth.book)
+  checkEasyRoot(book, auth.book)
+  if (auth.policy.method !== "easy") throw Error("Expected an Easy Wallet.")
+  const bytes = await openWords(auth.policy.recovery, auth.root)
+  try {
+    const recreated = await easyBook(bytes)
+    try {
+      checkEasyRoot(book, recreated)
+    } finally {
+      lockAll(recreated)
+    }
+    signal.throwIfAborted()
+    return words(bytes)
+  } finally {
+    bytes.fill(0)
   }
 }

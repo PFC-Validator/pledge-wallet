@@ -1,0 +1,85 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import { mnemonicToEntropy } from "@scure/bip39"
+import { wordlist } from "@scure/bip39/wordlists/english.js"
+import { lockAll, recoverAccounts, restoreCollection } from "../account.ts"
+import {
+  createRecovery,
+  readRecovery,
+  words,
+  easyBook,
+  openWords,
+  sealWords,
+  presets,
+} from "../easyRecovery.ts"
+import { protection } from "../deviceVault.ts"
+import { encode, decode } from "../passkeys.ts"
+
+test("24-word migration reproduces each supported Easy Wallet account and path without a BIP39 passphrase", async () => {
+  for (const [index, preset] of presets.entries()) {
+    const bytes = crypto.getRandomValues(new Uint8Array(33))
+    bytes[32] = index
+    const phrase = words(bytes)
+    assert.equal(phrase.split(" ").length, 24)
+    assert.ok(mnemonicToEntropy(phrase, wordlist).every((b, i) => b === bytes[i]))
+    const book = await easyBook(bytes)
+    const accounts = await recoverAccounts(phrase, 0)
+    try {
+      assert.equal(book.active.algo, preset.algo)
+      assert.equal(book.active.path, "m/44'/" + preset.coin + "'/0'/0/0")
+      assert.ok(
+        accounts.some(
+          (a) => a.address === book.active.address && a.algo === preset.algo,
+        ),
+      )
+      assert.ok(!JSON.stringify(book).includes(phrase))
+    } finally {
+      lockAll(book)
+      accounts.forEach((a) => a.lock())
+      bytes.fill(0)
+    }
+  }
+  assert.throws(() => words(new Uint8Array(32)))
+  assert.throws(() => words(new Uint8Array(33).fill(255)))
+})
+test("portable recovery requires the file password, authenticates the preset and keeps raw material out of JSON", async () => {
+  const password = randomUUID()
+  const file = await createRecovery(password, 1)
+  const bytes = await readRecovery(file, password)
+  try {
+    assert.equal(bytes[32], 1)
+    for (const value of [
+      password,
+      words(bytes),
+      encode(bytes),
+      encode(bytes.subarray(0, 32)),
+    ])
+      assert.ok(!file.includes(value))
+    assert.equal(protection(file), undefined)
+    await assert.rejects(restoreCollection(file, password))
+    await assert.rejects(readRecovery(file, randomUUID()))
+    const modified = JSON.parse(file)
+    const data = decode(modified.seal.data)
+    data[32] ^= 1
+    modified.seal.data = encode(data)
+    await assert.rejects(readRecovery(JSON.stringify(modified), password))
+    await assert.rejects(readRecovery(" ".repeat(1025), password))
+    await assert.rejects(createRecovery("short", 0))
+    await assert.rejects(createRecovery(password, 3))
+  } finally {
+    bytes.fill(0)
+  }
+})
+test("device and portable entropy seals cannot be exchanged, even with the same wrapping key", async () => {
+  const key = await crypto.subtle.generateKey({ name: "AES-KW", length: 256 }, false, [
+    "wrapKey",
+    "unwrapKey",
+  ])
+  const bytes = new Uint8Array(33)
+  const seal = await sealWords(bytes, key)
+  await assert.rejects(openWords(seal, key, false))
+  const file = await sealWords(bytes, key, false)
+  await assert.rejects(openWords(file, key, true))
+  assert.ok((await openWords(seal, key)).every((b) => b === 0))
+})

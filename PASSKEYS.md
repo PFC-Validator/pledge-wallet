@@ -2,7 +2,34 @@
 
 Pledge creates a wallet from independent randomness or restores your existing recovery material. The unlock method protects the encrypted copy in this browser extension. A passkey alone cannot reconstruct the wallet, authorize a site or sign a transaction.
 
-## Choose a method
+## Easy Wallet
+
+**For small amounts only. Think coffee or dinner. Keep a house deposit and other significant funds elsewhere.** This is a software wallet. A compromised device or extension update can expose unlocked keys. A synced passkey also depends on the provider’s account recovery security. Use disposable wallets while testing.
+
+### Set up without writing down words
+
+1. Open **Create Easy Wallet** in an extension profile with no saved collection. Use a separate profile to keep an existing collection intact. Choose a first account and a unique recovery file password of at least 12 characters.
+2. Download `pledge-easy-recovery.json`. Store a copy outside the browser and keep its password separately. The file is encrypted locally. Pledge does not upload it or reset passwords.
+3. Choose the same file and re-enter the password. Register and verify a native passkey. The wallet saves only after the backup check and credential verification succeed.
+4. Lock and test **Unlock saved wallets**. Optionally choose **Easy Wallet recovery → Add a security key** and verify the native passkey before adding a PRF-capable FIDO2 key. Repeat with a second key. Each enrolled key independently unlocks the whole saved collection and can reveal the Easy Wallet words after user verification. This mode has no wallet password prompt. The recovery file password protects the file only.
+5. To retire a lost key, use the native passkey to **Remove security keys**, then add the keys you still trust. Old copies remain usable with their old credentials. If a seed or signing key was exposed, create a new wallet and move the funds.
+
+### Recover or move wallets
+
+- **I have my extension copy.** Select an account from the original Easy Wallet, then **Easy Wallet recovery → Reveal seed phrase**. Verify again with the native passkey or an enrolled security key. The 24 words hide after 30 seconds, on Escape or when the wallet loses focus. Never enter them on a website or share them with support. Anyone with the words controls all accounts from that seed.
+- **I lost the device or passkey.** Open **Restore Easy Wallet** in an empty profile. Select the recovery file, enter its password and enroll a new passkey. The file restores the original seed and first account. Recreate additional derived accounts at their original paths. Independent wallets added later require separate backups.
+- **I want to move without a working passkey.** Use **Restore Easy Wallet → Reveal from recovery file** and provide the file and password. This works even when the profile already has a saved collection. It leaves that collection unchanged.
+- **I have a regular collection or single-account export.** These backups retain their original capabilities. They cannot reconstruct the 24 words. Keep the separate Easy Wallet file. A passkey alone, a forgotten file password or a deleted backup may leave you without a recovery path.
+
+The words follow [BIP39](https://bips.dev/39/) with an empty BIP39 passphrase. Use the key type and full derivation path shown by Pledge and compare the resulting address before transferring funds. A wallet must support the specific algorithm to reproduce that address.
+
+| First account | Path |
+| --- | --- |
+| Terra · secp256k1 | `m/44'/330'/0'/0/0` |
+| Cosmos Hub · secp256k1 | `m/44'/118'/0'/0/0` |
+| Pledge · ML-DSA-65 | `m/44'/330'/0'/0/0` |
+
+## Choose a method for a standard wallet
 
 Select **Save in extension** or **Update saved wallets** on Home. The setting applies to the entire saved collection. Check which wallets are open before replacing a copy.
 
