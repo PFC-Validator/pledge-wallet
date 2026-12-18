@@ -95,6 +95,70 @@ function promptTimeout(signal: AbortSignal) {
   return Math.min(90000, ms)
 }
 
+const ES256 = -7
+const RS256 = -257
+const rsaPrefix = "rs256:"
+const rsa = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }
+
+// Preserve the raw uncompressed ES256 key used by existing v3 wallets.
+// The tag is outside the base64url alphabet and bound into the wrapping key.
+export function credentialKey(value: string) {
+  if (typeof value !== "string") throw Error("Invalid credential key.")
+  if (value.startsWith(rsaPrefix)) {
+    const bytes = decode(value.slice(rsaPrefix.length))
+    if (bytes.length < 256 || bytes.length > 600 || bytes[0] !== 0x30)
+      throw Error("Invalid RSA credential key.")
+    return { algorithm: RS256, bytes }
+  }
+  const bytes = decode(value, 65)
+  if (bytes[0] !== 4) throw Error("Invalid EC credential key.")
+  return { algorithm: ES256, bytes }
+}
+
+async function rsaKey(spki: ArrayBuffer) {
+  const key = await crypto.subtle.importKey("spki", spki, rsa, true, ["verify"])
+  const { modulusLength } = key.algorithm as RsaHashedKeyAlgorithm
+  if (modulusLength < 2048 || modulusLength > 4096)
+    throw Error("Unsupported RSA credential size.")
+  return key
+}
+
+export async function registrationKey(algorithm: number, spki: ArrayBuffer) {
+  if (algorithm === RS256) {
+    const key = await rsaKey(spki)
+    const canonical = await crypto.subtle.exportKey("spki", key)
+    return rsaPrefix + encode(new Uint8Array(canonical))
+  }
+  if (algorithm !== ES256) throw Error("Unsupported credential algorithm.")
+  const key = await crypto.subtle.importKey(
+    "spki",
+    spki,
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["verify"],
+  )
+  return encode(new Uint8Array(await crypto.subtle.exportKey("raw", key)))
+}
+
+export async function verifyAssertion(
+  publicKey: string,
+  signature: ArrayBuffer,
+  data: Uint8Array<ArrayBuffer>,
+  clientDataJSON: ArrayBuffer,
+) {
+  const key = credentialKey(publicKey)
+  const signed = concatBytes(data, sha256(new Uint8Array(clientDataJSON)))
+  if (key.algorithm === RS256) {
+    const rsaPublicKey = await rsaKey(key.bytes.buffer)
+    return crypto.subtle.verify(rsa.name, rsaPublicKey, signature, signed)
+  }
+  return p256.verify(new Uint8Array(signature), signed, key.bytes, {
+    format: "der",
+    lowS: false,
+    prehash: true,
+  })
+}
+
 export async function register(
   mode: Method,
   exclude: CredentialInfo[],
@@ -120,7 +184,10 @@ export async function register(
         name,
         displayName: name,
       },
-      pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+      pubKeyCredParams: [
+        { type: "public-key", alg: ES256 },
+        { type: "public-key", alg: RS256 },
+      ],
       authenticatorSelection: {
         authenticatorAttachment: attachment(mode),
         userVerification: "required",
@@ -136,7 +203,6 @@ export async function register(
     !(c instanceof PublicKeyCredential) ||
     !(c.response instanceof AuthenticatorAttestationResponse) ||
     c.authenticatorAttachment !== attachment(mode) ||
-    c.response.getPublicKeyAlgorithm() !== -7 ||
     exclude.some((old) => old.id === c.id)
   )
     throw Error("Choose a compatible, different authenticator.")
@@ -165,14 +231,8 @@ export async function register(
     !equalBytes(new Uint8Array(c.rawId), data.subarray(55, 55 + length))
   )
     throw Error("Invalid credential registration.")
-  const spki = await crypto.subtle.importKey(
-    "spki",
-    key,
-    { name: "ECDSA", namedCurve: "P-256" },
-    true,
-    ["verify"],
-  )
-  const publicKey = encode(new Uint8Array(await crypto.subtle.exportKey("raw", spki)))
+  const publicKey = await registrationKey(c.response.getPublicKeyAlgorithm(), key)
+  signal.throwIfAborted()
   if (exclude.some((old) => old.publicKey === publicKey))
     throw Error("Use a different key for backup.")
   return {
@@ -226,14 +286,10 @@ export async function evaluate<T extends CredentialInfo>(
   verifyContext(expected, challenge, "webauthn.get", mode, clientDataJSON, data)
   if (
     (userHandle !== null && encode(new Uint8Array(userHandle)) !== info.user) ||
-    !p256.verify(
-      new Uint8Array(signature),
-      concatBytes(data, sha256(new Uint8Array(clientDataJSON))),
-      decode(info.publicKey, 65),
-      { format: "der", lowS: false, prehash: true },
-    )
+    !(await verifyAssertion(info.publicKey, signature, data, clientDataJSON))
   )
     throw Error("Invalid passkey assertion.")
+  signal.throwIfAborted()
   const result = c.getClientExtensionResults().prf?.results?.first
   if (!(result instanceof ArrayBuffer) || result.byteLength !== 32)
     throw Error(
