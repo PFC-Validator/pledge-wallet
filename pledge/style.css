@@ -894,6 +894,57 @@ button.candidate:hover {
   min-width: 0;
 }
 .approval .confirm-message,
+.manager code,
+.portfolio {
+  overflow-wrap: anywhere;
+}
+.manager .contactForm,
+.portfolio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.manager .contactForm .swapConsent {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.portfolio {
+  font-size: 13px;
+  margin-block: 10px;
+}
+.portfolio select,
+.swapCard label select,
+.manager select {
+  max-width: 100%;
+}
+.portfolio > div {
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
+}
+.swapPanel .swapRecipient {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.swapPanel .swapRecipient select {
+  width: 100%;
+}
+.amount.combined summary strong {
+  float: none;
+  max-width: 100%;
+  display: block;
+  text-align: left;
+}
+.manager .contactForm textarea {
+  resize: vertical;
+  min-height: 70px;
+  font: 13px/1.55 monospace;
+}
+.manager .group .row bdi {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .manager .remember {
   display: flex;
   align-items: center;

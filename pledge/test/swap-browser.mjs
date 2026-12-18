@@ -1,3 +1,4 @@
+import { bech32 } from "bech32"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
@@ -65,6 +66,8 @@ try {
   await page.setViewportSize({ width: 360, height: 740 })
   const click = (name) => page.getByRole("button", { name, exact: true }).click()
   let address
+  const cold = bech32.encode("terra", bech32.toWords(new Uint8Array(20).fill(8)))
+  const redirect = !rehearsal
   await page.exposeFunction("fakeSwap", ({ kind, slug, path, tx }) => {
     if (kind !== "swap" && kind !== "balances") return { error: true }
     const id = slug === "pledge-2" ? registry.id : "phoenix-1"
@@ -122,7 +125,11 @@ try {
       assert.equal(msg.contract, router)
       assert.deepEqual(msg.funds, [{ denom: "uluna", amount: "1250000" }])
       assert.deepEqual(JSON.parse(Buffer.from(msg.msg)), {
-        execute_swap_operations: { operations, minimum_receive: "39801", to: address },
+        execute_swap_operations: {
+          operations,
+          minimum_receive: "39801",
+          to: redirect ? cold : address,
+        },
       })
       hash = createHash("sha256").update(raw).digest("hex").toUpperCase()
       return { result: { hash, code: 0 } }
@@ -137,7 +144,8 @@ try {
     if (method === "SpendableBalances") {
       assert.equal(kind, "balances")
       assert.equal(slug, "pledge-2")
-      assert.equal(QuerySpendableBalancesRequest.decode(data).address, address)
+      const who = QuerySpendableBalancesRequest.decode(data).address
+      assert.ok(who === address || (redirect && !terra && who === cold))
       response = {
         balances: [
           { denom: "uluna", amount: "9007199254740993" },
@@ -241,6 +249,23 @@ try {
   })
   await recoverTestWallet(page, false, false, pq ? "ML-DSA-65 · Terra 330" : undefined)
   address = await page.locator(".wallet .address").textContent()
+  if (redirect) {
+    await click("Wallets")
+    await click("Account settings")
+    if (terra)
+      await page
+        .getByRole("combobox", { name: "Network", exact: true })
+        .selectOption("terra2")
+    await page.getByLabel("Address name").fill("Cold storage")
+    await page.getByLabel("Public address", { exact: true }).fill(cold)
+    await page.getByLabel("Allow as a swap destination").check()
+    if (process.env.SETTINGS_PREVIEW)
+      await page.locator(".manager").screenshot({ path: process.env.SETTINGS_PREVIEW })
+    await click("Save address")
+    await page.getByText(cold, { exact: true }).waitFor()
+    await click("Back")
+    await click("Back")
+  }
   const bridge = page
     .getByRole("group", { name: "Wallet tabs" })
     .getByRole("button", { name: "Bridge via Skip" })
@@ -301,6 +326,19 @@ try {
     ),
   )
   await click("Wallet")
+  if (redirect && !terra) {
+    await page
+      .locator(".amount summary")
+      .filter({ hasText: "18014398509.481986 LUNA" })
+      .click()
+    await page.locator(".portfolio").getByText("Cold storage · Read only").waitFor()
+    assert.equal(
+      await page.locator(".portfolio").getByText("50%", { exact: true }).count(),
+      2,
+    )
+    if (process.env.BANK_PREVIEW)
+      await page.locator(".balances").screenshot({ path: process.env.BANK_PREVIEW })
+  }
   await click("Swap")
   await pay.waitFor()
   const balance = page.locator(".swapPanel .spendable bdi")
@@ -505,12 +543,19 @@ try {
       /Finish the current wallet task/,
     )
   }
+  if (redirect) {
+    const recipient = page.getByLabel("Send swap output to")
+    assert.equal(await recipient.inputValue(), address)
+    await recipient.selectOption(cold)
+  }
   await click("Review swap")
   await page.getByText(/Insufficient spendable/).waitFor()
   funded = true
   await click("Review swap")
   const sign = page.getByRole("button", { name: /Sign and swap on/ })
   await sign.waitFor()
+  if (redirect)
+    await page.locator(".swapCard").getByText(cold, { exact: true }).waitFor()
   if (site) {
     await assert.rejects(
       site.evaluate(() => window.keplr.enable("cosmoshub-4")),

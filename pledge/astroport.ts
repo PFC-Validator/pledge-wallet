@@ -1,3 +1,4 @@
+import { contactsFor } from "./savedAddresses.ts"
 import { builtinDecimals, denoms } from "./bankAssets.ts"
 import { router } from "./siteSwap.ts"
 export { router }
@@ -444,11 +445,21 @@ async function readQuote(
     if (remaining() <= 0) throw new SwapError("This quote expired. Get a fresh quote.")
   }
   fresh()
-  async function review(account: Account) {
+  async function review(account: Account, recipient = account.address) {
     fresh()
     const error = unavailable(chain, account)
     if (error) throw new SwapError(error)
     const address = account.address
+    function checkRecipient() {
+      if (
+        recipient !== address &&
+        !contactsFor(account).some(
+          (c) => c.slug === chain && c.receive && c.address === recipient,
+        )
+      )
+        throw new SwapError("Choose a saved destination on this network.")
+    }
+    checkRecipient()
     const bank = new Bank(client.transport)
     async function check(token: Asset, needed: bigint) {
       const denom = token.denom
@@ -484,17 +495,19 @@ async function readQuote(
         execute_swap_operations: {
           operations,
           minimum_receive: String(min),
-          to: address,
+          to: recipient,
         },
       },
       funds: [{ denom: from.denom, amount: String(offer) }],
     })
     return {
       address,
+      recipient,
       sequence: prepared.sequence,
       accountNumber: prepared.accountNumber,
       submit() {
         fresh()
+        checkRecipient()
         const signed = prepared.sign()
         return {
           hash: signed.hash,

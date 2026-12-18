@@ -628,6 +628,90 @@ test("Terra accepts only its own menu and directory", async () => {
 
 import { denoms } from "../bankAssets.ts"
 
+import { checkedContacts } from "../savedAddresses.ts"
+import { breakdown } from "../balances.ts"
+import { bech32 } from "bech32"
+
+test("watched wallets use one block, exact amounts and asset-specific shares", async () => {
+  const calls = []
+  const read = async (path) => {
+    if (path === "/status")
+      return {
+        node_info: { network: "phoenix-1" },
+        sync_info: {
+          latest_block_time: new Date().toISOString(),
+          latest_block_height: "54",
+          catching_up: false,
+        },
+      }
+    const q = new URL(path, "https://test.invalid").searchParams
+    assert.equal(q.get("height"), "54")
+    const { address } = QuerySpendableBalancesRequest.decode(
+      Buffer.from(q.get("data").slice(2), "hex"),
+    )
+    calls.push(address)
+    const balances =
+      address === "a"
+        ? [{ denom: "uluna", amount: "3000000" }]
+        : [
+            { denom: "uluna", amount: "1000000" },
+            { denom: "uabc", amount: "9007199254740993" },
+          ]
+    return {
+      response: {
+        height: "54",
+        code: 0,
+        value: Buffer.from(
+          QuerySpendableBalancesResponse.encode({ balances }).finish(),
+        ).toString("base64"),
+      },
+    }
+  }
+  const view = await spendable(defaults[1], "a", new AbortController().signal, read, [
+    "b",
+  ])
+  assert.deepEqual(calls, ["a", "b"])
+  assert.equal(view.main, "3")
+  assert.deepEqual(breakdown(view.holdings, "uluna", 6), {
+    total: "4",
+    rows: [
+      { amount: "3", share: "75%" },
+      { amount: "1", share: "25%" },
+    ],
+  })
+  assert.equal(breakdown(view.holdings, "uabc", 0).total, "9007199254740993")
+  assert.equal(breakdown(view.holdings, "uabc", 0).rows[1].share, "100%")
+  assert.equal(breakdown(view.holdings, "unil", 0).rows[0].share, "—")
+  await assert.rejects(
+    spendable(defaults[1], "a", new AbortController().signal, read, ["a"]),
+  )
+})
+
+test("contact permissions are separate and bound to the network and owner", () => {
+  const address = (prefix, n) =>
+    bech32.encode(prefix, bech32.toWords(new Uint8Array(20).fill(n)))
+  const signer = { address: address("terra", 1), algo: "secp256k1" }
+  const a = {
+    name: "Read",
+    address: address("terra", 2),
+    slug: "terra2",
+    watch: true,
+    receive: false,
+  }
+  const b = { ...a, slug: "pledge-2", watch: false, receive: true }
+  assert.deepEqual(checkedContacts(signer, [a, b]), [a, b])
+  for (const change of [
+    { watch: false },
+    { address: signer.address },
+    { address: address("cosmos", 3) },
+    { receive: "true" },
+    { slug: "unknown" },
+    { name: "a\u202eb" },
+  ])
+    assert.throws(() => checkedContacts(signer, [{ ...a, ...change }]))
+  assert.throws(() => checkedContacts(signer, [a, a]))
+})
+
 test("Astroport features direct pairs only, keeps explicit exits and avoids deprecated hops", async () => {
   const { LUNA: luna, WBTC: btc, "USDC.inj": inj, "USDC.n": old, ASTRO: astro } = denoms
   const signal = new AbortController().signal
