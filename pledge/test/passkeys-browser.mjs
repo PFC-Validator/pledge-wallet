@@ -84,10 +84,44 @@ try {
     authenticatorId: unsupported,
   })
   const native = await key("internal")
+  // Windows Hello can report PRF disabled for an empty registration request.
+  // Model that signal but leave the real virtual authenticator and assertion intact.
+  await page.evaluate(() => {
+    const credentials = navigator.credentials
+    const create = credentials.create.bind(credentials)
+    const get = credentials.get.bind(credentials)
+    let probe
+    window.verifiedWithSeparateInput = false
+    credentials.create = async (options) => {
+      probe = options.publicKey.extensions.prf?.eval?.first
+      const credential = await create(options)
+      const extensions = credential.getClientExtensionResults()
+      credential.getClientExtensionResults = () => ({
+        ...extensions,
+        prf:
+          probe?.byteLength === 32
+            ? { ...extensions.prf, results: { first: new ArrayBuffer(32) } }
+            : { enabled: false },
+      })
+      return credential
+    }
+    credentials.get = async (options) => {
+      const input = options.publicKey.extensions.prf?.eval?.first
+      window.verifiedWithSeparateInput =
+        probe?.byteLength === 32 &&
+        input?.byteLength === 32 &&
+        input.some((byte, i) => byte !== probe[i])
+      return get(options)
+    }
+  })
   await choose("passkey")
   await inspect("native")
   await button("Create passkey and save").press("Enter")
+  const prfError = page.getByText(/doesn’t support WebAuthn PRF/)
+  await button("Lock wallet").or(prfError).waitFor()
+  assert.equal(await prfError.isVisible(), false, "PRF not enabled during registration")
   assert.equal(await home(), address)
+  assert.equal(await page.evaluate(() => window.verifiedWithSeparateInput), true)
   const sealed = await stored()
   assert.equal(JSON.parse(sealed).method, "passkey")
   assert.deepEqual(algorithmWarnings, [])
