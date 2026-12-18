@@ -287,11 +287,6 @@ export function Wallets({ book, change, setup, close, download, pair }: Props) {
           </p>
           {saved && <p role="status">{saved}</p>}
           {error && <p role="alert">{error}</p>}
-          {pair && (
-            <button className="secondary" onClick={pair}>
-              Pair Keystone
-            </button>
-          )}
           {book.groups.map((g) => (
             <section className="group" key={g.accounts[0].address}>
               <div className="row">
@@ -346,6 +341,11 @@ export function Wallets({ book, change, setup, close, download, pair }: Props) {
             <Plus />
             Add wallet
           </button>
+          {pair && (
+            <button className="secondary" onClick={pair}>
+              Pair Keystone
+            </button>
+          )}
           <button
             className="secondary"
             onClick={() => {
