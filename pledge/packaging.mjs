@@ -114,6 +114,14 @@ export async function writeExtension(directory, contents, rehearsal, firefox = f
     "Unexpected extension file list.",
   )
   checkManifest(JSON.parse(contents["manifest.json"]), rehearsal, firefox)
+  const wallet = String(contents["wallet.html"])
+  const networkBlock = wallet.indexOf(
+    `<meta http-equiv="Content-Security-Policy" content="connect-src 'none'" />`,
+  )
+  assert.ok(
+    networkBlock >= 0 && networkBlock < wallet.indexOf("<script"),
+    "Missing wallet network policy.",
+  )
   await mkdir(directory, { recursive: true })
   // Never silently carry old artifacts forward or delete unrecognized files.
   await inspect(directory)

@@ -1,0 +1,399 @@
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react"
+import { Fingerprint, KeyRound, LockKeyhole } from "lucide-react"
+import {
+  lockAll,
+  restoreCollection,
+  saveCollection,
+  type Collection,
+} from "./account.ts"
+import {
+  changeBackup,
+  enrollDevice,
+  protection,
+  unlockDevice,
+  updateDevice,
+} from "./deviceVault.ts"
+import { takeFormData } from "./privateForm"
+import { requireSameCopy, updateSavedCopy } from "./savedCopy"
+import { reviewRemaining } from "./reviewTime"
+import type { Method } from "./passkeys.ts"
+
+type Phase = { finish: () => Promise<string>; remaining: () => number }
+export function VaultForm({
+  book,
+  snapshot,
+  close,
+  opened,
+  saved,
+}: {
+  book?: Collection
+  snapshot: string | null | undefined
+  close: () => void
+  opened: (book: Collection) => void
+  saved: (file: string | null, notice: string) => void
+}) {
+  const policy = protection(snapshot)
+  const [choice, choose] = useState<"password" | Method>("password")
+  const method = policy?.method ?? choice
+  const [index, select] = useState(0)
+  const [backup, setBackup] = useState(false)
+  const [phase, step] = useState<Phase>()
+  const [busy, working] = useState(false)
+  const [error, fail] = useState("")
+  const pending = useRef<AbortController | null>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const creating = !!book && !policy
+  const newPassword =
+    creating && (method === "password" || (!snapshot && method === "security-key"))
+  const needsPassword =
+    method === "password" || method === "security-key" || (creating && !!snapshot)
+  const two = policy?.count === 2
+  const enrolling = creating && method !== "password"
+  const unavailable = method === "invalid" || snapshot === undefined
+
+  useLayoutEffect(() => () => pending.current?.abort(), [])
+  useLayoutEffect(() => {
+    heading.current?.focus()
+    if (!phase) return
+    const timer = setTimeout(
+      () => {
+        pending.current?.abort()
+        pending.current = null
+        working(false)
+        step(undefined)
+        fail("Setup expired. Your saved copy is unchanged.")
+      },
+      Math.max(0, phase.remaining()),
+    )
+    return () => clearTimeout(timer)
+  }, [phase])
+  function cancel() {
+    pending.current?.abort()
+    close()
+  }
+  async function run(action: (signal: AbortSignal) => Promise<void>) {
+    if (busy) return
+    const controller = pending.current ?? new AbortController()
+    pending.current = controller
+    working(true)
+    fail("")
+    try {
+      requireSameCopy(snapshot)
+      await action(controller.signal)
+    } catch (e) {
+      if (controller.signal.aborted) return
+      step(undefined)
+      pending.current = null
+      const name = (e as Error).name
+      fail(
+        name === "InvalidStateError"
+          ? "This key is already enrolled. Use a different key."
+          : e instanceof DOMException
+            ? "Verification cancelled or unavailable. Check the credential and browser support. Your saved copy is unchanged."
+            : (e as Error).message,
+      )
+    } finally {
+      if (!controller.signal.aborted) working(false)
+    }
+  }
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (busy || unavailable) return
+    const data = takeFormData(e.currentTarget)
+    const password = String(data.get("password") ?? "")
+    void run(async (signal) => {
+      const remaining = phase?.remaining ?? reviewRemaining()
+      function current() {
+        return !signal.aborted && remaining() > 0
+      }
+      if (!book) {
+        if (!snapshot) throw Error("Reopen the saved copy.")
+        const collection = policy
+          ? await unlockDevice(snapshot, password, index, signal)
+          : await restoreCollection(snapshot, password)
+        try {
+          if (!current()) throw Error("Unlock expired. Try again.")
+          requireSameCopy(snapshot)
+          opened(collection)
+        } catch (e) {
+          lockAll(collection)
+          throw e
+        }
+        return
+      }
+      if (!phase && newPassword && password !== data.get("confirm"))
+        throw Error("Passwords do not match.")
+      if (
+        !phase &&
+        snapshot &&
+        !confirm(
+          "Replace the saved copy with all open wallets? Wallets missing from this session will only be available from your separate backups.",
+        )
+      )
+        return
+      if (backup && !phase && snapshot) {
+        const finish = await changeBackup(book, snapshot, password, index, signal)
+        if (!current()) throw Error("Setup expired. Try again.")
+        step({ finish, remaining })
+        return
+      }
+      let file: string
+      if (phase) file = await phase.finish()
+      else if (policy && snapshot)
+        file = await updateDevice(book, snapshot, password, index, signal)
+      else if (method === "password") file = await saveCollection(book, password)
+      else file = await enrollDevice(book, snapshot ?? null, method, password, signal)
+      if (!current() || !(await updateSavedCopy(snapshot, file, current)))
+        throw Error("Save expired. Try again.")
+      if (!signal.aborted)
+        saved(
+          file,
+          phase
+            ? "Two security keys enrolled. Either key works with your password."
+            : method === "security-key" && !two
+              ? "Security key enrolled. Choose Update saved wallets to add a backup key."
+              : method === "passkey"
+                ? "Wallets saved with native passkey unlock."
+                : "Wallets encrypted and saved on this device.",
+        )
+    })
+  }
+
+  return (
+    <form onSubmit={submit} className="vault">
+      <h3 ref={heading} tabIndex={-1}>
+        {phase
+          ? "Connect the backup key"
+          : !book
+            ? "Unlock saved wallets"
+            : snapshot
+              ? "Update saved wallets"
+              : "Save on this device"}
+      </h3>
+      {unavailable ? (
+        <p role="alert">
+          The saved copy is unavailable or damaged. Try a separate backup.
+        </p>
+      ) : (
+        <>
+          {phase ? (
+            <small>
+              Remove the key you just verified. Insert a different key, then register
+              and verify it. The saved copy changes only after both keys pass.
+            </small>
+          ) : (
+            <>
+              {book && (
+                <>
+                  <small>
+                    Save every open wallet. Keep a separate recovery phrase or encrypted
+                    backup. We cannot reset access.
+                  </small>
+                  {snapshot && (
+                    <small>
+                      Saving replaces the current copy, including wallets missing from
+                      this session.
+                    </small>
+                  )}
+                  {creating && (
+                    <label>
+                      Unlock with
+                      <select
+                        value={choice}
+                        disabled={busy}
+                        onChange={(e) => {
+                          choose(e.target.value as typeof choice)
+                          fail("")
+                        }}
+                      >
+                        <option value="password">Wallet password</option>
+                        <option value="passkey">Native passkey</option>
+                        <option value="security-key">Password + YubiKey</option>
+                      </select>
+                    </label>
+                  )}
+                </>
+              )}
+              {method === "passkey" && (
+                <div className="factorNote">
+                  <Fingerprint />
+                  <div>
+                    <b>Native passkey</b>
+                    <small>
+                      {creating
+                        ? "Verify with your device PIN or biometrics. This replaces password unlock. Your provider may sync the passkey."
+                        : "Verify with your enrolled passkey and device PIN or biometrics."}
+                    </small>
+                  </div>
+                </div>
+              )}
+              {method === "security-key" && (
+                <>
+                  <div className="factorNote">
+                    <KeyRound />
+                    <div>
+                      <b>
+                        {two
+                          ? "Two keys enrolled"
+                          : creating
+                            ? "Password + security key"
+                            : "One key enrolled"}
+                      </b>
+                      <small>
+                        {creating
+                          ? "Use a PRF-capable FIDO2 YubiKey or compatible security key. Add a spare after saving."
+                          : two
+                            ? "Use your wallet password and either enrolled key."
+                            : "Use your wallet password and enrolled key."}
+                      </small>
+                    </div>
+                  </div>
+                  {book && policy && (
+                    <label>
+                      Save action
+                      <select
+                        disabled={busy}
+                        value={backup ? "backup" : "update"}
+                        onChange={(e) => {
+                          setBackup(e.target.value === "backup")
+                          fail("")
+                        }}
+                      >
+                        <option value="update">Keep current protection</option>
+                        <option value="backup">
+                          {two ? "Replace the other key" : "Add a backup key"}
+                        </option>
+                      </select>
+                    </label>
+                  )}
+                  {two && (
+                    <label>
+                      {backup ? "Key to keep" : "Security key"}
+                      <select
+                        disabled={busy}
+                        value={index}
+                        onChange={(e) => select(Number(e.target.value))}
+                      >
+                        <option value={0}>Primary key</option>
+                        <option value={1}>Backup key</option>
+                      </select>
+                    </label>
+                  )}
+                  {backup && (
+                    <small>
+                      {two
+                        ? "The key you verify becomes primary. The other key loses access to the new copy. Older copies are unchanged."
+                        : "First verify your current key. You’ll then be asked to insert a different key."}
+                    </small>
+                  )}
+                </>
+              )}
+              {needsPassword && (
+                <label key={method}>
+                  {newPassword
+                    ? "Wallet password"
+                    : enrolling
+                      ? "Current wallet password"
+                      : "Password"}
+                  <input
+                    type="password"
+                    name="password"
+                    minLength={12}
+                    maxLength={1024}
+                    required
+                    autoComplete={newPassword ? "new-password" : "current-password"}
+                    placeholder="At least 12 characters"
+                    disabled={busy}
+                  />
+                </label>
+              )}
+              {newPassword && (
+                <label>
+                  Confirm wallet password
+                  <input
+                    type="password"
+                    name="confirm"
+                    minLength={12}
+                    maxLength={1024}
+                    autoComplete="new-password"
+                    required
+                    disabled={busy}
+                  />
+                </label>
+              )}
+              {enrolling && (
+                <label className="remember" key={method + "-recovery"}>
+                  <input type="checkbox" required disabled={busy} />I have a separate
+                  recovery copy. Losing access to my credential or extension data could
+                  lock me out.
+                </label>
+              )}
+              {book && (
+                <small>
+                  Home checks the public Pledge-2 menu. Balance queries stay off until
+                  enabled in Manage chains.
+                </small>
+              )}
+            </>
+          )}
+          {enrolling && snapshot && (
+            <small>
+              Older copies still open with their original password alone. Keep them
+              offline.
+            </small>
+          )}
+          {!book && policy && (
+            <small>
+              Unlock opens this copy only. Review site access and transactions
+              separately in Pledge.
+            </small>
+          )}
+          {error && <p role="alert">{error}</p>}
+          <button disabled={busy}>
+            <LockKeyhole />
+            {busy
+              ? method === "password"
+                ? "Working…"
+                : "Verifying…"
+              : phase
+                ? "Register backup key"
+                : backup
+                  ? "Verify current key"
+                  : !book
+                    ? method === "passkey"
+                      ? "Unlock with passkey"
+                      : "Unlock account"
+                    : enrolling
+                      ? method === "passkey"
+                        ? "Create passkey and save"
+                        : "Register key and save"
+                      : "Encrypt and save"}
+          </button>
+        </>
+      )}
+      {!book && (
+        <button
+          type="button"
+          className="sub"
+          disabled={busy}
+          onClick={() => {
+            if (
+              confirm(
+                "Remove this extension’s encrypted copy? You’ll need a separate backup or recovery words. This does not delete credentials from your authenticator.",
+              )
+            )
+              void run(async (signal) => {
+                if (await updateSavedCopy(snapshot, null, () => !signal.aborted))
+                  saved(null, "")
+              })
+          }}
+        >
+          Forget saved wallets
+        </button>
+      )}
+      <button className="sub" type="button" onClick={cancel}>
+        {book && !busy && !phase ? "Use this session only" : "Cancel"}
+      </button>
+    </form>
+  )
+}

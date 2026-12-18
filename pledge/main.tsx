@@ -8,6 +8,8 @@ import { Balances, bankProfiles, SpendableAmount } from "./BalancePanel"
 import { LocalTokens } from "./LocalTokens"
 import { useReviewReady } from "./reviewDecision"
 import { reviewRemaining } from "./reviewTime"
+import { VaultForm } from "./VaultForm"
+import { protection } from "./deviceVault.ts"
 import { takeFormData } from "./privateForm"
 import { idleMinutes, useIdleLock } from "./idle"
 import { SignerRows, MemoRow } from "./ReviewRows.tsx"
@@ -42,19 +44,13 @@ import {
   selectCosmos118,
   addAccount,
   restoreCollection,
-  saveCollection,
   lockAll,
   maxBackupSize,
   type Collection,
   type Account,
 } from "./account.ts"
 import { Wallets } from "./Wallets"
-import {
-  readSavedCopy,
-  requireSameCopy,
-  updateSavedCopy,
-  savedWalletsKey,
-} from "./savedCopy"
+import { readSavedCopy, savedWalletsKey } from "./savedCopy"
 import { useConnections, Approval, inExtension } from "./connections"
 import { prepare, chainId, terraChain, votes, type Draft } from "./transaction.ts"
 
@@ -175,6 +171,7 @@ function AccountPanel({
   const [notice, setNotice] = useState("")
   const [snapshot, setSnapshot] = useState(readSavedCopy)
   const saved = snapshot != null
+  const policy = protection(snapshot)
   useEffect(() => {
     if (!inExtension || panel !== "home") return
     const refresh = (event?: StorageEvent) => {
@@ -216,25 +213,7 @@ function AccountPanel({
     const data = takeFormData(e.currentTarget)
     const password = String(data.get("password"))
     void run(async () => {
-      if (panel === "protect" && book) {
-        if (password !== data.get("confirm")) throw Error("Passwords do not match.")
-        requireSameCopy(snapshot)
-        if (
-          snapshot != null &&
-          !confirm(
-            "Replace the saved wallets with every wallet open now? Accounts missing from this session will be lost from the saved copy. Keep a separate backup first.",
-          )
-        )
-          return
-        const encrypted = await saveCollection(book, password)
-        if (
-          active.current &&
-          (await updateSavedCopy(snapshot, encrypted, () => active.current))
-        ) {
-          setSnapshot(encrypted)
-          setNotice("Wallets encrypted and saved on this device.")
-        }
-      } else if (account) {
+      if (account) {
         if (password !== data.get("confirm")) throw Error("Passwords do not match.")
         const file = await account.backup(password)
         if (active.current)
@@ -242,14 +221,9 @@ function AccountPanel({
       } else {
         const file = data.get("file") as File
         if (file?.size > maxBackupSize) throw Error("Choose a Pledge Wallet backup.")
-        if (panel === "saved") requireSameCopy(snapshot)
-        const collection = await restoreCollection(
-          panel === "saved" ? (snapshot ?? "") : await file.text(),
-          password,
-        )
+        const collection = await restoreCollection(await file.text(), password)
         if (!active.current) return lockAll(collection)
         try {
-          if (panel === "saved") requireSameCopy(snapshot)
           onChange(collection, panel === "restore")
         } catch (error) {
           lockAll(collection)
@@ -336,7 +310,13 @@ function AccountPanel({
             <h2>{saved ? "Unlock your wallets" : "Set up your wallet"}</h2>
             <p>
               {saved
-                ? "Use your password to open the encrypted copy on this device."
+                ? policy?.method === "passkey"
+                  ? "Use your native passkey to open this device’s copy."
+                  : policy?.method === "security-key"
+                    ? "Use your wallet password and an enrolled security key."
+                    : policy
+                      ? "The saved copy is damaged."
+                      : "Use your password to open the encrypted copy on this device."
                 : "Create a new account or bring an existing one to this device."}
             </p>
           </>
@@ -488,62 +468,18 @@ function AccountPanel({
             manage={home}
           />
         )}
-        {panel === "protect" && account && (
-          <form onSubmit={submit} className="vault">
-            <h3>{saved ? "Update saved wallets" : "Set a wallet password"}</h3>
-            <small>
-              Encrypt all open wallets on this device. Use a long, unique password and
-              keep a separate backup. We cannot reset your password.
-            </small>
-            <small>
-              Home checks the public Pledge-2 menu. Balance queries stay off until
-              enabled in Manage chains.
-            </small>
-            {saved && (
-              <p role="alert">
-                Saving replaces the existing copy, including wallets missing from this
-                session.
-              </p>
-            )}
-            {snapshot === undefined ? (
-              <p role="alert">
-                Extension storage is unavailable. Save a backup file instead.
-              </p>
-            ) : (
-              <>
-                <label>
-                  Wallet password
-                  <input
-                    type="password"
-                    required
-                    minLength={12}
-                    maxLength={1024}
-                    autoComplete="new-password"
-                    name="password"
-                    placeholder="At least 12 characters"
-                  />
-                </label>
-                <label>
-                  Confirm wallet password
-                  <input
-                    type="password"
-                    required
-                    minLength={12}
-                    maxLength={1024}
-                    autoComplete="new-password"
-                    name="confirm"
-                  />
-                </label>
-                <button disabled={busy}>
-                  <LockKeyhole />
-                  {busy ? "Encrypting…" : "Encrypt and save"}
-                </button>
-              </>
-            )}
-            <button className="sub" type="button" disabled={busy} onClick={home}>
-              Use this session only
-            </button>
-          </form>
+        {((panel === "protect" && book) || (panel === "saved" && !book)) && (
+          <VaultForm
+            book={book}
+            snapshot={snapshot}
+            close={home}
+            opened={onChange}
+            saved={(file, message) => {
+              setSnapshot(file)
+              setNotice(message)
+              home()
+            }}
+          />
         )}
         {panel === "qr" && account && (
           <>
@@ -553,19 +489,14 @@ function AccountPanel({
             </button>
           </>
         )}
-        {(panel === "backup" || panel === "restore" || panel === "saved") && (
+        {(panel === "backup" || panel === "restore") && (
           <form onSubmit={submit}>
-            <h3>
-              {account
-                ? "Save encrypted backup"
-                : panel === "saved"
-                  ? "Unlock saved wallets"
-                  : "Restore a backup"}
-            </h3>
+            <h3>{account ? "Save encrypted backup" : "Restore a backup"}</h3>
             {account && (
               <small>
                 This file restores only this account. To keep every account and derive
-                more, use Wallets → Save all wallets.
+                more, use Wallets → Save all wallets. This file opens with its password
+                alone. Use a separate backup password.
               </small>
             )}
             {panel === "restore" && (
@@ -599,27 +530,6 @@ function AccountPanel({
             <button disabled={busy}>
               {busy ? "Working…" : account ? "Download backup" : "Unlock account"}
             </button>
-            {panel === "saved" && (
-              <button
-                type="button"
-                className="sub"
-                disabled={busy}
-                onClick={() => {
-                  if (
-                    confirm(
-                      "Remove the encrypted copy from this extension? Keep your recovery phrases or backup file.",
-                    )
-                  ) {
-                    void run(async () => {
-                      if (await updateSavedCopy(snapshot, null, () => active.current))
-                        setSnapshot(null)
-                    })
-                  }
-                }}
-              >
-                Forget saved wallets
-              </button>
-            )}
             <button type="button" className="sub" disabled={busy} onClick={home}>
               Cancel
             </button>

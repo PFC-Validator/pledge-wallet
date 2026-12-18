@@ -6,9 +6,9 @@ Review and sign supported Cosmos transactions in Chrome or a temporary Firefox e
 
 ## Save on this device
 
-Create or recover a wallet in the extension. Choose **Encrypt and save** with a long, unique wallet password or **Use this session only**. The encrypted copy includes the BIP39-derived seed, imported account keys, names and current selection. Keep the original words and any BIP39 passphrase separately. After a site connection flow, choose **Save in extension** on the home screen. Choose **Update saved wallets** after changing your collection. Saving replaces the previous snapshot with the open wallets. Use **Unlock saved wallets** after locking or reopening. Never rely on extension storage as your only backup.
+Create or recover a wallet in the extension. Choose **Wallet password**, **Native passkey** or **Password + YubiKey** when saving, or **Use this session only**. See [unlock methods, backup keys and Bitwarden](PASSKEYS.md). The encrypted copy includes the BIP39-derived seed, imported account keys, names and current selection. Keep the original words and any BIP39 passphrase separately. After a site connection flow, choose **Save in extension** on the home screen. Choose **Update saved wallets** after changing your collection. Saving replaces the previous snapshot with the open wallets. Use **Unlock saved wallets** after locking or reopening. Never rely on extension storage as your only backup.
 
-New collections use a fresh random AES-256-GCM key wrapped with AES-256-KW. Argon2id derives the wrapping key from the password and a fresh 16-byte salt using the [second RFC 9106 profile](https://www.rfc-editor.org/rfc/rfc9106.html#section-4) with 64 MiB, three passes and four lanes. Password guessing is still possible. A short or predictable password cannot provide 256 bits of protection. Earlier collections remain readable. Unlock and save again to upgrade an existing snapshot. Single-account exports retain their separate format.
+Password-only collections use a fresh random AES-256-GCM key wrapped with AES-256-KW. Argon2id derives the wrapping key from the password and a fresh 16-byte salt using the [second RFC 9106 profile](https://www.rfc-editor.org/rfc/rfc9106.html#section-4) with 64 MiB, three passes and four lanes. Password guessing is still possible. A short or predictable password cannot provide 256 bits of protection. Earlier collections remain readable. Unlock and save again to upgrade an existing snapshot. Single-account exports retain their separate format.
 
 ## Pledge-2 home and spendable balances
 
@@ -196,7 +196,7 @@ Open **Wallets** from the active account. Each named wallet groups accounts from
 
 Choose **Wallets → Save all wallets** to download an encrypted snapshot of every wallet, account, name and the active selection. The snapshot can derive new accounts for all included seed wallets. Protect it like the original phrases. It contains derived seed material and imported keys, and it cannot show the original words. Keep the words and any BIP39 passphrases separately.
 
-The browser extension can also **Keep an encrypted copy in this extension** when you save. Use **Unlock saved wallets** after reopening or **Restore from file** in either version. **Forget saved wallets** removes the extension copy. No collection is stored automatically. Save again after changing the collection to update the snapshot.
+For password-only wallets you can also **Keep an encrypted copy in this extension** when you save. For credential-protected wallets use **Update saved wallets** on Home instead. File backups always use their own password. Use **Unlock saved wallets** after reopening or **Restore from file** in either version. **Forget saved wallets** removes the extension copy. No collection is stored automatically. Save again after changing the collection to update the snapshot.
 
 If another extension window changes the saved copy while you have a save, unlock or forget screen open, reopen that screen to review the latest copy. A file download can still start when the extension copy fails to update. Check your downloads before closing the wallet.
 
