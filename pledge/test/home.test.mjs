@@ -731,3 +731,70 @@ test("Astroport features direct pairs only, keeps explicit exits and avoids depr
   )
   assert.deepEqual((await curated({ featured: [], deprecated: [] })).featured, [])
 })
+
+import {
+  policyFor,
+  policyKey,
+  remembers,
+  savePolicy,
+  sessionOnly,
+} from "../accountPreferences.ts"
+import { networkFor, suggestion, suggestionInfo } from "../networks.ts"
+
+test("remembered permissions match account, HTTPS origin and network details", () => {
+  const saved = new Map()
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key) => saved.get(key) ?? null,
+      setItem: (key, value) => saved.set(key, value),
+    },
+  })
+  try {
+    const account = { address: "first" }
+    const origin = "https://site.invalid"
+    const terra = networkFor("phoenix-1")
+    const row = { origin, chainId: terra.id }
+    assert.deepEqual(policyFor(account), { mode: "hot", remembered: [] })
+    for (const mode of ["session", "cold"]) {
+      savePolicy(account, { mode, remembered: [row] })
+      assert.deepEqual(policyFor(account), { mode, remembered: [] })
+    }
+    const network = suggestion("sample-7", {
+      ...suggestionInfo(networkFor("cosmoshub-4")),
+      chainId: "sample-7",
+      chainName: "Example",
+    })
+    const custom = { origin, chainId: network.id, network }
+    savePolicy(account, { mode: "hot", remembered: [row, custom] })
+    const policy = policyFor(account)
+    assert.ok(remembers(policy, origin, terra))
+    assert.ok(remembers(policy, origin, network))
+    assert.ok(!remembers(policyFor({ address: "other" }), origin, terra))
+    assert.ok(!remembers(policy, origin, networkFor("cosmoshub-4")))
+    for (const site of [
+      "https://sub.site.invalid",
+      origin + ":8443",
+      "http://site.invalid",
+    ])
+      assert.ok(!remembers(policy, site, terra))
+    for (const change of [{ coin: 330 }, { prefix: "other" }, { denom: "other" }])
+      assert.ok(!remembers(policy, origin, { ...network, ...change }))
+    for (const invalid of [
+      row,
+      { ...row, origin: "http://site.invalid" },
+      { ...row, origin: origin + "/path" },
+      { ...row, chainId: "unknown" },
+      { ...custom, network: { ...network, id: "other" } },
+    ]) {
+      savePolicy(account, { mode: "hot", remembered: [row, invalid] })
+      assert.deepEqual(policyFor(account), sessionOnly)
+    }
+    saved.set(policyKey(account), "{")
+    assert.deepEqual(policyFor(account), sessionOnly)
+  } finally {
+    if (original) Object.defineProperty(globalThis, "localStorage", original)
+    else delete globalThis.localStorage
+  }
+})

@@ -35,7 +35,21 @@ fields and messages are untrusted inputs.
   public account for one chain. It must not expose other accounts or grant
   signing authority. Navigation ends that page's grant. Disconnecting a site
   for a chain revokes that permission across tabs for the origin. Account
-  changes, locking and wallet closure end connections and pending approvals.
+  changes, locking and wallet closure end live connections and pending approvals.
+  **Just this page** and the session-only policy require approval on each new
+  page. Cold mode also revokes all grants 30 minutes after the
+  first grant. The timer uses wall and monotonic clocks and is checked before
+  a request and approval. Cold mode alone cannot isolate a key from the device.
+  Hot mode defaults to **Until revoked** on HTTPS. It trusts unencrypted local
+  extension storage for public-account access by account, exact origin and
+  chain. Each page must still call enable. Suggested networks require separate
+  per-page approval and matching network details. Reconnecting after unlock
+  can reveal the selected address without another prompt. A profile compromise
+  or rollback can change or restore permissions. Revoking a saved grant removes
+  it from storage and disconnects matching pages. If the write fails, the wallet
+  stops live access and blocks reconnection for that account in this window.
+  Retry before closing the wallet because old grants can return on restart.
+  No stored permission authorizes a signature.
 - **Signing.** Each signature requires fresh approval in the wallet. Manual
   and site reviews expire after two minutes, including time asleep. Website
   requests must show the requesting origin, network, signer, key type and path.
@@ -104,6 +118,16 @@ Password-only collection snapshots use a fresh random AES-256-GCM key and nonce 
 The [device vault](pledge/deviceVault.ts) uses one platform passkey or one or two external security keys. No social login, remote share or reset service can supply an unlock key. The credential only unlocks an encrypted local collection. The existing seed generation, transaction review and site permission rules apply independently.
 
 Each save uses a fresh AES-256-GCM data key and nonce. AES-KW wraps that key under a random collection wrapping key. Each enrolled credential has a separate AES-KW wrapper for the collection key. Native mode derives the credential wrapping key via HKDF-SHA-256 from the PRF result with a random public salt. Security key mode uses Argon2id(password) as HKDF input with the secret PRF result as HKDF-Extract's HMAC key. The derivation binds the version, method, salt, credential ID, public key, user handle and per-credential PRF input. These public fields and wrapped keys are authenticated with the ciphertext. Changing key membership rotates the collection wrapping key and checks that each slot decrypts the result. The assertion verifies possession against a public key stored in the same snapshot. Storage integrity depends on successful PRF-derived unwrap and authenticated decryption. For two security keys, the [WebAuthn PRF extension](https://www.w3.org/TR/webauthn-3/#prf-extension) supplies per-credential inputs. The returned credential ID selects the corresponding public key and wrapper. Pledge does not track signature counters, so it cannot flag counter regressions that might indicate a cloned authenticator. Local state can be rolled back, and counters may be zero. No password-only slot exists in either credential mode. Snapshot comparison under a Web Lock prevents stale concurrent writes. Storage rollback, deletion and exposure of previously saved backups remain possible.
+
+### Easy Wallet
+
+[Easy Wallet](pledge/EasyWallet.tsx) generates 256 independent random bits with Web Crypto. [Recovery](pledge/easyRecovery.ts) uses these bits for a 24-word English BIP39 mnemonic with an empty BIP39 passphrase. The last byte of the encrypted 33-byte record specifies the first account preset. The recovery file and local record each use a separate AES-GCM key, nonce and authenticated format label. The file uses a password-derived Argon2id wrapping key. Anyone with both file and password can recover the words without the extension copy. Theft of the file permits offline password guessing. Argon2id slows guesses but cannot protect a predictable password.
+
+The optional file password generator uses ten independent Web Crypto draws from the bundled 2,048-word English list (110 bits before formatting). It joins the words with hyphens. Wallet entropy is generated separately. The wallet never automatically copies this password to the clipboard. A user can choose a password of at least 12 characters, with 20 or more recommended. Creation rejects some obvious patterns. The wallet cannot detect reuse elsewhere. Existing recovery files retain their original password rules.
+
+The device policy uses a separate HKDF context for Easy Wallet. Slot zero is the native passkey. Up to two user-verified external keys are independent alternatives. Each unlocks the entire collection without a wallet password. Adding or removing external keys requires the native passkey. An external key can authorize replacement of a lost native passkey after user verification and successful enrollment and verification of a new platform credential. A stolen key and its PIN with a profile copy therefore grant authority to change credentials as well as spend. Removing a key or replacing the passkey rotates the collection wrapping key and reseals the entropy. Each remaining credential must verify and decrypt the rotated copy before it can be written. Only the previously saved collection is re-encrypted. Rollback can restore old access.
+
+Ordinary unlock reads the signing collection without decrypting the entropy record. Revealing from the device requires fresh WebAuthn verification, a matching saved snapshot and a check that the entropy recreates the original root. Revealing from a recovery file requires its password. The wallet clears the display on blur, hide, Escape, timeout or exit. Screenshots, accessibility tools, compromised browser code and memory copies remain risks. Existing wallets and regular exports do not acquire revealable words.
 
 ### Incident-informed safeguards
 

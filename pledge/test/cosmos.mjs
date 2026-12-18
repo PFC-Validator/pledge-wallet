@@ -340,7 +340,14 @@ try {
   const again = page.evaluate(() => window.keplr.enable("cosmoshub-4"))
   await click("Connect")
   await again
-  await click("Disconnect https://example.invalid on cosmoshub-4")
+  await click("Site permissions")
+  await wallet
+    .getByRole("button", {
+      name: "Revoke all networks for https://example.invalid",
+    })
+    .waitFor()
+  await click("Revoke https://example.invalid on cosmoshub-4")
+  await click("Back")
   await assert.rejects(
     page.evaluate(() => window.keplr.getKey("cosmoshub-4")),
     /enable/,
@@ -370,9 +377,23 @@ try {
     second.evaluate(() => window.keplr.getKey("cosmoshub-4")),
     /enable/,
   )
-  const reconnect = second.evaluate(() => window.keplr.enable("cosmoshub-4"))
+  // A new page must call enable again. A saved grant needs no new prompt.
+  await second.evaluate(() => window.keplr.enable("cosmoshub-4"))
+  const reconnectHub = page.evaluate(() => window.keplr.enable("cosmoshub-4"))
   await click("Connect")
-  await reconnect
+  await reconnectHub
+  await click("Site permissions")
+  await click("Revoke all networks for https://example.invalid")
+  await click("Back")
+  for (const network of [id, "cosmoshub-4"])
+    await assert.rejects(
+      page.evaluate((id) => window.keplr.getKey(id), network),
+      /enable/,
+    )
+  await second.evaluate(() => window.keplr.getKey("cosmoshub-4"))
+  const restored = page.evaluate((id) => window.keplr.enable(id), id)
+  await click("Connect")
+  await restored
   await click("Wallets")
   await click("Add account")
   await click("Add and switch")
