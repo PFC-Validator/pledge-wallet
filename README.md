@@ -20,6 +20,10 @@ Create or recover a wallet in the extension. Save with **Wallet password** or ch
 
 Password-only collections use a fresh random AES-256-GCM key wrapped with AES-256-KW. Argon2id derives the wrapping key from the password and a fresh 16-byte salt using the [second RFC 9106 profile](https://www.rfc-editor.org/rfc/rfc9106.html#section-4) with 64 MiB, three passes and four lanes. Password guessing is still possible. A short or predictable password cannot provide 256 bits of protection. Earlier collections remain readable. Unlock and save again to upgrade an existing snapshot. Single-account exports retain their separate format.
 
+## Pair Keystone
+
+Choose **Pair Keystone** from the locked extension or **Wallets**. Scan the device’s Keplr public account QR and verify the full address on the device. Use **New transaction** for a signed export, or approve a connected site’s Direct or Amino request. The extension supports secp256k1 sends, delegations and votes on Cosmos Hub and experimental Terra. **Simulated tests only.** See [Keystone setup and hardware checks](KEYSTONE.md) before use. [Passkey and YubiKey unlock](PASSKEYS.md) protects the local software wallet copy.
+
 ## Pledge-2 home and spendable balances
 
 When you open an account, the extension checks the public Pledge-2 contract menu through its pinned RPC. The node sees your IP. The tab lookup sends no account address. **Bank** shows spendable bank coins, and **Governance** shows proposals in pages of 20. The contract chooses the order. A saved menu appears if the live read fails. Only installed wallet actions can request a signing review. Other modules need support in the installed build.

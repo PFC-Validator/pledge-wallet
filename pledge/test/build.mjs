@@ -25,6 +25,7 @@ await build({
     "test/passkeys.test.mjs",
     "test/easy.test.mjs",
     "test/coin.test.mjs",
+    "test/keystone.test.mjs",
     "test/amino.test.mjs",
     "test/networks.test.mjs",
     "test/sender.test.mjs",

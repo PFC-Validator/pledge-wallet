@@ -1,3 +1,4 @@
+import { deviceReview, type Signer } from "./keystone.ts"
 import { customApproval, customAmino } from "./custom.ts"
 import { secp256k1 } from "@noble/curves/secp256k1.js"
 import { maxMessageBytes, messageDoc } from "./adr36.ts"
@@ -61,7 +62,7 @@ function signBytes(doc: object) {
   )
 }
 
-function parseRequest(account: Account, request: AminoRequest, network: Network) {
+function parseRequest(account: Signer, request: AminoRequest, network: Network) {
   if (account.algo !== "secp256k1") throw Error("Amino requires a secp256k1 account.")
   if (typeof request.amino !== "string" || request.amino.length > 16384)
     throw Error("Invalid Amino document size.")
@@ -81,17 +82,24 @@ function parseRequest(account: Account, request: AminoRequest, network: Network)
   return { doc, fee, msg }
 }
 
-function signature(account: Account, bytes: Uint8Array) {
+function signature(
+  account: Signer,
+  bytes: Uint8Array,
+  device?: ReturnType<typeof deviceReview>,
+  response?: Uint8Array,
+) {
   return {
     pub_key: {
       type: algorithms[account.algo].amino,
       value: base64(account.publicKey),
     },
-    signature: base64(account.sign(bytes)),
+    signature: base64(
+      account.keystone ? device!.finish(response) : account.sign(bytes),
+    ),
   }
 }
 
-export function reviewAmino(account: Account, request: AminoRequest, network: Network) {
+export function reviewAmino(account: Signer, request: AminoRequest, network: Network) {
   const { doc, fee, msg } = parseRequest(account, request, network)
   if (doc.chain_id !== network.id) throw Error("Wrong transaction chain.")
   const payment = coin(single(fee.amount))
@@ -149,13 +157,15 @@ export function reviewAmino(account: Account, request: AminoRequest, network: Ne
   else buildSignDoc(account, draft, request.chainId, false, network)
   if (JSON.stringify(doc) !== request.amino) throw Error("Invalid Amino JSON encoding.")
   const bytes = signBytes(doc)
+  const device = deviceReview(account, request.chainId, draft.action, bytes, "amino")
   const { confirmation, check } = customApproval(draft.action === "Custom message")
   return {
+    device,
     draft: Object.freeze(draft),
     confirmation,
-    approve: (acknowledged?: symbol) => {
+    approve: (acknowledged?: symbol, response?: Uint8Array) => {
       check(acknowledged)
-      return signature(account, bytes)
+      return signature(account, bytes, device, response)
     },
   }
 }

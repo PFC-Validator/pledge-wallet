@@ -1,3 +1,5 @@
+import type { Signer } from "./keystone.ts"
+import { DeviceExchange } from "./KeystonePanel"
 import {
   policyFor,
   policyKey,
@@ -15,7 +17,7 @@ import { formatAmount } from "./balances.ts"
 import { router, terraEntry, type SiteSwap } from "./siteSwap.ts"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { bech32 } from "bech32"
-import { base64, type Account } from "./account.ts"
+import { base64 } from "./account.ts"
 import { reviewDirect, type DirectRequest } from "./direct.ts"
 import { validatorRows } from "./validatorEdit"
 import { reviewLifetime, reviewRemaining } from "./reviewTime"
@@ -66,11 +68,12 @@ type Prompt = {
       remember?: boolean
       expired?: boolean
       confirmation?: symbol
+      response?: Uint8Array
     },
   ) => void
 }
 
-function keyOf(account: Account) {
+function keyOf(account: Signer) {
   return {
     name: "Pledge Wallet",
     algo: account.algo,
@@ -80,12 +83,12 @@ function keyOf(account: Account) {
     ),
     bech32Address: account.address,
     isNanoLedger: false,
-    isKeystone: false,
+    isKeystone: !!account.keystone,
   }
 }
 
 export function useConnections(
-  account?: Account,
+  account?: Signer,
   expireIfIdle?: () => boolean,
   availability: "all" | "swap" | "blocked" = "all",
 ) {
@@ -152,7 +155,7 @@ export function useConnections(
     refresh()
   }
   function setMode(mode: Mode) {
-    if (!current.current) return
+    if (!current.current || current.current.keystone) return
     const next = { mode, remembered: [] }
     savePolicy(current.current, next)
     policy.current = next
@@ -166,7 +169,12 @@ export function useConnections(
     const keep = remembered.filter((r) =>
       typeof site === "string" ? site !== r.origin : site && !sameSite(site, r),
     )
-    if (keep.length === remembered.length || !current.current) return true
+    if (
+      keep.length === remembered.length ||
+      !current.current ||
+      current.current.keystone
+    )
+      return true
     const next = { ...policy.current, remembered: keep }
     try {
       savePolicy(current.current, next)
@@ -213,8 +221,14 @@ export function useConnections(
     const previous = current.current
     current.current = account
     function load() {
-      policy.current = account && inExtension ? policyFor(account) : sessionOnly
-      if (account && !policy.current.remembered.length)
+      policy.current = account?.keystone
+        ? { mode: "cold", remembered: [] }
+        : account && inExtension
+          ? policyFor(account)
+          : sessionOnly
+      // A hardware session has no saved sites. It cannot clear a failed
+      // revocation for a software wallet with the same address.
+      if (account && !account.keystone && !policy.current.remembered.length)
         blocked.current.delete(account.address)
       setPolicyError(
         account && blocked.current.has(account.address) ? storageFailure : "",
@@ -236,7 +250,7 @@ export function useConnections(
       chainAccount(account, waiting.network)
     )
       waiting.decide(true)
-    if (!account || !inExtension) return
+    if (!account || account.keystone || !inExtension) return
     const key = policyKey(account)
     function sync(event: StorageEvent) {
       if (!event.key || event.key === key) {
@@ -303,6 +317,11 @@ export function useConnections(
           }
           if (account && blocked.current.has(account.address))
             throw Error("Finish revoking site permissions in the wallet first.")
+          if (
+            account?.keystone &&
+            (req.method === "suggest" || id !== account.keystone.chainId)
+          )
+            throw Error("Choose the paired Keystone network.")
           const adding = req.method === "suggest"
           const network = adding
             ? suggestion(id, req.info)
@@ -338,11 +357,17 @@ export function useConnections(
               send(keyOf(signer))
               return
             }
-            if (req.method === "verify") {
+            if (
+              signer.keystone &&
+              (req.method === "verify" || req.method === "message")
+            )
+              throw Error("Keystone message signing is unavailable.")
+            if (req.method === "verify" && !signer.keystone) {
               send(verifyMessage(signer, req, network, req.proof))
               return
             }
-            if (req.method === "message") message = reviewMessage(signer, req, network)
+            if (req.method === "message" && !signer.keystone)
+              message = reviewMessage(signer, req, network)
             else if (req.method === "sign")
               review = reviewDirect(signer, req, network, origin)
             else if (req.method === "amino") review = reviewAmino(signer, req, network)
@@ -395,6 +420,8 @@ export function useConnections(
                 return send(undefined, "Wallet locked. Connect again.")
               if (expireGrants()) return send(undefined, "Account disconnected.")
               if (adding) {
+                if (current.current?.keystone)
+                  return send(undefined, "Keystone requires a built-in network.")
                 suggested.set(id, network)
                 send()
               } else if (approval) {
@@ -404,7 +431,7 @@ export function useConnections(
                 )
                   return send(undefined, "Account disconnected.")
                 try {
-                  send(approval.approve(options?.confirmation))
+                  send(approval.approve(options?.confirmation, options?.response))
                 } catch {
                   send(undefined, "Signing failed.")
                 }
@@ -442,7 +469,7 @@ export function useConnections(
                     remembered: [...remembered, permission],
                   }
                   try {
-                    if (!current.current) throw Error()
+                    if (!current.current || current.current.keystone) throw Error()
                     savePolicy(current.current, next)
                   } catch {
                     return failed(
@@ -575,7 +602,7 @@ export function Approval({
   until,
 }: {
   prompt: Prompt
-  account?: Account
+  account?: Signer
   mode: Mode
   until?: number
 }) {
@@ -603,6 +630,7 @@ export function Approval({
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true })
   }, [prompt])
+  const [scanning, setScanning] = useState<Prompt>()
   const d = prompt.review?.draft
   const hostStart = prompt.origin.indexOf("//") + 2
   const terra = prompt.chainId === terraChain
@@ -944,32 +972,45 @@ export function Approval({
               <SignerRows signer={signer} />
             </dl>
           ) : account ? null : (
-            <p>Unlock, create or restore a wallet below to continue.</p>
+            <p>Open a wallet or pair Keystone below to continue.</p>
           )}
         </>
       )}
-      <div className="row decision">
-        <button className="secondary" onClick={() => prompt.decide(false)}>
-          Reject
-        </button>
-        <button
-          disabled={!ready || (!adding && !signer) || needsConfirmation}
-          onClick={() =>
-            prompt.decide(true, {
-              confirmation: confirmed,
-              remember: canRemember && once !== prompt,
-            })
-          }
-        >
-          {message
-            ? "Sign message"
-            : adding
-              ? "Add network"
-              : d
-                ? "Approve & sign"
-                : "Connect"}
-        </button>
-      </div>
+      {scanning === prompt && prompt.review?.device ? (
+        <DeviceExchange
+          device={prompt.review.device}
+          cancel={() => prompt.decide(false)}
+          send={(response) => prompt.decide(true, { response })}
+          submitLabel="Return signature to site"
+        />
+      ) : (
+        <div className="row decision">
+          <button className="secondary" onClick={() => prompt.decide(false)}>
+            Reject
+          </button>
+          <button
+            disabled={!ready || (!adding && !signer) || needsConfirmation}
+            onClick={() =>
+              prompt.review?.device
+                ? setScanning(prompt)
+                : prompt.decide(true, {
+                    confirmation: confirmed,
+                    remember: canRemember && once !== prompt,
+                  })
+            }
+          >
+            {message
+              ? "Sign message"
+              : adding
+                ? "Add network"
+                : d
+                  ? prompt.review?.device
+                    ? "Sign with Keystone"
+                    : "Approve & sign"
+                  : "Connect"}
+          </button>
+        </div>
+      )}
       {(d || message) && (
         <button className="sub" onClick={prompt.rejectAndDisconnect}>
           Reject and disconnect this site on {prompt.chainId}

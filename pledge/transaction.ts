@@ -1,3 +1,4 @@
+import { deviceReview, type Signer } from "./keystone.ts"
 import type { CustomMessage } from "./custom.ts"
 import { algorithms } from "./algorithms.ts"
 import { siteSwapMessage, type SiteSwap } from "./siteSwap.ts"
@@ -249,15 +250,20 @@ export function buildSignDoc(
   return { bodyBytes, ...envelope }
 }
 
-export function prepare(account: Account, input: Draft) {
+export function prepare(account: Signer, input: Draft) {
   const draft = Object.freeze({ ...input })
-  const doc = buildSignDoc(account, draft)
+  const network = account.keystone?.chainId ?? chainId
+  const doc = buildSignDoc(account, draft, network)
   const { bodyBytes, authInfoBytes } = doc
   const bytes = SignDoc.encode(doc).finish()
+  const device = deviceReview(account, network, draft.action, bytes, "direct")
   return {
     draft,
-    sign() {
-      const signature = account.sign(bytes)
+    device,
+    sign(response?: Uint8Array) {
+      const signature = account.keystone
+        ? device!.finish(response)
+        : account.sign(bytes)
       const raw = TxRaw.encode({
         bodyBytes,
         authInfoBytes,

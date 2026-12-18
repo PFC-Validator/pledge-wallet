@@ -1,3 +1,4 @@
+import { deviceReview, type Signer } from "./keystone.ts"
 import { customApproval, customDirect } from "./custom.ts"
 import { MsgVote as LegacyVote } from "cosmjs-types/cosmos/gov/v1beta1/tx"
 import { MsgWithdrawValidatorCommission } from "cosmjs-types/cosmos/distribution/v1beta1/tx"
@@ -10,7 +11,7 @@ import { checkDeadline, readSiteSwap, router, terraEntry } from "./siteSwap.ts"
 import { MsgDelegate, MsgEditValidator } from "cosmjs-types/cosmos/staking/v1beta1/tx"
 import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
 import { AuthInfo, TxBody, SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx"
-import { base64, type Account } from "./account.ts"
+import { base64 } from "./account.ts"
 import { buildSignDoc, votes, type DirectDraft } from "./transaction.ts"
 
 import { networkFor, terraChain, type Network } from "./networks.ts"
@@ -31,7 +32,7 @@ function parse(encoded: string) {
 // Reconstruct recognized messages. Preserve the exact value of custom messages.
 // Byte equality also binds all nested fields, the signer key, fee and sign mode.
 export function reviewDirect(
-  account: Account,
+  account: Signer,
   request: DirectRequest,
   suggested?: Network,
   origin?: string,
@@ -153,10 +154,12 @@ export function reviewDirect(
       "Unsupported transaction fields, signer or public key. Use direct mode with the connected key type.",
     )
   const bytes = SignDoc.encode(doc).finish()
+  const device = deviceReview(account, request.chainId, draft.action, bytes, "direct")
   const swap = draft.action === "Astroport swap" ? draft.swap : undefined
   const { confirmation, check } = customApproval(draft.action === "Custom message")
   let verified: AbortSignal | undefined
   return {
+    device,
     draft: Object.freeze(draft),
     confirmation,
     ...(swap && {
@@ -176,7 +179,7 @@ export function reviewDirect(
         return height
       },
     }),
-    approve: (acknowledged?: symbol) => {
+    approve: (acknowledged?: symbol, response?: Uint8Array) => {
       check(acknowledged)
       if (swap) {
         if (!verified || verified.aborted) throw Error("Unverified Astroport route.")
@@ -188,7 +191,9 @@ export function reviewDirect(
           type: algorithms[account.algo].amino,
           value: base64(account.publicKey),
         },
-        signature: base64(account.sign(bytes)),
+        signature: base64(
+          account.keystone ? device!.finish(response) : account.sign(bytes),
+        ),
       }
     },
   }

@@ -43,6 +43,7 @@ import {
 } from "./savedCopy"
 
 interface Props {
+  pair?: () => void
   book: Collection
   change: (book: Collection) => void
   setup: (mode: SetupMode) => void
@@ -169,7 +170,7 @@ function AddAccount({
   )
 }
 
-export function Wallets({ book, change, setup, close, download }: Props) {
+export function Wallets({ book, change, setup, close, download, pair }: Props) {
   const [mode, setMode] = useState<
     "list" | "rename" | "derive" | "backup" | "file" | "add" | "check" | "settings"
   >("list")
@@ -348,6 +349,11 @@ export function Wallets({ book, change, setup, close, download }: Props) {
             <Plus />
             Add wallet
           </button>
+          {pair && (
+            <button className="secondary" onClick={pair}>
+              Pair Keystone
+            </button>
+          )}
           <button
             className="secondary"
             onClick={() => {

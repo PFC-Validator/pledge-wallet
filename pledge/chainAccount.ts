@@ -1,10 +1,14 @@
 import { bech32 } from "bech32"
-import type { Account } from "./account.ts"
+import type { Signer } from "./keystone.ts"
 import { chainId, terraChain, type Network } from "./networks.ts"
 
 // Only change the human-readable prefix of a compatible, explicitly selected account.
-export function chainAccount(account: Account | undefined, network: Network) {
+export function chainAccount(account: Signer | undefined, network: Network) {
   if (!account) return
+  if (account.keystone)
+    return !network.custom && network.id === account.keystone.chainId
+      ? account
+      : undefined
   if (network.id === chainId || network.id === terraChain) {
     if (
       account.hub ||

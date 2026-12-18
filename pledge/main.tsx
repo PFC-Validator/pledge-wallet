@@ -1,3 +1,5 @@
+import { PairKeystone, DeviceExchange } from "./KeystonePanel"
+import type { KeystoneAccount, Signer } from "./keystone.ts"
 import { BridgePanel } from "./BridgePanel"
 import { Voting } from "./GovernancePanel"
 import { SwapPanel } from "./SwapPanel"
@@ -118,6 +120,7 @@ type Panel =
 
 function AccountPanel({
   permissions,
+  pair,
   panel,
   setPanel,
   setup,
@@ -130,7 +133,8 @@ function AccountPanel({
   manage,
   title,
 }: {
-  permissions?: React.ReactNode
+  permissions?: ReactNode
+  pair: () => void
   book?: Collection
   visible: boolean
   setup: (mode: SetupMode) => void
@@ -365,6 +369,13 @@ function AccountPanel({
                   <Plus />
                   Create Easy Wallet
                   <ArrowRight className="next" />
+                </button>
+              )}
+              {inExtension && (
+                <button className="secondary" onClick={pair}>
+                  <QrCode />
+                  Pair Keystone
+                  <ChevronRight className="next" aria-hidden="true" />
                 </button>
               )}
               {snapshot === undefined && (
@@ -648,9 +659,13 @@ function Transaction({
   account,
   showBalance,
 }: {
-  account?: Account
+  account?: Signer
   showBalance: boolean
 }) {
+  const network = account?.keystone?.chainId ?? chainId
+  const profile = builtins.get(network)
+  const denom = profile?.denom ?? "uluna"
+  const [scanning, scan] = useState(false)
   const [draft, setDraft] = useState(defaults)
   const [pending, setPending] = useState<
     ReturnType<typeof prepare> & { remaining: () => number }
@@ -685,6 +700,7 @@ function Transaction({
     e.preventDefault()
     if (!account) return
     try {
+      scan(false)
       setPending({ ...prepare(account, draft), remaining: reviewRemaining() })
       setError("")
     } catch (e) {
@@ -692,6 +708,7 @@ function Transaction({
     }
   }
   function expireReview() {
+    scan(false)
     setPending(undefined)
     setError("Review expired. Check your transaction again before signing.")
   }
@@ -711,11 +728,11 @@ function Transaction({
       document.removeEventListener("visibilitychange", check)
     }
   }, [pending, result])
-  function sign() {
+  function sign(response?: Uint8Array) {
     if (!pending || result || !ready) return
     if (pending.remaining() <= 0) return expireReview()
     try {
-      setResult(pending.sign())
+      setResult(pending.sign(response))
       setError("")
     } catch (e) {
       setError((e as Error).message)
@@ -725,8 +742,8 @@ function Transaction({
     const d = pending.draft
     const rows = [
       [destination, d.target],
-      isVote ? ["Vote", d.vote] : ["Amount", d.amount + " uluna"],
-      ["Fee", d.fee + " uluna"],
+      isVote ? ["Vote", d.vote] : ["Amount", d.amount + " " + denom],
+      ["Fee", d.fee + " " + denom],
       ["Gas limit", d.gas],
       ["Account number", d.accountNumber],
       ["Sequence", d.sequence],
@@ -747,7 +764,7 @@ function Transaction({
           <>
             <p>
               {account.label} signature verified locally. Nothing has been broadcast.
-              Only submit these bytes to your intended Pledge node.
+              Only submit these bytes to your intended node on {network}.
             </p>
             <label>
               Signed transaction · Base64 TxRaw
@@ -785,7 +802,7 @@ function Transaction({
             <dl>
               <div>
                 <dt>Chain ID</dt>
-                <dd>{chainId}</dd>
+                <dd>{network}</dd>
               </div>
               <SignerRows signer={account} />
               {[["Action", d.action], ...rows].map(([label, text]) => (
@@ -797,28 +814,44 @@ function Transaction({
               <MemoRow memo={d.memo} />
             </dl>
             <p className="warning">
-              {chainId === rehearsalId
+              {network === rehearsalId
                 ? "Other rehearsal networks share this chain ID. A signature may work on more than one network."
                 : "Verify the network and transaction before signing."}{" "}
               This review expires after two minutes.
             </p>
             {error && <p role="alert">{error}</p>}
-            <div className="row">
-              <button
-                className="secondary"
-                onClick={() => {
+            {scanning && pending.device ? (
+              <DeviceExchange
+                device={pending.device}
+                cancel={() => {
+                  scan(false)
                   setPending(undefined)
                   setError("")
                 }}
-              >
-                <ChevronLeft />
-                Edit
-              </button>
-              <button disabled={!ready} onClick={sign}>
-                <PenLine />
-                Sign with {account.label}
-              </button>
-            </div>
+                send={sign}
+                submitLabel="Finish signed export"
+              />
+            ) : (
+              <div className="row">
+                <button
+                  className="secondary"
+                  onClick={() => {
+                    setPending(undefined)
+                    setError("")
+                  }}
+                >
+                  <ChevronLeft />
+                  Edit
+                </button>
+                <button
+                  disabled={!ready}
+                  onClick={() => (pending.device ? scan(true) : sign())}
+                >
+                  <PenLine />
+                  Sign with {account.label}
+                </button>
+              </div>
+            )}
           </>
         )}
       </section>
@@ -827,6 +860,7 @@ function Transaction({
   return (
     <section className="tx">
       <h2>New transaction</h2>
+      {account?.keystone && <small>Keystone · {network} · Signed export only</small>}
       <div className="tabs">
         {(["Send", "Delegate", "Vote"] as const).map((action, i) => (
           <button
@@ -851,8 +885,8 @@ function Transaction({
             isVote
               ? "Proposal number"
               : draft.action === "Send"
-                ? "terra1…"
-                : "terravaloper1…",
+                ? (profile?.prefix ?? "terra") + "1…"
+                : (profile?.validatorPrefix ?? "terravaloper") + "1…",
             isVote,
           )}
         </Field>
@@ -871,10 +905,10 @@ function Transaction({
           </Field>
         ) : (
           <div className="manualAmount">
-            <Field label="Amount" unit="uluna">
+            <Field label="Amount" unit={denom}>
               {input("amount", "0")}
             </Field>
-            {showBalance && account && (
+            {showBalance && account && !account.keystone && (
               <SpendableAmount
                 slug="pledge-2"
                 account={account}
@@ -889,14 +923,14 @@ function Transaction({
           <Field label="Sequence">{input("sequence", "Required")}</Field>
         </div>
         <div className="pair">
-          <Field label="Fee" unit="uluna">
+          <Field label="Fee" unit={denom}>
             {input("fee", "Fee")}
           </Field>
           <Field label="Gas limit">{input("gas", "Gas limit")}</Field>
         </div>
         <small>
-          Use current account and fee details from your Pledge node. Fee and gas values
-          are editable examples.
+          Use current account and fee details from your {profile?.name ?? "Pledge"}{" "}
+          node. Fee and gas values are editable examples.
         </small>
         {error && <p role="alert">{error}</p>}
         <button disabled={!account}>
@@ -911,7 +945,10 @@ function Transaction({
 function Wallet() {
   const [book, setBook] = useState<Collection>()
   const [manage, setManage] = useState(false)
+  const [pairing, setPairing] = useState(false)
+  const [hardware, setHardware] = useState<KeystoneAccount>()
   const account = book?.active
+  const signer = hardware ?? account
   const group = book?.groups.find((g) => g.accounts.includes(book.active))
   const [setup, setSetup] = useState<SetupMode>()
   const [session, setSession] = useState(0)
@@ -920,11 +957,14 @@ function Wallet() {
   const [panel, setPanel] = useState<Panel>("home")
   const [compose, setCompose] = useState(false)
   const privateScreen =
-    !!setup || manage || (panel !== "home" && panel !== "swap") || compose
-  const { warning, expireIfIdle } = useIdleLock(!!book || privateScreen, () => {
-    change()
-    setTimedOut(true)
-  })
+    pairing || !!setup || manage || (panel !== "home" && panel !== "swap") || compose
+  const { warning, expireIfIdle } = useIdleLock(
+    !!book || !!hardware || privateScreen,
+    () => {
+      change()
+      setTimedOut(true)
+    },
+  )
   const {
     prompt,
     sites,
@@ -935,18 +975,21 @@ function Wallet() {
     until,
     policyError,
   } = useConnections(
-    account,
+    signer,
     expireIfIdle,
     privateScreen ? "blocked" : panel === "swap" ? "swap" : "all",
   )
-  const hub = (account?.hub || account?.custom) && !prompt && !setup && !manage
-  const manual = !!chainId && !account?.hub && !account?.custom
+  const hub =
+    !hardware && (account?.hub || account?.custom) && !prompt && !setup && !manage
+  const manual = !!hardware || (!!chainId && !account?.hub && !account?.custom)
   const cosmosCoin =
     prompt && prompt.chainId !== terraChain && prompt.chainId !== chainId
       ? prompt.network.coin
       : undefined
   const terraRequest = prompt?.chainId === terraChain
   function change(next?: Collection, promptSave = false) {
+    setHardware(undefined)
+    setPairing(false)
     updateFocus(next?.active.hub ? "cosmoshub" : "pledge-2")
     setPanel(inExtension && next && promptSave && !prompt ? "protect" : "home")
     setTimedOut(false)
@@ -965,9 +1008,14 @@ function Wallet() {
     window.addEventListener("pagehide", clear)
     return () => window.removeEventListener("pagehide", clear)
   }, [book])
+  function startPairing() {
+    setPairing(true)
+    setTimedOut(false)
+    window.scrollTo(0, 0)
+  }
   const permissionsRef = useRef<HTMLButtonElement>(null)
   const permissionsButton =
-    inExtension && account ? (
+    inExtension && signer ? (
       <button
         type="button"
         className="secondary"
@@ -1005,7 +1053,7 @@ function Wallet() {
           </h1>
           <span className="signing-mode">
             <HardDrive aria-hidden="true" />
-            Local signing
+            {hardware || pairing ? "Keystone" : "Local signing"}
           </span>
         </div>
       </header>
@@ -1013,6 +1061,8 @@ function Wallet() {
         <div
           className="network"
           hidden={
+            pairing ||
+            (!!hardware && !prompt) ||
             panel === "tokens" ||
             (!prompt && inExtension && !!account) ||
             (!prompt && !chainId && !hub)
@@ -1066,6 +1116,19 @@ function Wallet() {
             </span>
           </div>
         )}
+        {pairing && (
+          <PairKeystone
+            localOpen={!!book}
+            cancel={() => setPairing(false)}
+            pair={(device) => {
+              setSession((n) => n + 1)
+              setManage(false)
+              setPairing(false)
+              setHardware(device)
+              window.scrollTo(0, 0)
+            }}
+          />
+        )}
         {setup && (
           <PhraseSetup
             terra={terraRequest}
@@ -1086,8 +1149,9 @@ function Wallet() {
             back={() => setPanel("home")}
           />
         )}
-        {manage && book && !setup && (
+        {manage && book && !setup && !pairing && (
           <Wallets
+            pair={inExtension ? startPairing : undefined}
             book={book}
             setup={setSetup}
             change={change}
@@ -1095,15 +1159,15 @@ function Wallet() {
             download={download}
           />
         )}
-        {!setup && !manage && prompt && (
+        {!pairing && !setup && !manage && prompt && (
           <>
             <Approval
-              prompt={prompt}
-              account={account}
               mode={settings.mode}
               until={until}
+              prompt={prompt}
+              account={signer}
             />
-            {account && (
+            {account && !hardware && (
               <button className="sub wide" onClick={showWallets}>
                 Reject and switch account
               </button>
@@ -1113,14 +1177,14 @@ function Wallet() {
         <div
           className={hub ? "layout hubLayout" : "layout"}
           key={session}
-          hidden={!!setup || manage || panel === "tokens"}
+          hidden={!!setup || pairing || manage || panel === "tokens"}
         >
-          {panel === "sites" && account && (
+          {panel === "sites" && signer && (
             <SitePermissions
-              address={account.address}
+              address={signer.address}
               sites={sites}
               mode={settings.mode}
-              setMode={settings.setMode}
+              setMode={hardware ? undefined : settings.setMode}
               until={until}
               revoke={disconnectSite}
               revokeAll={disconnect}
@@ -1130,22 +1194,61 @@ function Wallet() {
               }}
             />
           )}
-          <div hidden={(!!prompt && !!account) || compose || panel === "sites"}>
-            <AccountPanel
-              permissions={permissionsButton}
-              panel={panel}
-              setPanel={setPanel}
-              manage={showWallets}
-              title={group?.name}
-              setup={setSetup}
-              book={book}
-              visible={(!prompt || panel === "swap") && !setup && !manage && !compose}
-              focus={focus}
-              updateFocus={updateFocus}
-              selectBook={setBook}
-              onChange={change}
-            />
-            {inExtension && account && panel === "home" && manual && (
+          <div hidden={(!!prompt && !!signer) || compose || panel === "sites"}>
+            {hardware ? (
+              <section className="tx devicePanel">
+                <h2>
+                  <QrCode />
+                  Keystone
+                </h2>
+                <div className="deviceIdentity">
+                  <b>
+                    {hardware.hub ? "Cosmos Hub" : "Terra · experimental"} ·{" "}
+                    {hardware.keystone.chainId}
+                  </b>
+                  <code className="address">{hardware.address}</code>
+                  <small>{hardware.path} · secp256k1</small>
+                </div>
+                <Copy text={hardware.address} label="Copy address" />
+                <small>
+                  Session only. Use a connected site or export a signed transaction.
+                  Sends, delegations and votes require your device.
+                </small>
+                <small>
+                  Sites disconnect after 30 minutes. Idle lock ends pairing after{" "}
+                  {idleMinutes} minutes.{book && " Your other wallets remain unlocked."}
+                </small>
+                <button onClick={() => setCompose(true)}>
+                  New transaction <ArrowRight />
+                </button>
+                {permissionsButton}
+                <button className="secondary" onClick={() => change(book)}>
+                  Disconnect Keystone
+                </button>
+                {book && (
+                  <button className="sub" onClick={() => change()}>
+                    Lock all wallets
+                  </button>
+                )}
+              </section>
+            ) : (
+              <AccountPanel
+                permissions={permissionsButton}
+                pair={startPairing}
+                panel={panel}
+                setPanel={setPanel}
+                manage={showWallets}
+                title={group?.name}
+                setup={setSetup}
+                book={book}
+                visible={(!prompt || panel === "swap") && !setup && !manage && !compose}
+                focus={focus}
+                updateFocus={updateFocus}
+                selectBook={setBook}
+                onChange={change}
+              />
+            )}
+            {inExtension && signer && panel === "home" && manual && !hardware && (
               <button className="wide" onClick={() => setCompose(true)}>
                 New transaction <ArrowRight />
               </button>
@@ -1167,11 +1270,15 @@ function Wallet() {
                 Wallet
               </button>
             )}
-            {manual && (
+            {manual && (!hardware || compose) && (
               <Transaction
-                account={account}
+                account={signer}
                 showBalance={
-                  inExtension && compose && !prompt && chainId === rehearsalId
+                  inExtension &&
+                  !hardware &&
+                  compose &&
+                  !prompt &&
+                  chainId === rehearsalId
                 }
               />
             )}
