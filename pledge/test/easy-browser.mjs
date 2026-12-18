@@ -163,7 +163,7 @@ try {
   assert.equal(await stored(), null)
   await enterPassword("password")
   await click("Verify file and create passkey")
-  await page.getByRole("alert").filter({ hasText: "Keep this recovery file" }).waitFor()
+  await page.getByRole("alert").filter({ hasText: "Keep your file" }).waitFor()
   assert.equal(await stored(), null)
   assert.equal(await page.locator('input[name="password"]').inputValue(), "")
   await inspect("unsupported")

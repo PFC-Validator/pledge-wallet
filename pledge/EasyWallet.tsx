@@ -1,7 +1,13 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react"
 import { Coffee, Download, EyeOff, Fingerprint, KeyRound } from "lucide-react"
 import { lockAll, type Collection } from "./account.ts"
-import { enrollEasy, editEasyKeys, revealEasy } from "./deviceVault.ts"
+import {
+  enrollEasy,
+  editEasyKeys,
+  prepareEasyHardwareChange,
+  revealEasy,
+  type EasyAccess,
+} from "./deviceVault.ts"
 import {
   createRecovery,
   readRecovery,
@@ -64,19 +70,68 @@ export function SpendingWarning() {
   )
 }
 
+function UnlockChoice({
+  access,
+  choose,
+  busy,
+}: {
+  access: EasyAccess
+  choose: (mode: EasyAccess) => void
+  busy: boolean
+}) {
+  return (
+    <>
+      <label>
+        Unlock with
+        <select
+          value={access}
+          disabled={busy}
+          onChange={(e) => choose(e.target.value as EasyAccess)}
+        >
+          <option value="passkey">Native passkey</option>
+          <option value="key">YubiKey</option>
+          <option value="password-key">Password + YubiKey</option>
+        </select>
+      </label>
+      {access === "passkey" ? (
+        <>
+          <small>
+            Use a passkey with WebAuthn PRF. Synced passkeys rely on your provider’s
+            account security.
+          </small>
+          <MacPasskeyHint />
+        </>
+      ) : (
+        <small>
+          {access === "password-key"
+            ? "Unlock and reveal with a separate wallet password and your key."
+            : "Anyone with this device copy and your key and PIN can unlock and reveal the seed."}{" "}
+          Use a PRF-capable FIDO2 key. Add a spare in Easy Wallet recovery after setup.
+        </small>
+      )}
+    </>
+  )
+}
+
 export function EasyCredential({
+  hardware = false,
   count,
   index,
   select,
   disabled,
 }: {
+  hardware?: boolean
   count: number
   index: number
   select: (i: number) => void
   disabled: boolean
 }) {
   return count === 1 ? (
-    <small>Verify with your native passkey.</small>
+    <small>
+      {hardware
+        ? "Verify with your enrolled YubiKey."
+        : "Verify with your native passkey."}
+    </small>
   ) : (
     <label>
       Verify with
@@ -85,9 +140,11 @@ export function EasyCredential({
         onChange={(e) => select(Number(e.target.value))}
         disabled={disabled}
       >
-        <option value={0}>Native passkey</option>
-        <option value={1}>Security key 1</option>
-        {count === 3 && <option value={2}>Security key 2</option>}
+        {!hardware && <option value={0}>Native passkey</option>}
+        <option value={hardware ? 0 : 1}>Security key 1</option>
+        {count === (hardware ? 2 : 3) && (
+          <option value={hardware ? 1 : 2}>Security key 2</option>
+        )}
       </select>
     </label>
   )
@@ -98,6 +155,7 @@ type Props = {
   snapshot: string | null
   book?: Collection
   count: number
+  access?: EasyAccess
   download: (name: string, file: string) => void
   opened: (book: Collection) => void
   saved: (file: string) => void
@@ -118,6 +176,7 @@ export function EasyWallet({
   book,
   snapshot,
   count,
+  access = "passkey",
   download,
   opened,
   saved,
@@ -130,6 +189,13 @@ export function EasyWallet({
         ? "restore"
         : "manage",
   )
+  const hardware = access !== "passkey"
+  const [choice, choose] = useState<EasyAccess>("passkey")
+  const [phase, step] = useState<{
+    finish: () => Promise<string>
+    controller: AbortController
+    remaining: () => number
+  }>()
   const [index, select] = useState(0)
   const [busy, working] = useState(false)
   const [error, fail] = useState("")
@@ -149,6 +215,7 @@ export function EasyWallet({
   const enrollment = __EXTENSION_PROTOCOL__ === "chrome-extension:"
   const blockedRestore = action === "restore" && (snapshot !== null || !enrollment)
   const changing = action === "add" || action === "remove" || action === "replace"
+  const enrolling = action === "verify" || (action === "restore" && !blockedRestore)
   const first = book?.groups[0]
   const active =
     book && first?.accounts.includes(book.active) ? book.active : first?.accounts[0]
@@ -163,6 +230,7 @@ export function EasyWallet({
     fail("")
     report("")
     select(keep)
+    step(undefined)
     go(next)
   }
   useLayoutEffect(() => {
@@ -205,7 +273,22 @@ export function EasyWallet({
   }, [])
   useLayoutEffect(() => {
     heading.current?.focus()
-  }, [action, visible])
+  }, [action, visible, phase])
+  useLayoutEffect(() => {
+    if (!phase) return
+    const expire = window.setTimeout(
+      () => {
+        phase.controller.abort()
+        step(undefined)
+        fail("Key enrollment expired. Verify the original key again.")
+      },
+      Math.max(0, phase.remaining()),
+    )
+    return () => {
+      window.clearTimeout(expire)
+      phase.controller.abort()
+    }
+  }, [phase])
 
   // No phrase in React state, input fields, clipboard or storage. Remove
   // the text synchronously on blur, including before a tab is backgrounded.
@@ -237,12 +320,13 @@ export function EasyWallet({
     if (pending.current || visible || action === "manage" || blockedRestore) return
     const data = takeFormData(event.currentTarget)
     const password = String(data.get("password") ?? "")
-    const controller = new AbortController()
+    const walletPassword = String(data.get("walletPassword") ?? "")
+    const controller = phase?.controller ?? new AbortController()
     const signal = controller.signal
     pending.current = { controller, revealing }
     fail("")
     working(true)
-    const remaining = reviewRemaining()
+    const remaining = phase?.remaining ?? reviewRemaining()
     limitPrompts(signal, remaining)
     const current = () => !signal.aborted && remaining() > 0
     function check() {
@@ -259,6 +343,14 @@ export function EasyWallet({
         download(backup.name, backup.file)
         navigate("verify")
       } else if (needsFile) {
+        if (enrolling && choice === "password-key") {
+          if (walletPassword !== data.get("walletConfirm"))
+            throw Error("Wallet passwords do not match.")
+          if (password === walletPassword)
+            throw Error(
+              "Use a wallet password different from the recovery file password.",
+            )
+        }
         const input = data.get("file")
         if (!(input instanceof File) || input.size > 1024)
           throw Error("Choose your Easy Wallet recovery file.")
@@ -287,7 +379,7 @@ export function EasyWallet({
           }
           if (snapshot !== null)
             throw Error("This browser already has saved wallets. Use an empty profile.")
-          const result = await enrollEasy(bytes, signal)
+          const result = await enrollEasy(bytes, signal, choice, walletPassword)
           try {
             check()
             if (!(await updateSavedCopy(null, result.file, current)))
@@ -303,42 +395,62 @@ export function EasyWallet({
       } else if (book && snapshot) {
         if (action === "reveal") {
           if (!active) throw Error("Select an Easy Wallet account.")
-          const phrase = await revealEasy(book, snapshot, index, signal)
+          const phrase = await revealEasy(book, snapshot, index, signal, walletPassword)
           await focused(signal)
           check()
           display(phrase, active.label + " · " + active.path)
         } else if (changing) {
-          const next = await editEasyKeys(
-            book,
-            snapshot,
-            action === "add" ? { action } : { action, keep: index },
-            signal,
-          )
+          const next = phase
+            ? await phase.finish()
+            : hardware
+              ? await prepareEasyHardwareChange(
+                  book,
+                  snapshot,
+                  action,
+                  index,
+                  walletPassword,
+                  signal,
+                )
+              : await editEasyKeys(
+                  book,
+                  snapshot,
+                  action === "add" ? { action } : { action, keep: index },
+                  signal,
+                )
           check()
+          if (typeof next === "function") {
+            step({ finish: next, controller, remaining: reviewRemaining() })
+            return
+          }
           if (!(await updateSavedCopy(snapshot, next, current)))
             throw Error("Setup expired.")
           saved(next)
           navigate("manage")
           report(
-            action === "replace"
-              ? "Native passkey replaced. Your verified security key is key 1."
-              : action === "add"
-                ? "Security key added."
-                : index
-                  ? "Security key removed. The remaining key is now key 1."
-                  : "All security keys removed.",
+            hardware
+              ? action === "remove"
+                ? "Security key removed. The verified key is key 1."
+                : "Backup key enrolled. Test both keys separately."
+              : action === "replace"
+                ? "Native passkey replaced. Your verified security key is key 1."
+                : action === "add"
+                  ? "Security key added."
+                  : index
+                    ? "Security key removed. The remaining key is now key 1."
+                    : "All security keys removed.",
           )
         }
       }
     } catch (e) {
       if (signal.aborted) return
+      step(undefined)
       if (
         e instanceof PrfUnavailable &&
         (action === "verify" || action === "restore")
       ) {
         fail(
           e.message +
-            " Keep this recovery file. Re-enter its password and choose a different passkey provider. If you’ve closed setup, use Restore Easy Wallet.",
+            " Keep your file. Re-enter its password and try another unlock method or provider. To retry later, choose Restore Easy Wallet.",
         )
       } else
         fail(
@@ -366,18 +478,24 @@ export function EasyWallet({
     manage: "Easy Wallet recovery",
     reveal: "Reveal seed phrase",
     "file-words": "Reveal from recovery file",
-    add: "Add a security key",
-    remove: index
-      ? "Remove security key " + (3 - index)
-      : count === 3
-        ? "Remove both security keys"
-        : "Remove security key 1",
-    replace: "Replace native passkey",
+    add: hardware ? "Add a backup key" : "Add a security key",
+    remove: hardware
+      ? "Remove the other key"
+      : index
+        ? "Remove security key " + (3 - index)
+        : count === 3
+          ? "Remove both security keys"
+          : "Remove security key 1",
+    replace: hardware ? "Replace the other key" : "Replace native passkey",
   }
   return (
     <section className="easyPanel" translate="no">
       <h2 ref={heading} tabIndex={-1}>
-        {visible ? "Your 24 recovery words" : titles[action]}
+        {visible
+          ? "Your 24 recovery words"
+          : phase
+            ? "Connect the backup key"
+            : titles[action]}
       </h2>
       {visible && (
         <>
@@ -406,55 +524,102 @@ export function EasyWallet({
           )}
           {action === "manage" ? (
             <>
-              <p>
-                Unlock with your native passkey
-                {count > 1 ? " or an enrolled security key" : ""}. Keep your recovery
-                file and its password separate.
-              </p>
               {notice && <p role="status">{notice}</p>}
-              <small>Security keys enrolled · {count - 1} of 2</small>
-              {count < 3 && (
-                <button className="secondary" onClick={() => navigate("add")}>
-                  <KeyRound />
-                  Add a security key
-                </button>
-              )}
-              {count > 1 && (
+              {hardware ? (
                 <>
-                  <button className="secondary" onClick={() => navigate("replace", 1)}>
-                    <Fingerprint />
-                    Replace native passkey
-                  </button>
-                  {count === 3 && (
+                  <p>
+                    {access === "password-key"
+                      ? "Your wallet password and one enrolled key are required to unlock or reveal the seed."
+                      : "Each key can unlock and reveal the seed with its PIN or biometrics."}{" "}
+                    Keep the recovery file and its password separate.
+                  </p>
+                  <small>Security keys enrolled · {count} of 2</small>
+                  {count === 1 ? (
+                    <button className="secondary" onClick={() => navigate("add")}>
+                      <KeyRound />
+                      Add a backup key
+                    </button>
+                  ) : (
                     <>
-                      <button className="sub" onClick={() => navigate("remove", 2)}>
-                        Remove security key 1
+                      <button className="secondary" onClick={() => navigate("replace")}>
+                        Replace the other key
                       </button>
-                      <button className="sub" onClick={() => navigate("remove", 1)}>
-                        Remove security key 2
+                      <button className="sub" onClick={() => navigate("remove")}>
+                        Remove the other key
                       </button>
                     </>
                   )}
-                  <button className="sub" onClick={() => navigate("remove")}>
-                    {count === 3
-                      ? "Remove both security keys"
-                      : "Remove security key 1"}
-                  </button>
+                </>
+              ) : (
+                <>
+                  <p>
+                    Unlock with your native passkey
+                    {count > 1 ? " or an enrolled security key" : ""}. Keep your
+                    recovery file and its password separate.
+                  </p>
+                  <small>Security keys enrolled · {count - 1} of 2</small>
+                  {count < 3 && (
+                    <button className="secondary" onClick={() => navigate("add")}>
+                      <KeyRound />
+                      Add a security key
+                    </button>
+                  )}
+                  {count > 1 && (
+                    <>
+                      <button
+                        className="secondary"
+                        onClick={() => navigate("replace", 1)}
+                      >
+                        <Fingerprint />
+                        Replace native passkey
+                      </button>
+                      {count === 3 && (
+                        <>
+                          <button className="sub" onClick={() => navigate("remove", 2)}>
+                            Remove security key 1
+                          </button>
+                          <button className="sub" onClick={() => navigate("remove", 1)}>
+                            Remove security key 2
+                          </button>
+                        </>
+                      )}
+                      <button className="sub" onClick={() => navigate("remove")}>
+                        {count === 3
+                          ? "Remove both security keys"
+                          : "Remove security key 1"}
+                      </button>
+                    </>
+                  )}
                 </>
               )}
               <button onClick={() => navigate("reveal")}>Reveal seed phrase</button>
             </>
+          ) : phase ? (
+            <form key="swap" onSubmit={submit}>
+              <p>
+                Remove the verified key. Insert a different key, then register it and
+                confirm its PIN or biometrics. The saved copy changes only after
+                verification.
+              </p>
+              <button disabled={busy}>
+                {busy ? "Verifying…" : "Register backup key"}
+              </button>
+            </form>
           ) : (
             <form key={action} onSubmit={submit} autoComplete="off">
+              {(action === "create" || enrolling) && (
+                <UnlockChoice
+                  access={choice}
+                  busy={busy}
+                  choose={(value) => {
+                    choose(value)
+                    fail("")
+                  }}
+                />
+              )}
               {action === "create" && (
                 <>
                   <small>Step 1 of 2 · Save a recovery file</small>
-                  <p>
-                    Use a passkey provider that supports WebAuthn PRF. A synced passkey
-                    relies on your provider’s account security. Keep the recovery file
-                    and password. A passkey alone can’t restore your wallet.
-                  </p>
-                  <MacPasskeyHint />
                   <label>
                     First account
                     <select name="preset" disabled={busy}>
@@ -467,14 +632,14 @@ export function EasyWallet({
                   </label>
                   <p className="warning">
                     Anyone with the file can try password guesses offline. With the
-                    password they can spend your funds without your passkey. Keep the
+                    password they can spend your funds without your device. Keep the
                     file and password separate.
                   </p>
                 </>
               )}
               {action === "verify" && (
                 <>
-                  <small>Step 2 of 2 · Verify your backup and set up a passkey</small>
+                  <small>Step 2 of 2 · Verify your backup and set up unlock</small>
                   <p>
                     Select the file you just saved and re-enter its password. Your
                     device may prompt twice. Keep the file somewhere safe outside this
@@ -522,7 +687,32 @@ export function EasyWallet({
               )}
               {changing && (
                 <>
-                  {action === "add" ? (
+                  {hardware ? (
+                    <>
+                      {count === 2 && (
+                        <label>
+                          Security key to keep
+                          <select
+                            value={index}
+                            disabled={busy}
+                            onChange={(e) => select(Number(e.target.value))}
+                          >
+                            <option value={0}>Security key 1</option>
+                            <option value={1}>Security key 2</option>
+                          </select>
+                        </label>
+                      )}
+                      <p>
+                        {count === 1
+                          ? "Verify your current key. Wait for the next step before swapping keys."
+                          : "Verify key " +
+                            (index + 1) +
+                            " to keep it as key 1. Key " +
+                            (2 - index) +
+                            " will lose access to this copy."}
+                      </p>
+                    </>
+                  ) : action === "add" ? (
                     <p>
                       Verify the native passkey first, then insert a different
                       PRF-capable FIDO2 key. Each key can unlock all saved wallets and
@@ -576,7 +766,7 @@ export function EasyWallet({
                 <>
                   <p className="warning">
                     Anyone with these 24 words can spend every account from this seed,
-                    without your passkey. Never show them to support or a website.
+                    without your device. Never show them to support or a website.
                   </p>
                   {action === "reveal" && active && (
                     <>
@@ -598,6 +788,7 @@ export function EasyWallet({
                         BIP39 passphrase blank.
                       </small>
                       <EasyCredential
+                        hardware={hardware}
                         count={count}
                         index={index}
                         select={select}
@@ -607,9 +798,7 @@ export function EasyWallet({
                   )}
                 </>
               )}
-              {(action === "verify" ||
-                (action === "restore" && !blockedRestore) ||
-                action === "replace") && <MacPasskeyHint />}
+              {action === "replace" && !hardware && <MacPasskeyHint />}
               {needsFile && !blockedRestore && (
                 <label>
                   Easy Wallet recovery file
@@ -639,6 +828,43 @@ export function EasyWallet({
                   />
                 </label>
               )}
+              {((enrolling && choice === "password-key") ||
+                ((action === "reveal" || changing) && access === "password-key")) && (
+                <>
+                  {enrolling && (
+                    <small>
+                      Use a separate wallet password of at least 12 characters. We
+                      recommend 20 or more. You’ll need it with either key.
+                    </small>
+                  )}
+                  <label>
+                    Wallet password
+                    <input
+                      type="password"
+                      name="walletPassword"
+                      minLength={12}
+                      maxLength={1024}
+                      autoComplete={enrolling ? "new-password" : "current-password"}
+                      required
+                      disabled={busy}
+                    />
+                  </label>
+                  {enrolling && (
+                    <label>
+                      Confirm wallet password
+                      <input
+                        type="password"
+                        name="walletConfirm"
+                        minLength={12}
+                        maxLength={1024}
+                        autoComplete="new-password"
+                        required
+                        disabled={busy}
+                      />
+                    </label>
+                  )}
+                </>
+              )}
               {(revealing || action === "create" || changing) && (
                 <label className="remember">
                   <input
@@ -666,12 +892,16 @@ export function EasyWallet({
                       : revealing
                         ? "Verify and reveal words"
                         : changing
-                          ? action === "replace"
+                          ? hardware || action === "replace"
                             ? "Verify security key"
                             : "Verify passkey"
-                          : action === "verify"
-                            ? "Verify file and create passkey"
-                            : "Restore with a new passkey"}
+                          : choice !== "passkey"
+                            ? action === "verify"
+                              ? "Verify file and register YubiKey"
+                              : "Restore with YubiKey"
+                            : action === "verify"
+                              ? "Verify file and create passkey"
+                              : "Restore with a new passkey"}
                 </button>
               )}
             </form>

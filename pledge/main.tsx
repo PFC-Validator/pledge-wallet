@@ -329,7 +329,11 @@ function AccountPanel({
             <p>
               {saved
                 ? policy?.method === "easy"
-                  ? "Verify with your passkey or an enrolled security key."
+                  ? policy.access === "password-key"
+                    ? "Use your wallet password and an enrolled YubiKey."
+                    : policy.access === "key"
+                      ? "Use an enrolled YubiKey and its PIN or biometrics."
+                      : "Verify with your passkey or an enrolled security key."
                   : policy?.method === "passkey"
                     ? "Use your native passkey to open this device’s copy."
                     : policy?.method === "security-key"
@@ -355,6 +359,7 @@ function AccountPanel({
               book={book}
               snapshot={snapshot}
               count={policy?.count ?? 0}
+              access={policy?.access}
               opened={onChange}
               saved={setSnapshot}
               close={home}

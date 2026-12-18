@@ -33,9 +33,14 @@ export function hasEasyRoot(book?: Collection) {
   const root = book?.groups[0]?.root
   return !!root && easyRoots.has(root)
 }
+// Legacy Easy Wallet records omit access. Their first slot is the platform
+// passkey. Explicit hardware policies contain only external credentials.
+type HardwareAccess = "key" | "password-key"
+export type EasyAccess = "passkey" | HardwareAccess
 type Slot = CredentialInfo & { wrapped: string }
 type Policy = { format: typeof format; salt: string; slots: Slot[] } & (
-  { method: Method } | { method: "easy"; recovery: SealedWords }
+  | { method: Method }
+  | { method: "easy"; recovery: SealedWords; access?: HardwareAccess }
 )
 type Copy = Policy & { dataKey: string; iv: string; encrypted: string }
 type Entry = { info: CredentialInfo; key: CryptoKey }
@@ -46,10 +51,18 @@ function parse(file: string): Copy {
   if (
     copy.format !== format ||
     !["passkey", "security-key", "easy"].includes(copy.method) ||
+    (copy.access !== undefined &&
+      (copy.method !== "easy" || !["key", "password-key"].includes(copy.access))) ||
     !Array.isArray(copy.slots) ||
     copy.slots.length < 1 ||
     copy.slots.length >
-      (copy.method === "easy" ? 3 : copy.method === "security-key" ? 2 : 1) ||
+      (copy.method === "easy"
+        ? copy.access
+          ? 2
+          : 3
+        : copy.method === "security-key"
+          ? 2
+          : 1) ||
     typeof copy.iv !== "string" ||
     typeof copy.encrypted !== "string"
   )
@@ -67,11 +80,11 @@ function parse(file: string): Copy {
     seen.add(slot.id)
     seen.add(slot.publicKey)
   }
-  const { method, salt, slots, recovery, dataKey, iv, encrypted } = copy
+  const { method, salt, slots, recovery, access, dataKey, iv, encrypted } = copy
   if (method === "easy") validateSeal(recovery)
   const policy =
     method === "easy"
-      ? { format, method, salt, slots, recovery }
+      ? { format, method, salt, slots, recovery, access }
       : { format, method, salt, slots }
   if (JSON.stringify({ ...policy, dataKey, iv, encrypted }) !== file) throw Error()
   return copy
@@ -82,6 +95,7 @@ export function protection(file: string | null | undefined) {
     const copy = parse(file)
     return {
       method: copy.method,
+      access: copy.method === "easy" ? copy.access : undefined,
       count: copy.slots.length,
       label: copy.slots[0].user.slice(0, 6),
     }
@@ -90,19 +104,19 @@ export function protection(file: string | null | undefined) {
   }
 }
 
-// For a security key the non-extractable HKDF input is Argon2id(password).
-// The independent, secret PRF output supplies HKDF-Extract's HMAC key.
-// A native passkey instead supplies the input, with a random public salt.
+// Password modes combine a non-extractable Argon2id key with the secret
+// credential PRF. All other modes use the PRF as input with a public salt.
+function needsPassword(method: Method, easy?: EasyAccess) {
+  return easy ? easy === "password-key" : method === "security-key"
+}
 async function wrapping(
   method: Method,
   salt: string,
   info: CredentialInfo,
   password: CryptoKey | undefined,
   signal: AbortSignal,
-  easy = false,
+  easy?: EasyAccess,
 ) {
-  if ((method === "security-key" && !easy) !== !!password)
-    throw Error("Missing unlock factor.")
   const { secret } = await evaluate(method, [info], signal)
   try {
     return await deriveWrapping(method, salt, info, password, secret, easy)
@@ -116,8 +130,18 @@ async function deriveWrapping(
   info: CredentialInfo,
   password: CryptoKey | undefined,
   secret: Uint8Array<ArrayBuffer>,
-  easy = false,
+  easy?: EasyAccess,
 ) {
+  if (
+    needsPassword(method, easy) !== !!password ||
+    (easy && easy !== "passkey" && method !== "security-key")
+  )
+    throw Error("Incorrect unlock factors.")
+  const context = !easy
+    ? format
+    : easy === "passkey"
+      ? "pledge-wallet/easy-unlock/v1"
+      : "pledge-wallet/easy-unlock/v1/" + easy
   const base =
     password ??
     (await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey"]))
@@ -128,7 +152,7 @@ async function deriveWrapping(
       salt: password ? secret : decode(salt, 32),
       info: new TextEncoder().encode(
         JSON.stringify([
-          easy ? "pledge-wallet/easy-unlock/v1" : format,
+          context,
           method,
           salt,
           info.id,
@@ -228,15 +252,20 @@ async function authenticate(
   const { method, salt, slots } = copy
   const candidates = method === "security-key" ? slots : [slots[index]]
   if (!candidates[0]) throw Error("Choose an enrolled credential.")
-  const base =
-    method === "security-key"
-      ? await passwordKey(password, decode(salt), true)
-      : undefined
-  const kind = method === "easy" ? (index === 0 ? "passkey" : "security-key") : method
+  const easy = copy.method === "easy" ? (copy.access ?? "passkey") : undefined
+  const kind =
+    method === "easy"
+      ? easy === "passkey" && index === 0
+        ? "passkey"
+        : "security-key"
+      : method
+  const base = needsPassword(kind, easy)
+    ? await passwordKey(password, decode(salt), true)
+    : undefined
   const { info: slot, secret } = await evaluate(kind, candidates, signal)
   const { wrapped, ...info } = slot
   try {
-    const key = await deriveWrapping(kind, salt, info, base, secret, method === "easy")
+    const key = await deriveWrapping(kind, salt, info, base, secret, easy)
     const root = await unwrap(wrapped, key)
     const renewed =
       renewal && (await deriveWrapping(kind, renewal.salt, info, renewal.base, secret))
@@ -249,7 +278,14 @@ async function authenticate(
       base,
       policy:
         method === "easy"
-          ? ({ format, method, salt, slots, recovery: copy.recovery } as Policy)
+          ? ({
+              format,
+              method,
+              salt,
+              slots,
+              recovery: copy.recovery,
+              access: copy.access,
+            } as Policy)
           : ({ format, method, salt, slots } as Policy),
     }
   } catch {
@@ -400,6 +436,7 @@ async function saveEasy(
   salt: string,
   entries: Entry[],
   bytes: Uint8Array<ArrayBuffer>,
+  access?: HardwareAccess,
 ) {
   const root = await crypto.subtle.generateKey({ name: "AES-KW", length: 256 }, true, [
     "wrapKey",
@@ -421,16 +458,38 @@ async function saveEasy(
     slots.push({ ...info, wrapped })
     checks.push(check)
   }
-  return save(book, { format, method: "easy", salt, slots, recovery }, root, checks)
+  return save(
+    book,
+    { format, method: "easy", salt, slots, recovery, access },
+    root,
+    checks,
+  )
 }
 
-export async function enrollEasy(bytes: Uint8Array<ArrayBuffer>, signal: AbortSignal) {
+export async function enrollEasy(
+  bytes: Uint8Array<ArrayBuffer>,
+  signal: AbortSignal,
+  access: EasyAccess,
+  password: string,
+) {
+  if (!["passkey", "key", "password-key"].includes(access))
+    throw Error("Choose an unlock method.")
   const book = await easyBook(bytes)
   try {
     const salt = encode(fresh())
-    const info = await register("passkey", [], signal)
-    const key = await wrapping("passkey", salt, info, undefined, signal, true)
-    const file = await saveEasy(book, salt, [{ info, key }], bytes)
+    const method = access === "passkey" ? "passkey" : "security-key"
+    const base = needsPassword(method, access)
+      ? await passwordKey(password, decode(salt), true)
+      : undefined
+    const info = await register(method, [], signal)
+    const key = await wrapping(method, salt, info, base, signal, access)
+    const file = await saveEasy(
+      book,
+      salt,
+      [{ info, key }],
+      bytes,
+      access === "passkey" ? undefined : access,
+    )
     easyRoots.add(book.groups[0].root!)
     return { file, book }
   } catch (error) {
@@ -456,6 +515,7 @@ export async function editEasyKeys(
   const copy = parse(file)
   if (
     copy.method !== "easy" ||
+    copy.access !== undefined ||
     !copy.slots[keep] ||
     (change.action === "replace" && keep === 0) ||
     (change.action === "remove" && copy.slots.length <= (keep ? 2 : 1))
@@ -474,7 +534,7 @@ export async function editEasyKeys(
   const { slots, salt, recovery } = policy
   const enroll = async (method: Method) => {
     const info = await register(method, slots, signal)
-    const key = await wrapping(method, salt, info, undefined, signal, true)
+    const key = await wrapping(method, salt, info, undefined, signal, "passkey")
     return { info, key }
   }
   let entries: Entry[] = [entry]
@@ -516,13 +576,65 @@ export async function editEasyKeys(
   }
 }
 
+// A hardware-only policy has no platform credential to fall back to.
+// Verify the retained key before a swap, and never hold an open collection,
+// password or plaintext recovery words in the continuation.
+export async function prepareEasyHardwareChange(
+  book: Collection,
+  file: string,
+  action: "add" | "replace" | "remove",
+  keep: number,
+  password: string,
+  signal: AbortSignal,
+) {
+  const copy = parse(file)
+  if (
+    copy.method !== "easy" ||
+    !copy.access ||
+    !copy.slots[keep] ||
+    copy.slots.length !== (action === "add" ? 1 : 2)
+  )
+    throw Error("Choose an enrolled security key.")
+  const {
+    book: previous,
+    root,
+    entry,
+    base,
+  } = await authenticate(file, password, keep, signal)
+  lockAll(previous)
+  checkEasyRoot(book, previous)
+  signal.throwIfAborted()
+  const { access, salt, slots, recovery } = copy
+  const rotateKeys = async (entries: Entry[]) => {
+    signal.throwIfAborted()
+    const saved = await read(copy, root)
+    try {
+      const bytes = await openWords(recovery, root)
+      try {
+        return await saveEasy(saved, salt, entries, bytes, access)
+      } finally {
+        bytes.fill(0)
+      }
+    } finally {
+      lockAll(saved)
+    }
+  }
+  if (action === "remove") return rotateKeys([entry])
+  return async () => {
+    const info = await register("security-key", slots, signal)
+    const key = await wrapping("security-key", salt, info, base, signal, access)
+    return rotateKeys([entry, { info, key }])
+  }
+}
+
 export async function revealEasy(
   book: Collection,
   file: string,
   index: number,
   signal: AbortSignal,
+  password: string,
 ) {
-  const auth = await authenticate(file, "", index, signal)
+  const auth = await authenticate(file, password, index, signal)
   lockAll(auth.book)
   checkEasyRoot(book, auth.book)
   if (auth.policy.method !== "easy") throw Error("Expected an Easy Wallet.")

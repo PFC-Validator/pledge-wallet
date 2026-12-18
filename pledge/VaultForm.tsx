@@ -56,6 +56,7 @@ export function VaultForm({
   const currentPassword = !!snapshot && newPassword && method !== "passkey"
   const needsPassword =
     method === "password" ||
+    policy?.access === "password-key" ||
     method === "security-key" ||
     (creating && !!snapshot) ||
     newPassword
@@ -269,6 +270,7 @@ export function VaultForm({
               {method === "easy" && policy && (
                 <EasyCredential
                   count={policy.count}
+                  hardware={!!policy.access}
                   index={index}
                   select={select}
                   disabled={busy}
@@ -318,7 +320,8 @@ export function VaultForm({
                   )}
                 </>
               )}
-              {(policy?.method === "passkey" || policy?.method === "easy") && (
+              {(policy?.method === "passkey" ||
+                (policy?.method === "easy" && !policy.access)) && (
                 <small>Passkey label ends in {policy.label}</small>
               )}
               {book &&
@@ -385,7 +388,9 @@ export function VaultForm({
                       : "Wallet password"
                     : enrolling
                       ? "Current wallet password"
-                      : "Password"}
+                      : policy?.access === "password-key"
+                        ? "Wallet password"
+                        : "Password"}
                   <input
                     type="password"
                     name="password"
@@ -457,7 +462,8 @@ export function VaultForm({
                   : backup
                     ? "Verify current key"
                     : !book
-                      ? method === "passkey" || (method === "easy" && index === 0)
+                      ? method === "passkey" ||
+                        (method === "easy" && !policy?.access && index === 0)
                         ? "Unlock with passkey"
                         : "Unlock account"
                       : enrolling
