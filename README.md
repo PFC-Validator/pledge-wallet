@@ -292,7 +292,7 @@ Open `pledge/dist/pledge-wallet.html` directly in a modern browser. You can copy
 
 ## Integration and tests
 
-This MIT-licensed fork of [Station](https://github.com/stationmoney/station/tree/fded3bb475bfb9839cbf9998a0275c686f2e7bbb) adds a separate [Pledge entry point](pledge/main.tsx). It reuses Station's memo checks, Bech32 address formatting and timeout hook. Its isolated build excludes the legacy wallet's network clients, analytics and key storage. The [original Station source and restoration instructions](STATION.md) remain at the repository root. The root npm scripts now build the maintained wallet without installing the retired Terra app toolchain.
+This MIT-licensed fork of [Station](https://github.com/stationmoney/station/tree/fded3bb475bfb9839cbf9998a0275c686f2e7bbb) keeps the maintained wallet in [pledge/](pledge/). Four shared helpers remain in `src/`: memo checks, Bech32 address formatting, phrase-check shuffling and timeouts. The retired Station application, including its wallet storage, network clients and assets, was removed. Its source remains available at the linked upstream revision and in this repository's Git history. The root npm scripts build the maintained wallet without the retired Terra app toolchain.
 
 [Transaction construction](pledge/transaction.ts) uses Cosmos protobuf messages and `SIGN_MODE_DIRECT`. The signer uses [the account key types registered by Pledge v3](https://github.com/PFC-Validator/pledge/tree/df8e1972cd2d7df500c050fd5e84bd713517adf3) with `@noble/post-quantum`, `@noble/curves`, `@scure/bip39` and `@scure/bip32`. Backups are password-encrypted locally with Web Crypto. The page does not import Station keystore files, node keyrings or validator files.
 
