@@ -56,10 +56,10 @@ For a password-protected collection, enter the current password to migrate. The 
 
 ## Change protection
 
-Choose **Update saved wallets → Save action**. Check the open wallets first. Like other updates, this replaces the saved collection with all open wallets.
+Choose **Update saved wallets → Save action**. Changing a credential or adding or replacing a backup key affects the last saved collection. To save changes to your open wallets, select **Keep current protection** and **Encrypt and save** separately before locking.
 
 - To switch between native passkey and password plus security key, verify the old method and enroll the new one. Switching to a security key starts with one key. Add a backup after saving.
-- To change a security-key password, choose **Change wallet password**. Enter the current password and a new one. Verify each enrolled key in turn. If a key is missing, replace it first. The old password still works with older snapshots and their original keys.
+- To change a security-key password, choose **Change wallet password**. Enter the current password and a new one. Connect one key at a time. Verify each enrolled key in turn. If a key is missing, replace it first. The old password still works with older snapshots and their original keys.
 - For a password-only copy, enter the current password and confirm the new password on **Update saved wallets**. Replacing an existing copy from **Save all wallets** requires its current password.
 
 New credentials have a UTC creation date and a random six-character suffix. Match the suffix on the passkey unlock screen to your provider before cleaning up unused entries. Forgetting a copy only removes local data. Pledge cannot know whether a synced credential still protects another snapshot, so it does not request deletion from the provider.
@@ -86,3 +86,23 @@ Bitwarden documents [unlocking Bitwarden with PRF](https://bitwarden.com/help/lo
 The extension requests ES256 credentials and verifies a fresh [WebAuthn assertion](https://www.w3.org/TR/webauthn-3/#sctn-verifying-assertion), including origin, relying party hash, challenge, type, identity, signature, presence and user verification. It requires a 32-byte [PRF result](https://developers.yubico.com/WebAuthn/Concepts/PRF_Extension/Developers_Guide_to_PRF.html). The security key mode requests cross-platform credentials and rejects backup-eligible or synced credentials. A native passkey may sync. Losing the platform provider account can therefore affect access.
 
 Chromium scopes these credentials to the extension origin. This implementation requires that exact scope. Browser, OS, firmware and authenticator support vary. The feature has been exercised offline in Chrome for Testing with virtual platform and USB authenticators. Real YubiKeys, platform providers, Bitwarden and Firefox ceremonies still need validation. Use disposable wallets for testing. Run `npm run build && node test/passkeys-browser.mjs` from `pledge/` to exercise the virtual devices.
+
+## Check cancellation in Chrome
+
+Use a fresh browser profile, a disposable wallet with no funds and a test password. Follow the [unpacked extension instructions](README.md#chrome-extension) with the build you are testing. Keep the extension directory and profile unchanged during the test. Never share recovery words, PINs, passwords, wallet files or screenshots of secrets.
+
+**One physical key on Windows**
+
+1. Save a test wallet with **Password + YubiKey**. Lock it. Choose **Unlock saved wallets**, enter the wallet password and cancel the Windows security prompt. Check that the wallet stays locked. Immediately retry with the same key and confirm the original address.
+2. Choose **Update saved wallets → Save action → Add a backup key**. Verify your existing key. At the prompt to connect another key, choose **Cancel**. Lock and verify that the original password and key still work. Repeat and cancel again if you have only one key.
+3. Try a password change with this one key. After a successful change, confirm that the previous password fails and the new password opens the same wallet. Use the correct hardware PIN throughout. Stop if the device warns about remaining attempts.
+
+**Two distinct physical keys**
+
+Enroll both keys, connect one at a time and check each independently. Choose **Change wallet password**, verify key A and cancel before using key B. Immediately restart with key A. When prompted, unplug A, insert B and complete the change. Both keys should work with the new wallet password. Repeat in reverse order.
+
+**Virtual test limits**
+
+Chrome for Testing 153.0.8010.12 also returned `NotAllowedError` in a standalone WebAuthn test with no cancellation. Disabling simulated touches leaves a virtual device connected. Chromium's [virtual CTAP implementation](https://github.com/chromium/chromium/blob/main/device/fido/virtual_ctap2_device.cc) decrements the simulated verification counter before checking for a touch. The browser test verifies the retained key after replacement before testing cancellation. Pledge never retries an authenticator request automatically.
+
+Report only the OS, Chrome version, key model and firmware, which step succeeded or failed, and any non-sensitive error text.
