@@ -1,3 +1,4 @@
+import { buildPortfolio } from "./portfolio/build.mjs"
 import { build } from "esbuild"
 import { createHash } from "node:crypto"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
@@ -85,6 +86,8 @@ if (!firefox)
 ${notices.join("\n").replaceAll("--", "- -")}
 --><div id="root"></div><script>${js}</script></body></html>`,
   )
+
+if (!firefox) await buildPortfolio({ out, define, hash, notices })
 
 // Manifest V3 loads the same signer as a packaged script. No localhost dependency.
 const manifest = JSON.parse(await readFile("extension/manifest.json", "utf8"))

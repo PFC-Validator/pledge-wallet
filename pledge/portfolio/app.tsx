@@ -1,0 +1,413 @@
+import { createRoot } from "react-dom/client"
+import { useState, useRef } from "react"
+import {
+  Layers,
+  Wallet,
+  RefreshCw,
+  Sun,
+  Moon,
+  Coins,
+  Landmark,
+  Droplets,
+  FolderOpen,
+  Eye,
+  Check,
+  Copy,
+  ChevronRight,
+} from "lucide-react"
+import { snapshot, profiles, sample } from "./data.ts"
+import { Creda, Liquid } from "./positions.tsx"
+import { address, decimal, vault, type Chain, type Kind } from "./model.ts"
+import { Amount, Info, Load, message, type Context } from "./shared.tsx"
+const pages = {
+  "bank.v1": ["Overview", "Portfolio", Wallet],
+  "creda.v1": ["Positions", "Creda", FolderOpen],
+  "xluna.v1": ["xLUNA", "Liquid staking", Droplets],
+  "tla.v1": ["Rewards", "TLA rewards", Coins],
+  "gov.v1": ["Governance", "Governance", Landmark],
+} as const
+const choices = [sample, ...profiles]
+const short = (s: string) => (s.length > 21 ? s.slice(0, 11) + "…" + s.slice(-7) : s)
+
+function Overview({
+  api,
+  a,
+  refresh,
+  choose,
+}: Context & { choose: (k: Kind) => void }) {
+  const has = (id: Kind) => api.tabs.includes(id)
+  return (
+    <>
+      {a ? (
+        <Load retry={refresh} read={() => api.balances(a, has("xluna.v1"))}>
+          {(b) => (
+            <>
+              <Amount label="Wallet balance" value={decimal(b.luna)} />
+              {has("xluna.v1") && (
+                <Info name="Liquid staking">{decimal(b.xluna)} xLUNA</Info>
+              )}
+            </>
+          )}
+        </Load>
+      ) : (
+        <p>Enter a public address to view balances. No recovery phrase is needed.</p>
+      )}
+      <div className="links">
+        {has("creda.v1") && (
+          <button onClick={() => choose("creda.v1")}>
+            <FolderOpen />
+            Creda positions
+            <ChevronRight />
+          </button>
+        )}
+        {has("xluna.v1") && (
+          <button onClick={() => choose("xluna.v1")}>
+            <Droplets />
+            Review an xLUNA deposit
+            <ChevronRight />
+          </button>
+        )}
+        {has("tla.v1") && (
+          <button onClick={() => choose("tla.v1")}>
+            <Coins />
+            TLA pools and rewards
+            <ChevronRight />
+          </button>
+        )}
+        {has("gov.v1") && (
+          <button onClick={() => choose("gov.v1")}>
+            <Landmark />
+            Recent proposals
+            <ChevronRight />
+          </button>
+        )}
+      </div>
+    </>
+  )
+}
+function Governance({ c, refresh, api }: Context) {
+  const [expanded, show] = useState("")
+  const treasury = "terra16st8yfprkdl06kccktshd3p2vccq93xcn9mkhjl8s4jumyjtd4kqye0me5"
+  const [filter, set] = useState("")
+  return (
+    <Load retry={refresh} read={api.gov}>
+      {(ps) => {
+        const list = ps.filter((p) =>
+          (p.title + " " + p.id).toLowerCase().includes(filter.toLowerCase()),
+        )
+        return (
+          <>
+            {c.home === "terra2" && !c.demo && (
+              <details
+                name="governance"
+                onToggle={(e) => {
+                  if (e.currentTarget.open) show("treasury")
+                }}
+              >
+                <summary>Phoenix treasury</summary>
+                <code>{treasury}</code>
+                {expanded === "treasury" && (
+                  <Load retry={refresh} read={() => api.balance(treasury)}>
+                    {(n) => <Info name="Native balance">{decimal(n)} LUNA</Info>}
+                  </Load>
+                )}
+              </details>
+            )}
+            <input
+              aria-label="Filter recent proposals"
+              placeholder="Find a recent proposal"
+              value={filter}
+              onChange={(e) => set(e.target.value)}
+            />
+            {!list.length && <p>No recent proposals match.</p>}
+            {list.map((p) => (
+              <details
+                key={p.id}
+                name="governance"
+                onToggle={(e) => {
+                  if (e.currentTarget.open) show(p.id)
+                }}
+              >
+                <summary>
+                  <span className="status">
+                    #{p.id} · {p.status}
+                  </span>
+                  <bdi>{p.title}</bdi>
+                </summary>
+                {p.voting_end_time && <p>Voting deadline · {p.voting_end_time}</p>}
+                <p>{p.summary}</p>
+                {!c.demo && expanded === p.id && (
+                  <Load retry={refresh} read={() => api.tally(p.id)}>
+                    {(tally) => (
+                      <section>
+                        <b>Share of votes cast</b>
+                        {tally.map((row) => (
+                          <Info key={row.name} name={row.name}>
+                            {row.share}
+                          </Info>
+                        ))}
+                      </section>
+                    )}
+                  </Load>
+                )}
+                <b>{p.messages.length} messages</b>
+                {p.messages.map((m, i) => (
+                  <code key={i}>
+                    {m["@type"]} {m.contract}
+                  </code>
+                ))}
+              </details>
+            ))}
+          </>
+        )
+      }}
+    </Load>
+  )
+}
+function Rewards({ a, refresh, api }: Context) {
+  return (
+    <Load retry={refresh} read={() => api.rewards(a)}>
+      {(gs) => (
+        <>
+          <Amount
+            label={gs.length + " gauges · Epoch " + (gs[0]?.period ?? "—")}
+            value={String(gs.reduce((sum, g) => sum + g.assets.length, 0))}
+            unit="pools"
+          />
+          <p>
+            {a
+              ? "Pending rewards and gauge allocations for this epoch."
+              : "Watch an address to see pending rewards."}
+          </p>
+          {gs.map((g) => (
+            <details key={g.gauge}>
+              <summary className="gauge">
+                {g.gauge} · {g.assets.length} {g.assets.length === 1 ? "pool" : "pools"}
+              </summary>
+              {a &&
+                (g.pending === undefined ? (
+                  <p>Rewards unavailable for this gauge.</p>
+                ) : g.pending.length ? (
+                  <>
+                    <b>Pending rewards by asset</b>
+                    <pre tabIndex={0}>{JSON.stringify(g.pending, null, 2)}</pre>
+                  </>
+                ) : (
+                  <p>No pending rewards reported.</p>
+                ))}
+              {g.assets.map((item, i) => (
+                <Info key={i} name={item.asset.native || item.asset.cw20 || "Asset"}>
+                  {(Number(item.distribution) * 100).toFixed(2)}%
+                </Info>
+              ))}
+            </details>
+          ))}
+        </>
+      )}
+    </Load>
+  )
+}
+function Dashboard({ c }: { c: Chain }) {
+  const [a, watch] = useState(c.demo ? vault : ""),
+    [input, set] = useState(""),
+    [error, fail] = useState("")
+  const [selected, select] = useState<Kind>(),
+    [tick, update] = useState(0),
+    [copied, copy] = useState(false)
+  const editor = useRef<HTMLDetailsElement>(null)
+  const moveFocus = useRef(false)
+  function title(node: HTMLHeadingElement | null) {
+    if (node && moveFocus.current) {
+      moveFocus.current = false
+      node.focus({ preventScroll: true })
+    }
+  }
+  function refresh() {
+    moveFocus.current = true
+    update((t) => t + 1)
+  }
+  function change(value: string) {
+    try {
+      if (value) address(value)
+      if (editor.current) editor.current.open = false
+      watch(value)
+      set("")
+      fail("")
+      copy(false)
+      refresh()
+    } catch (e) {
+      fail(message(e))
+    }
+  }
+  function choose(k: Kind) {
+    if (k !== selected) {
+      select(k)
+      refresh()
+    }
+    window.scrollTo(0, 0)
+  }
+  return (
+    <>
+      <div className="account">
+        <div className="identity">
+          <span className="icon">
+            <Eye />
+          </span>
+          <div>
+            <b>
+              {a === vault && c.home === "terra2"
+                ? "PF Vault"
+                : a
+                  ? "Watched address"
+                  : "Watch an address"}
+            </b>
+            <small dir="ltr">{a ? short(a) : "Public balances only"}</small>
+          </div>
+          {a && (
+            <button
+              aria-label="Copy address"
+              title={a}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(a)
+                  copy(true)
+                } catch {
+                  fail(a)
+                }
+              }}
+            >
+              {copied ? <Check /> : <Copy />}
+            </button>
+          )}
+        </div>
+        {!c.demo && (
+          <details className="change" ref={editor}>
+            <summary>{a ? "Change address" : "Choose address"}</summary>
+            <p>Queries share this address with {new URL(c.rpc).hostname}.</p>
+            <div role="group" aria-label="Address lookup">
+              <label>
+                Terra address
+                <input
+                  placeholder="terra1…"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && input.trim()) change(input.trim())
+                  }}
+                  value={input}
+                  onChange={(e) => set(e.target.value)}
+                />
+              </label>
+              <button
+                className="primary"
+                disabled={!input.trim()}
+                onClick={() => change(input.trim())}
+              >
+                Watch address
+              </button>
+            </div>
+            {c.home === "terra2" && (
+              <button onClick={() => change(vault)}>Watch PF Vault</button>
+            )}
+            {a && <button onClick={() => change("")}>Clear address</button>}
+          </details>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </div>
+      <Load key={tick} retry={refresh} read={(s) => snapshot(c, s)}>
+        {(api) => {
+          const { height, tabs } = api
+          const k = selected && tabs.includes(selected) ? selected : tabs[0]
+          const ctx = { a, c, api, refresh }
+          return (
+            <>
+              <nav aria-label="Portfolio pages">
+                {tabs.map((t) => {
+                  const [label, , Icon] = pages[t]
+                  return (
+                    <button
+                      key={t}
+                      aria-current={k === t ? "page" : undefined}
+                      onClick={() => choose(t)}
+                    >
+                      <Icon />
+                      {label}
+                    </button>
+                  )
+                })}
+              </nav>
+              <article key={k}>
+                <div className="title">
+                  <h1 tabIndex={-1} ref={title}>
+                    {pages[k][1]}
+                  </h1>
+                  <button aria-label="Refresh chain data" onClick={refresh}>
+                    <RefreshCw />
+                  </button>
+                </div>
+                {k === "bank.v1" ? (
+                  <Overview {...ctx} choose={choose} />
+                ) : k === "creda.v1" ? (
+                  <Creda {...ctx} />
+                ) : k === "xluna.v1" ? (
+                  <Liquid {...ctx} />
+                ) : k === "gov.v1" ? (
+                  <Governance {...ctx} />
+                ) : (
+                  <Rewards {...ctx} />
+                )}
+                <footer>
+                  {c.demo
+                    ? "Example data · No signing or export"
+                    : c.name +
+                      " · Block " +
+                      height.toLocaleString("en-US") +
+                      " · Watch only"}
+                </footer>
+              </article>
+            </>
+          )
+        }}
+      </Load>
+    </>
+  )
+}
+function App() {
+  const [c, pick] = useState(choices[0]),
+    [dark, setDark] = useState(matchMedia("(prefers-color-scheme: dark)").matches)
+  return (
+    <div className={dark ? "app dark" : "app"}>
+      <header>
+        <div>
+          <b className="brand">
+            <Layers />
+            Pledge <span>Wallet</span>
+          </b>
+          <select
+            aria-label="Network"
+            value={c.name}
+            onChange={(e) => pick(choices[e.target.selectedIndex])}
+          >
+            {choices.map((chain) => (
+              <option key={chain.name}>{chain.name}</option>
+            ))}
+          </select>
+          <button
+            aria-label={dark ? "Light mode" : "Dark mode"}
+            onClick={() => setDark(!dark)}
+          >
+            {dark ? <Sun /> : <Moon />}
+          </button>
+        </div>
+      </header>
+      <div className="banner">
+        {c.demo
+          ? "Offline example · Illustrative data only"
+          : (c.home === "terra2" ? "Terra mainnet" : "Pledge-2 rehearsal") +
+            " · Watch only · No signing"}
+      </div>
+      <main>
+        <Dashboard key={c.name} c={c} />
+      </main>
+    </div>
+  )
+}
+createRoot(document.getElementById("root")!).render(<App />)

@@ -315,6 +315,10 @@ ADR-36 signs the address and message in a fixed envelope with an empty chain ID.
 
 Open `pledge/dist/pledge-wallet.html` directly in a modern browser. You can copy that one file to an offline machine. If the browser restricts local files, run `npm start` in the same directory and visit [localhost](http://127.0.0.1:4173/).
 
+### Watch-only portfolio
+
+Open `pledge/dist/portfolio.html` or run `npm run portfolio` from `pledge/` and visit [the dashboard](http://127.0.0.1:4174/). Start with the offline example. Choosing Terra or Pledge-2 connects to that network’s RPC. Watch a public address to see its balances, then explore [positions, rewards, governance and unsigned reviews](PORTFOLIO.md). The dashboard has no access to your wallet accounts or signing controls.
+
 ## Sign a Pledge rehearsal transaction
 
 1. Create or restore an account. Verify that you can recover the same address before sending it test tokens.

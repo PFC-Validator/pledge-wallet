@@ -14,5 +14,5 @@
     },
     "types": ["node", "chrome"]
   },
-  "include": ["*.ts", "*.tsx"]
+  "include": ["*.ts", "*.tsx", "portfolio/*.ts", "portfolio/*.tsx"]
 }

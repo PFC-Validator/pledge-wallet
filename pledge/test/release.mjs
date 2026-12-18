@@ -25,6 +25,7 @@ const inputs = [
   "package.json",
   "tsconfig.json",
   "extension",
+  "portfolio",
 ]
 
 async function buildRelease() {
@@ -53,7 +54,7 @@ async function buildRelease() {
     )
     for (const name of await readdir(join(dist, "firefox")))
       files.push("firefox/" + name)
-    files.push("pledge-wallet.html")
+    files.push("pledge-wallet.html", "portfolio.html")
     const sha256 = {}
     for (const file of files.sort()) {
       const bytes = await readFile(join(dist, file))
