@@ -133,3 +133,50 @@ test("device and portable entropy seals cannot be exchanged, even with the same 
   await assert.rejects(openWords(file, key, true))
   assert.ok((await openWords(seal, key)).every((b) => b === 0))
 })
+
+test("Easy Wallet accepts existing native policies and bounds both YubiKey modes", async () => {
+  const root = await crypto.subtle.generateKey({ name: "AES-KW", length: 256 }, true, [
+    "wrapKey",
+    "unwrapKey",
+  ])
+  const random = () => crypto.getRandomValues(new Uint8Array(32))
+  const slot = () => ({
+    id: encode(random()),
+    publicKey: encode(Uint8Array.of(4, ...random(), ...random())),
+    input: encode(random()),
+    user: encode(random()),
+    wrapped: encode(new Uint8Array(40)),
+  })
+  const original = {
+    format: "pledge-wallet/device/v3",
+    method: "easy",
+    salt: encode(random()),
+    slots: [slot(), slot(), slot()],
+    recovery: await sealWords(new Uint8Array(33), root),
+  }
+  const read = (access, slots) =>
+    protection(
+      JSON.stringify({
+        ...original,
+        slots,
+        access,
+        dataKey: encode(new Uint8Array(40)),
+        iv: "",
+        encrypted: "",
+      }),
+    )
+  const { slots } = original
+  assert.equal(read(undefined, slots).count, 3)
+  for (const access of ["key", "password-key"]) {
+    for (const count of [1, 2]) {
+      const policy = read(access, slots.slice(0, count))
+      assert.equal(policy.method, "easy")
+      assert.equal(policy.access, access)
+      assert.equal(policy.count, count)
+    }
+    for (const invalid of [[], slots, [slots[0], slots[0]]])
+      assert.equal(read(access, invalid).method, "invalid")
+  }
+  for (const bad of [null, false, "passkey", "password", "", "unknown"])
+    assert.equal(read(bad, [slots[0]]).method, "invalid")
+})

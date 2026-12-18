@@ -20,7 +20,7 @@ const page =
 page.on("dialog", (d) => d.accept())
 const cdp = await context.newCDPSession(page)
 await cdp.send("WebAuthn.enable")
-const key = async (transport = "usb") =>
+const key = async (transport = "usb", hasPrf = true) =>
   (
     await cdp.send("WebAuthn.addVirtualAuthenticator", {
       options: {
@@ -30,7 +30,7 @@ const key = async (transport = "usb") =>
         hasResidentKey: true,
         hasUserVerification: true,
         isUserVerified: true,
-        hasPrf: true,
+        hasPrf,
         automaticPresenceSimulation: true,
       },
     })
@@ -91,8 +91,13 @@ try {
   await page.clock.install()
   await page.emulateMedia({ reducedMotion: "reduce" })
   await page.setViewportSize({ width: 360, height: 820 })
-  const native = await key("internal")
+  // A local Mac profile can verify a user but have no PRF support.
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "platform", { value: "MacIntel" }),
+  )
+  const unsupported = await key("internal", false)
   await button("Create Easy Wallet").press("Enter")
+  await page.getByText(/Chrome’s local profile lacks WebAuthn PRF/).waitFor()
   await inspect("create")
   await page.getByText(/We recommend 20 or more characters/).waitFor()
   for (const name of ["password", "confirm"]) {
@@ -158,6 +163,17 @@ try {
   assert.equal(await stored(), null)
   await enterPassword("password")
   await click("Verify file and create passkey")
+  await page.getByRole("alert").filter({ hasText: "Keep your file" }).waitFor()
+  assert.equal(await stored(), null)
+  assert.equal(await page.locator('input[name="password"]').inputValue(), "")
+  await inspect("unsupported")
+  await cdp.send("WebAuthn.removeVirtualAuthenticator", {
+    authenticatorId: unsupported,
+  })
+  const native = await key("internal")
+  // Keep the original file selected and retry with a compatible provider.
+  await enterPassword("password")
+  await button("Verify file and create passkey").press("Enter")
   const original = await address()
   assert.match(original, /^terra1/)
   assert.equal(

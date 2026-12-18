@@ -78,7 +78,7 @@ try {
   const unsupported = await key("internal", false)
   await choose("passkey")
   await click("Create passkey and save")
-  await page.getByText(/did not supply WebAuthn PRF/).waitFor()
+  await page.getByText(/doesn’t support WebAuthn PRF/).waitFor()
   assert.equal(await stored(), null)
   await cdp.send("WebAuthn.removeVirtualAuthenticator", {
     authenticatorId: unsupported,

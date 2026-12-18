@@ -10,10 +10,32 @@ Pledge creates a wallet from independent randomness or restores your existing re
 
 1. Open **Create Easy Wallet** in a Chromium extension profile with no saved collection. Use a separate profile to keep an existing collection intact. Choose a first account. Use a unique recovery file password. **We recommend at least 20 characters. The minimum is 12.** Choose **Generate and show passphrase** to generate ten random words on this device. Save the entire password including hyphens in a password manager or another secure place separate from the file. The preview hides after 30 seconds, on Escape or when the wallet loses focus. The ten words protect the file. Your 24 seed words control the wallet.
 2. Download `pledge-easy-recovery-xxxxxxxx.json`. The last eight characters in the name identify the first account’s address. Treat the filename as a hint and compare the full address after recovery. Store a copy outside the browser and keep its password separately. The file is encrypted locally. Pledge does not upload it or reset passwords.
-3. Choose the same file and re-enter the password. Register and verify a native passkey. The wallet saves only after the backup check and credential verification succeed.
-4. Lock and test **Unlock saved wallets**. Optionally choose **Easy Wallet recovery → Add a security key** and verify the native passkey before adding a PRF-capable FIDO2 key. Repeat with a second key. Each enrolled key independently unlocks the whole saved collection and can reveal the Easy Wallet words after user verification. This mode has no wallet password prompt. The recovery file password protects the file only.
+3. Select the same file and re-enter its password. Under **Unlock with**, choose the protection for this device. The wallet saves only after checking the file and verifying the new credential. A compatible credential must supply WebAuthn PRF and user verification.
+4. Lock the wallet and test **Unlock saved wallets**. Add an optional backup from **Easy Wallet recovery**. Test it separately.
 
-### Change credentials
+| Unlock with | What opens the device copy and reveals the seed | Add a spare |
+| --- | --- | --- |
+| Native passkey | The native passkey or any enrolled security key with its PIN or biometric verification | **Add a security key** after verifying the passkey. Repeat for up to two keys. |
+| YubiKey | One enrolled FIDO2 key with PIN or biometric verification | **Add a backup key** for a second key. No Apple Passwords or platform passkey required. |
+| Password + YubiKey | Your wallet password and one enrolled FIDO2 key with PIN or biometric verification | **Add a backup key**. The same wallet password is required with either key. |
+
+For **Password + YubiKey**, choose a separate wallet password, at least 12 characters and preferably 20 or more. It must differ from the recovery file password. **Anyone with the recovery file and its password can recover the seed without any key or wallet password.** Keep them separate.
+
+### Manage a YubiKey-first wallet
+
+To add a backup, verify your current key, then wait for **Connect the backup key**. Unplug the verified key and insert a different one. Choose **Register backup key**. The two-minute verification window restarts at the swap. Cancellation leaves the saved copy unchanged.
+
+If you lose a key, select **Replace the other key** or **Remove the other key**. Select and verify the key to keep. It becomes key 1. Replacement also registers a new key 2. The wallet password is required in password mode. These actions update only the last saved collection. Save any unsaved changes separately. Older copies retain their original protection.
+
+If you lose all keys or forget the wallet password, restore from the independent recovery file in a fresh profile. You can choose a different unlock method during restore. Back up any independent wallets separately. Earlier builds cannot open the new hardware-only configurations.
+
+### If setup stops after Touch ID on Mac
+
+Touch ID confirms your identity. Easy Wallet also needs WebAuthn PRF from the provider that stores the passkey. [Chrome’s local Mac profile](https://developers.google.com/identity/passkeys/supported-environments) can handle Touch ID without providing [the PRF output](https://www.corbado.com/blog/passkeys-prf-webauthn). A failed attempt can leave an unused credential. The extension does not save a wallet without a verified PRF result.
+
+Keep your original recovery file. On **Check your recovery file**, change **Unlock with** to **YubiKey** or **Password + YubiKey**, then re-enter the file password. If you left setup, choose **Restore Easy Wallet** with the same file and password. Apple Passwords and Google Password Manager may also work for native passkeys if offered and may sync your credential. Compare the full address after restoring.
+
+### Change credentials for a native passkey wallet
 
 In **Easy Wallet recovery**, changes affect the last saved collection. Unsaved edits stay in the open session and disappear on lock unless you explicitly save them. Keep a separate recovery file. Old copies remain usable with their old credentials. If a seed or signing key was exposed, create a new wallet and move the funds.
 
@@ -23,8 +45,8 @@ In **Easy Wallet recovery**, changes affect the last saved collection. Unsaved e
 
 ### Recover or move wallets
 
-- **I have my extension copy.** Choose **Easy Wallet recovery → Reveal seed phrase**. Check the displayed address. If another wallet is selected, recovery still shows the original Easy Wallet’s first account. Verify again with the native passkey or an enrolled security key. The 24 words hide after 30 seconds, on Escape or when the wallet loses focus. If you press Escape while the wallet is waiting to regain focus, the pending reveal is cancelled. Never enter the words on a website or share them with support. Anyone with the words controls all accounts from that seed.
-- **I lost the device or all credentials.** Open **Restore Easy Wallet** in an empty profile. Select the recovery file, enter its password and enroll a new passkey. The file restores the original seed and first account. Recreate additional derived accounts at their original paths. Independent wallets added later require separate backups.
+- **I have my extension copy.** Choose **Easy Wallet recovery → Reveal seed phrase**. Check the displayed address. If another wallet is selected, recovery still shows the original Easy Wallet’s first account. Verify again with the selected credential and, in password mode, the wallet password. The 24 words hide after 30 seconds, on Escape or when the wallet loses focus. If you press Escape while the wallet is waiting to regain focus, the pending reveal is cancelled. Never enter the words on a website or share them with support. Anyone with the words controls all accounts from that seed.
+- **I lost the device or all credentials.** Open **Restore Easy Wallet** in an empty profile. Select the recovery file, enter its password and choose any of the three unlock methods. The file restores the original seed and first account. Recreate additional derived accounts at their original paths. Independent wallets added later require separate backups.
 - **I want to move without a working passkey.** Use **Restore Easy Wallet → Reveal from recovery file** and provide the file and password. This works even when the profile already has a saved collection. It leaves that collection unchanged.
 - **I have a regular collection or single-account export.** These backups retain their original capabilities. They cannot reconstruct the 24 words. Keep the separate Easy Wallet file. A passkey alone, a forgotten file password or a deleted backup may leave you without a recovery path.
 
