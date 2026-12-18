@@ -34,6 +34,12 @@ export function AccountSettings({
   const swap = slug === "terra2" || slug === "pledge-2"
   function save(rows: Contact[]) {
     try {
+      const current = contactsFor(account)
+      if (JSON.stringify(current) !== JSON.stringify(contacts)) {
+        setContacts(current)
+        fail("Saved addresses changed in another window. Check the list and try again.")
+        return false
+      }
       setContacts(saveContacts(account, rows))
       fail("")
       return true
@@ -56,6 +62,7 @@ export function AccountSettings({
       </div>
       <code>{account.address}</code>
       {error && <p role="alert">{error}</p>}
+      {!chain && <p>No built-in network supports this account’s address path.</p>}
       {chain && (
         <>
           <h3>Saved addresses</h3>

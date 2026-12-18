@@ -9,7 +9,8 @@ export type Contact = {
   watch: boolean
   receive: boolean
 }
-const contactsKey = (account: Account) => "pledge-wallet.contacts.v1." + account.address
+export const contactsKey = (account: Account) =>
+  "pledge-wallet.contacts.v1." + account.address
 export function checkedContacts(account: Account, rows: Contact[]) {
   if (!Array.isArray(rows) || rows.length > 16)
     throw Error("Keep up to 16 saved addresses per account.")

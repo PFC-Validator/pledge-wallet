@@ -336,6 +336,11 @@ try {
       await page.locator(".portfolio").getByText("50%", { exact: true }).count(),
       2,
     )
+    const holding = page.getByLabel("Combined spendable balance")
+    await holding.focus()
+    await holding.selectOption({ index: 1 })
+    await page.locator(".amount summary").filter({ hasText: "4.36 USDC.inj" }).waitFor()
+    await holding.selectOption("uluna")
     if (process.env.BANK_PREVIEW)
       await page.locator(".balances").screenshot({ path: process.env.BANK_PREVIEW })
   }
@@ -595,8 +600,32 @@ try {
   assert.ok(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   )
+  if (redirect) {
+    // A second wallet window can revoke a destination after review.
+    const key = "pledge-wallet.contacts.v1." + address
+    const saved = await page.evaluate((k) => {
+      const rows = JSON.parse(localStorage.getItem(k))
+      localStorage.setItem(k, JSON.stringify([{ ...rows[0], receive: false }]))
+      return rows
+    }, key)
+    await sign.click()
+    await page
+      .getByRole("alert")
+      .filter({ hasText: "Destination unavailable" })
+      .waitFor()
+    assert.equal(submissions, 0)
+    await page.evaluate(
+      ([k, rows]) => localStorage.setItem(k, JSON.stringify(rows)),
+      [key, saved],
+    )
+    await click("Get quote")
+    await click("Review swap")
+    await page.getByRole("checkbox", { name: /full destination address/ }).check()
+  }
   await sign.click()
   await page.getByText(/Confirmed on/).waitFor()
+  if (redirect)
+    await page.locator(".swapCard").getByText(cold, { exact: true }).waitFor()
   assert.equal(submissions, 1)
   await page.getByText(hash).waitFor()
   await click("Done")

@@ -457,7 +457,9 @@ async function readQuote(
           (c) => c.slug === chain && c.receive && c.address === recipient,
         )
       )
-        throw new SwapError("Choose a saved destination on this network.")
+        throw new SwapError(
+          "Destination unavailable. Reopen Swap and choose a saved address on this network.",
+        )
     }
     checkRecipient()
     const bank = new Bank(client.transport)

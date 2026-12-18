@@ -893,7 +893,6 @@ button.candidate:hover {
 .manager .group h3 {
   min-width: 0;
 }
-.approval .confirm-message,
 .manager code,
 .portfolio {
   overflow-wrap: anywhere;
@@ -945,6 +944,7 @@ button.candidate:hover {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.approval .confirm-message,
 .manager .remember {
   display: flex;
   align-items: center;

@@ -1,4 +1,4 @@
-import { contactsFor, type Contact } from "./savedAddresses.ts"
+import { contactsFor, contactsKey, type Contact } from "./savedAddresses.ts"
 import { useState, useEffect, type FormEvent } from "react"
 import { ChevronLeft, RefreshCw, Settings2, Copy } from "lucide-react"
 import type { Account } from "./account.ts"
@@ -336,7 +336,7 @@ function Amount({
     <details className={watch.length ? "amount combined" : "amount"}>
       <summary>
         <span className="bankNetwork">
-          <CoinLogo coin={native} />
+          <CoinLogo coin={token} />
           {n.name}
           {watch.length > 0 && " · " + (watch.length + 1) + " wallets"}
         </span>
@@ -368,6 +368,11 @@ function Amount({
                 </select>
               </label>
               <code>{selected}</code>
+              {token && selected !== n.denom && (
+                <small>
+                  <bdi>{token.name}</bdi> · {token.source}
+                </small>
+              )}
               {total.rows.map(({ amount, share }, i) => {
                 const owner = i === 0 ? { name: "This account", address } : watch[i - 1]
                 return (
@@ -518,7 +523,12 @@ export function Balances({
   const [edit, setEdit] = useState<number>()
   useEffect(() => {
     const sync = (e: StorageEvent) => {
-      if (!e.key || e.key === store) {
+      if (
+        !e.key ||
+        e.key === store ||
+        e.key === contactsKey(account) ||
+        (companion && e.key === contactsKey(companion))
+      ) {
         setPrefs(read())
         setEdit(undefined)
         setRefresh((n) => n + 1)
@@ -526,7 +536,7 @@ export function Balances({
     }
     window.addEventListener("storage", sync)
     return () => window.removeEventListener("storage", sync)
-  }, [])
+  }, [account, companion])
   function save(next: Preferences) {
     try {
       localStorage.setItem(store, JSON.stringify(checked(next)))

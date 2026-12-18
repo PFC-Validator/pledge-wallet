@@ -227,9 +227,11 @@ export function SwapPanel({
           "Confirmation unavailable. Check this hash on the selected network before retrying.",
       )
       setReceipt({ hash, message })
-    } catch {
+    } catch (e) {
       reset()
-      setError("Signing unavailable. Start a new quote.")
+      setError(
+        e instanceof SwapError ? e.message : "Signing unavailable. Start a new quote.",
+      )
     } finally {
       setBusy("")
     }
