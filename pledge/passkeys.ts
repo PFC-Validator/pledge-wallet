@@ -123,6 +123,12 @@ export async function register(
     exclude.some((old) => old.id === c.id)
   )
     throw Error("Choose a compatible, different authenticator.")
+  // Stop before a second prompt when the authenticator reports no PRF.
+  // The unusable credential may remain on the authenticator.
+  if (c.getClientExtensionResults().prf?.enabled === false)
+    throw Error(
+      "This browser or credential did not supply WebAuthn PRF. The saved copy is unchanged.",
+    )
   const data = new Uint8Array(c.response.getAuthenticatorData())
   verifyContext(
     expected,
