@@ -33,6 +33,7 @@ import { derivationPath, type Algorithm } from "./algorithms"
 import type { SetupMode } from "./PhraseSetup"
 
 import { CheckBackup } from "./CheckBackup"
+import { protection } from "./deviceVault.ts"
 import {
   protectedCopy,
   readSavedCopy,
@@ -447,6 +448,8 @@ export function Wallets({ book, change, setup, close, download }: Props) {
                     <small>
                       This file opens with its password alone. Use a separate backup
                       password. Update the protected copy from Home.
+                      {protection(previousCopy.current)?.method === "easy" &&
+                        " Keep your original Easy Wallet recovery file. This download cannot reveal your words."}
                     </small>
                   ) : (
                     location.protocol === __EXTENSION_PROTOCOL__ && (
