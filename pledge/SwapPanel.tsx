@@ -1,3 +1,4 @@
+import { contactsFor } from "./savedAddresses.ts"
 import { SpendableAmount } from "./BalancePanel"
 import { useReviewReady } from "./reviewDecision.ts"
 import { useEffect, useRef, useState } from "react"
@@ -121,6 +122,9 @@ export function SwapPanel({
   const [input, setInput] = useState("")
   const [bps, setBps] = useState(50)
   const [q, setQuote] = useState<Quote>()
+  const [contacts] = useState(() => contactsFor(account))
+  const destinations = contacts.filter((c) => c.slug === chain && c.receive)
+  const [recipient, setRecipient] = useState(account.address)
   const [review, setReview] = useState<Review>()
   const ready = useReviewReady(review)
   const [busy, setBusy] = useState("")
@@ -194,7 +198,7 @@ export function SwapPanel({
     setError("")
     setBusy("Checking funds…")
     try {
-      const prepared = await quote.review(account)
+      const prepared = await quote.review(account, recipient)
       if (!task.signal.aborted) {
         setReview(prepared)
         window.scrollTo(0, 0)
@@ -223,9 +227,11 @@ export function SwapPanel({
           "Confirmation unavailable. Check this hash on the selected network before retrying.",
       )
       setReceipt({ hash, message })
-    } catch {
+    } catch (e) {
       reset()
-      setError("Signing unavailable. Start a new quote.")
+      setError(
+        e instanceof SwapError ? e.message : "Signing unavailable. Start a new quote.",
+      )
     } finally {
       setBusy("")
     }
@@ -292,6 +298,12 @@ export function SwapPanel({
         <div className="swapCard">
           <h2>{network.name} swap</h2>
           <p role="status">{receipt.message}</p>
+          {review && review.recipient !== review.address && (
+            <>
+              <small>Output destination</small>
+              <code>{review.recipient}</code>
+            </>
+          )}
           <small>Transaction hash · {network.id}</small>
           <code>{receipt.hash}</code>
           <button disabled={!!busy} onClick={back}>
@@ -323,8 +335,25 @@ export function SwapPanel({
           </div>
           {warnings}
           <Terms q={q} />
-          <small>Sender and recipient</small>
+          <small>
+            {review.address === review.recipient ? "Sender and recipient" : "Sender"}
+          </small>
           <code>{review.address}</code>
+          {review.address !== review.recipient && (
+            <>
+              <strong>
+                Send all output to{" "}
+                <bdi>
+                  {destinations.find((c) => c.address === review.recipient)?.name}
+                </bdi>
+              </strong>
+              <code>{review.recipient}</code>
+              <small>
+                Verify this address on the receiving wallet. The router sends the output
+                here in the same transaction.
+              </small>
+            </>
+          )}
           <small>
             Account {String(review.accountNumber)} · Sequence {String(review.sequence)}{" "}
             · Timeout block {String(q.timeoutHeight)}
@@ -341,7 +370,9 @@ export function SwapPanel({
               checked={approved}
               onChange={(e) => setApproved(e.target.checked)}
             />
-            I checked the network and minimum received.
+            {review.address === review.recipient
+              ? "I checked the network and minimum received."
+              : "I checked the full destination address, network and minimum received."}
           </label>
           {time}
           <button
@@ -363,6 +394,7 @@ export function SwapPanel({
                 aria-pressed={chain === c}
                 onClick={() => {
                   reset()
+                  setRecipient(account.address)
                   setChain(c)
                 }}
               >
@@ -520,6 +552,26 @@ export function SwapPanel({
                   ))}
                 </select>
               </label>
+              {!!destinations.length && (
+                <>
+                  <label className="swapRecipient">
+                    Send swap output to
+                    <select
+                      disabled={!!busy}
+                      value={recipient}
+                      onChange={(e) => setRecipient(e.target.value)}
+                    >
+                      <option value={account.address}>This account</option>
+                      {destinations.map((c) => (
+                        <option key={c.address} value={c.address}>
+                          {c.name} · …{c.address.slice(-8)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <code>{recipient}</code>
+                </>
+              )}
               {q && (
                 <>
                   <Terms q={q} />

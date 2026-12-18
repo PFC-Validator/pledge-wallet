@@ -1,8 +1,10 @@
+import { contactsFor, contactsKey, type Contact } from "./savedAddresses.ts"
 import { useState, useEffect, type FormEvent } from "react"
 import { ChevronLeft, RefreshCw, Settings2, Copy } from "lucide-react"
 import type { Account } from "./account.ts"
 import {
   balanceAddress,
+  breakdown,
   formatAmount,
   defaults,
   profile,
@@ -145,7 +147,7 @@ function read() {
 export function bankProfiles() {
   return [...defaults, ...(read()?.custom ?? []).map(profile)]
 }
-function useBankBalance(chain: Profile, address: string) {
+function useBankBalance(chain: Profile, address: string, watch?: Contact[]) {
   const slug = chain.slug
   const [result, setResult] = useState<Awaited<ReturnType<typeof spendable>>>()
   const [failed, setFailed] = useState("")
@@ -154,14 +156,20 @@ function useBankBalance(chain: Profile, address: string) {
     const abort = new AbortController()
     setFailed("")
     setResult(undefined)
-    spendable(chain, address, abort.signal, async (path) => {
-      abort.signal.throwIfAborted()
-      const r = await chrome.runtime
-        .sendMessage({ kind: "balances", slug, path })
-        .catch(() => null)
-      if (!r?.result) throw relayFailure(r?.error)
-      return r.result
-    }).then(
+    spendable(
+      chain,
+      address,
+      abort.signal,
+      async (path) => {
+        abort.signal.throwIfAborted()
+        const r = await chrome.runtime
+          .sendMessage({ kind: "balances", slug, path })
+          .catch(() => null)
+        if (!r?.result) throw relayFailure(r?.error)
+        return r.result
+      },
+      watch?.map((c) => c.address),
+    ).then(
       (value) => {
         if (!abort.signal.aborted) setResult(value)
       },
@@ -175,7 +183,7 @@ function useBankBalance(chain: Profile, address: string) {
       },
     )
     return () => abort.abort()
-  }, [address, slug, attempt])
+  }, [address, slug, attempt, watch])
   return { result, failed, retry }
 }
 
@@ -259,6 +267,7 @@ function AmountBalance({ chain, address, asset }: AmountProps) {
 }
 
 function Amount({
+  account,
   add,
   chain,
   address,
@@ -267,6 +276,7 @@ function Amount({
   menuHost,
   local,
 }: {
+  account: Account
   add: (denom: string) => void
   chain: Profile
   address: string
@@ -275,7 +285,10 @@ function Amount({
   menuHost: Session["host"]
   local: Token[]
 }) {
-  const { result, failed, retry } = useBankBalance(chain, address)
+  const [watch] = useState(() =>
+    contactsFor(account).filter((c) => c.watch && c.slug === chain.slug),
+  )
+  const { result, failed, retry } = useBankBalance(chain, address, watch)
   const { network: n, slug } = chain
   // Other enabled bank rows must resolve their own host, even when the
   // active network is offline. Never reuse a directory from the other chain.
@@ -307,25 +320,84 @@ function Amount({
   const assets = data?.assets ?? undefined
   const checking = ownMenu ? loadingMenu || (!!session && !data) : !data
   const native = bankMetadata(chain, n.denom, local, assets)!
+  const [asset, selectAsset] = useState(n.denom)
+  const denoms = new Set([n.denom])
+  if (watch.length && result)
+    for (const coins of result.holdings)
+      for (const denom of coins.keys()) denoms.add(denom)
+  const selected = denoms.has(asset) ? asset : n.denom
+  const token = bankMetadata(chain, selected, local, assets)
+  const total =
+    result && watch.length
+      ? breakdown(result.holdings, selected, token?.decimals ?? 0)
+      : undefined
+  const label = token?.symbol ?? "base units"
   return (
-    <details className="amount">
+    <details className={watch.length ? "amount combined" : "amount"}>
       <summary>
         <span className="bankNetwork">
-          <CoinLogo coin={native} />
+          <CoinLogo coin={token} />
           {n.name}
+          {watch.length > 0 && " · " + (watch.length + 1) + " wallets"}
         </span>
         <strong>
           {failed
             ? "Unavailable"
-            : result
-              ? formatAmount(result.coins.get(n.denom) ?? "0", native.decimals) +
-                " " +
-                native.symbol
-              : "Checking…"}
+            : total
+              ? total.total + " " + label
+              : result
+                ? formatAmount(result.coins.get(n.denom) ?? "0", native.decimals) +
+                  " " +
+                  native.symbol
+                : "Checking…"}
         </strong>
       </summary>
       {result && (
         <>
+          {total && (
+            <div className="portfolio">
+              <label>
+                Combined spendable balance
+                <select value={selected} onChange={(e) => selectAsset(e.target.value)}>
+                  {[...denoms].map((d) => (
+                    <option key={d} value={d}>
+                      {bankMetadata(chain, d, local, assets)?.symbol ?? "Base units"} ·{" "}
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <code>{selected}</code>
+              {token && selected !== n.denom && (
+                <small>
+                  <bdi>{token.name}</bdi> · {token.source}
+                </small>
+              )}
+              {total.rows.map(({ amount, share }, i) => {
+                const owner = i === 0 ? { name: "This account", address } : watch[i - 1]
+                return (
+                  <div key={owner.address}>
+                    <div className="row">
+                      <bdi>
+                        {owner.name}
+                        {i > 0 && " · Read only"}
+                      </bdi>
+                      <b>{share}</b>
+                    </div>
+                    <small>
+                      {amount} {label}
+                    </small>
+                    <code>{owner.address}</code>
+                  </div>
+                )
+              })}
+              <b>
+                This account only ·{" "}
+                {formatAmount(result.coins.get(n.denom) ?? "0", native.decimals)}{" "}
+                {native.symbol}
+              </b>
+            </div>
+          )}
           <small className="bankNative">
             <bdi>{native.name}</bdi> · {native.source}
           </small>
@@ -451,7 +523,12 @@ export function Balances({
   const [edit, setEdit] = useState<number>()
   useEffect(() => {
     const sync = (e: StorageEvent) => {
-      if (!e.key || e.key === store) {
+      if (
+        !e.key ||
+        e.key === store ||
+        e.key === contactsKey(account) ||
+        (companion && e.key === contactsKey(companion))
+      ) {
         setPrefs(read())
         setEdit(undefined)
         setRefresh((n) => n + 1)
@@ -459,7 +536,7 @@ export function Balances({
     }
     window.addEventListener("storage", sync)
     return () => window.removeEventListener("storage", sync)
-  }, [])
+  }, [account, companion])
   function save(next: Preferences) {
     try {
       localStorage.setItem(store, JSON.stringify(checked(next)))
@@ -549,6 +626,7 @@ export function Balances({
               )
             return (
               <Amount
+                account={wallet}
                 key={c.slug + "-" + refresh + "-" + wallet.address}
                 local={local.filter((t) => t.account === wallet.address)}
                 chain={c}

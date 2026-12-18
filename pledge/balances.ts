@@ -127,13 +127,16 @@ export async function spendable(
   address: string,
   signal: AbortSignal,
   relay: (path: string) => Promise<unknown>,
+  watched: string[] = [],
 ) {
+  if (watched.length > 16 || new Set([address, ...watched]).size !== watched.length + 1)
+    throw Error("Invalid watch list.")
   // Directory requests can land on different nodes. Restart the complete read
   // at a newly checked head, never mix pages or move to another provider.
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted()
     try {
-      const result = await readBalances(p, address, signal, relay)
+      const result = await readBalances(p, address, signal, relay, watched)
       signal.throwIfAborted()
       return result
     } catch (e) {
@@ -152,6 +155,7 @@ async function readBalances(
   address: string,
   signal: AbortSignal,
   relay: (path: string) => Promise<unknown>,
+  watched: string[],
 ) {
   const { slug, network } = p
   const client = rpc({ id: network.id, rpc: balanceEndpoint(slug) }, signal, relay)
@@ -165,6 +169,59 @@ async function readBalances(
         "Unexpected Pledge rehearsal network. Check the Pledge-2 deployment.",
       )
   }
+  const active = await readCoins(client, height, address)
+  const holdings = [active]
+  for (const other of watched) {
+    signal.throwIfAborted()
+    holdings.push(await readCoins(client, height, other))
+  }
+  // Bound the combined display just as strictly as an individual bank page.
+  if (watched.length) {
+    const totals = new Map<string, bigint>()
+    for (const coins of holdings)
+      for (const [denom, amount] of coins) {
+        const total = (totals.get(denom) ?? 0n) + BigInt(amount)
+        if (total >= 10n ** 78n || (totals.size >= 1000 && !totals.has(denom)))
+          throw new RpcReadError(
+            "This portfolio exceeds the display limit. No partial total is shown.",
+          )
+        totals.set(denom, total)
+      }
+  }
+  return {
+    height: String(height),
+    coins: active,
+    holdings,
+    main: formatAmount(
+      active.get(network.denom) ?? "0",
+      network.stakeCurrency.coinDecimals,
+    ),
+  }
+}
+
+export function breakdown(
+  holdings: Map<string, string>[],
+  denom: string,
+  decimals: number,
+) {
+  const amounts = holdings.map((coins) => BigInt(coins.get(denom) ?? "0"))
+  const total = amounts.reduce((sum, value) => sum + value, 0n)
+  return {
+    total: formatAmount(String(total), decimals),
+    rows: amounts.map((n) => ({
+      amount: formatAmount(String(n), decimals),
+      share: total
+        ? formatAmount(String((n * 10000n + total / 2n) / total), 2) + "%"
+        : "—",
+    })),
+  }
+}
+
+async function readCoins(
+  client: ReturnType<typeof rpc>,
+  height: bigint,
+  address: string,
+) {
   const coins = new Map<string, string>()
   let key: Uint8Array = new Uint8Array()
   // Fetch every page at one block. Never display partial data as a full balance.
@@ -200,15 +257,7 @@ async function readBalances(
       coins.set(denom, formatAmount(amount, 0))
     }
     key = response.pagination?.nextKey ?? new Uint8Array()
-    if (!key.length)
-      return {
-        height: String(height),
-        coins,
-        main: formatAmount(
-          coins.get(network.denom) ?? "0",
-          network.stakeCurrency.coinDecimals,
-        ),
-      }
+    if (!key.length) return coins
     if (key.length > 1024) break
   }
   throw new RpcReadError(

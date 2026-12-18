@@ -1,3 +1,4 @@
+import { AccountSettings } from "./AccountSettings"
 import { takeFormData } from "./privateForm"
 import {
   AddressPathPicker,
@@ -170,7 +171,7 @@ function AddAccount({
 
 export function Wallets({ book, change, setup, close, download }: Props) {
   const [mode, setMode] = useState<
-    "list" | "rename" | "derive" | "backup" | "file" | "add" | "check"
+    "list" | "rename" | "derive" | "backup" | "file" | "add" | "check" | "settings"
   >("list")
   const [group, setGroup] = useState(book.groups[0])
   const [error, setError] = useState("")
@@ -272,7 +273,9 @@ export function Wallets({ book, change, setup, close, download }: Props) {
   }
   return (
     <section className="tx setup manager">
-      {mode === "list" ? (
+      {mode === "settings" ? (
+        <AccountSettings book={book} back={back} />
+      ) : mode === "list" ? (
         <>
           <div className="row">
             <h2>Wallets</h2>
@@ -286,6 +289,11 @@ export function Wallets({ book, change, setup, close, download }: Props) {
           </p>
           {saved && <p role="status">{saved}</p>}
           {error && <p role="alert">{error}</p>}
+          {location.protocol === __EXTENSION_PROTOCOL__ && (
+            <button className="secondary" onClick={() => setMode("settings")}>
+              Account settings
+            </button>
+          )}
           {book.groups.map((g) => (
             <section className="group" key={g.accounts[0].address}>
               <div className="row">
