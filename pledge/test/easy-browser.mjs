@@ -164,6 +164,19 @@ try {
   await page.clock.fastForward(2100)
   assert.equal(await list.count(), 0)
   await page.getByText(/Reveal cancelled/).waitFor()
+  // Model sleep while a native prompt still has focus. The focus event
+  // can run before the delayed timer, even though two seconds have elapsed.
+  await holdFocus()
+  await check()
+  await click("Verify and reveal words")
+  await page.waitForFunction(() => window.waitingForFocus)
+  await page.clock.setSystemTime(await page.evaluate(() => Date.now() + 2500))
+  await page.evaluate(() => {
+    delete document.hasFocus
+    window.dispatchEvent(new Event("focus"))
+  })
+  assert.equal(await list.count(), 0)
+  await page.getByText("Return to the wallet and verify again.").waitFor()
   await holdFocus()
   await check()
   await click("Verify and reveal words")

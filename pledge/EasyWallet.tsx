@@ -16,20 +16,25 @@ import { takeFormData } from "./privateForm.ts"
 
 // Platform verification UI can keep focus briefly after a ceremony
 // resolves. Wait a moment for the wallet window instead of failing.
-function focused(signal: AbortSignal) {
+async function focused(signal: AbortSignal) {
   signal.throwIfAborted()
-  if (!document.hidden && document.hasFocus()) return Promise.resolve()
-  return new Promise<void>((resolve) => {
+  if (!document.hidden && document.hasFocus()) return
+  const grace = 2000
+  const remaining = reviewRemaining(grace)
+  await new Promise<void>((resolve) => {
     const done = () => {
       clearTimeout(timer)
       window.removeEventListener("focus", done)
       signal.removeEventListener("abort", done)
       resolve()
     }
-    const timer = setTimeout(done, 2000)
+    const timer = setTimeout(done, grace)
     window.addEventListener("focus", done)
     signal.addEventListener("abort", done)
   })
+  signal.throwIfAborted()
+  // Sleep or a suspended event loop can deliver focus before an overdue timer.
+  if (remaining() <= 0) throw Error("Return to the wallet and verify again.")
 }
 
 export function SpendingWarning() {

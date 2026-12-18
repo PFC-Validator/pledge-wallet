@@ -36,9 +36,14 @@ The words follow [BIP39](https://bips.dev/39/) with an empty BIP39 passphrase. U
 | Cosmos Hub · secp256k1 | `m/44'/118'/0'/0/0` |
 | Pledge · ML-DSA-65 | `m/44'/330'/0'/0/0` |
 
-### Check Easy Wallet on Windows
+### Check Easy Wallet on Windows and macOS
 
-Use a fresh Chromium profile and a disposable, unfunded Easy Wallet. Verify that cancelling Windows Hello leaves the words hidden. Retry and check that the words appear only once focus returns to the wallet. Press Escape to hide them. Add your security key and repeat with its PIN prompt. Switch to another tab during verification and return. The wallet should require fresh verification before displaying any words. Never record the screen or send words, files, PINs or passwords.
+Use a fresh Chromium profile and a disposable, unfunded Easy Wallet. Run these checks with Windows Hello, macOS Touch ID and an enrolled YubiKey using its PIN. Record only the OS, browser version, verification method and pass or fail. Keep screenshots, recovery files, words, PINs and passwords private.
+
+1. Cancel the verification prompt. Confirm the words stay hidden.
+2. Retry and complete verification. The wallet can wait up to two seconds for focus to return. If it takes longer, the wallet must require fresh verification. Words must appear only while the wallet is visible and focused.
+3. Press Escape while waiting for focus or switch tabs during verification. Return to the wallet and check that no words appear. Verify again.
+4. After a successful reveal, confirm that switching away clears the words immediately. Repeat and check that the words disappear within 30 seconds while the wallet stays focused.
 
 ## Choose a method for a standard wallet
 
