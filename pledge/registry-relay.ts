@@ -12,6 +12,10 @@ const reads = new Set([
   "/cosmos.gov.v1.Query/Proposal",
   "/cosmos.gov.v1.Query/TallyResult",
   "/cosmos.gov.v1.Query/Vote",
+  "/cosmos.gov.v1.Query/Votes",
+  "/cosmos.gov.v1.Query/Params",
+  "/cosmos.staking.v1beta1.Query/Validators",
+  "/cosmos.staking.v1beta1.Query/Pool",
   "/cosmos.bank.v1beta1.Query/SpendableBalanceByDenom",
 ])
 const swapReads = new Set([
@@ -31,7 +35,9 @@ function allowed(path: string, balance = false, methods = reads) {
     (balance
       ? q.get("path") === '"/cosmos.bank.v1beta1.Query/SpendableBalances"'
       : methods.has(JSON.parse(q.get("path") ?? "null"))) &&
-    /^0x[0-9a-f]+$/.test(q.get("data") ?? "") &&
+    (/^0x[0-9a-f]+$/.test(q.get("data") ?? "") ||
+      (q.get("path") === '"/cosmos.staking.v1beta1.Query/Pool"' &&
+        q.get("data") === "0x")) &&
     /^[1-9]\d{0,19}$/.test(q.get("height") ?? "")
   )
 }

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react"
-import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react"
+import { memo, useEffect, useRef, useState } from "react"
+import { ChevronLeft, ChevronRight, RefreshCw, ExternalLink } from "lucide-react"
+import { outcome, validatorVotes } from "./governanceDetails.ts"
 import type { Account } from "./account.ts"
 import { governance } from "./walletTabs.ts"
 import type { Session } from "./publicRegistry.ts"
@@ -8,6 +9,7 @@ import { useReviewReady } from "./reviewDecision.ts"
 import {
   governanceSession,
   choices,
+  countdown,
   proposal,
   accountVote,
   prepareVote,
@@ -27,6 +29,11 @@ export function ProposalList({
   session?: Session
   open: (id: string) => void
 }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
   const [recent, setRecent] = useState(false)
   const [id, setId] = useState("")
   const [pages, setPages] = useState<Uint8Array[]>([])
@@ -82,6 +89,9 @@ export function ProposalList({
               <span>
                 <small>
                   #{p.id} · {statuses[p.status]}
+                  {p.status === 2 &&
+                    p.end > 0 &&
+                    " · " + countdown(Math.ceil((p.end - now) / 1000))}
                 </small>
                 <bdi>{p.title || "Untitled proposal"}</bdi>
               </span>
@@ -130,6 +140,139 @@ export function ProposalList({
     </section>
   )
 }
+const Tally = memo(function Tally({ p, voting }: { p: Proposal; voting: boolean }) {
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof outcome>> | null>()
+  const [groups, setGroups] = useState<Awaited<
+    ReturnType<typeof validatorVotes>
+  > | null>()
+  const [requested, request] = useState(false)
+  useEffect(() => {
+    if (!voting) return
+    let active = true
+    outcome(p).then(
+      (value) => {
+        if (active) setStatus(value)
+      },
+      () => {
+        if (active) setStatus(null)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [p, voting])
+  useEffect(() => {
+    if (!requested) return
+    let active = true
+    validatorVotes(p).then(
+      (value) => {
+        if (active) setGroups(value)
+      },
+      () => {
+        if (active) setGroups(null)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [p, requested])
+  const live = p.status === 2
+  return (
+    <div className="tally">
+      <div className="row">
+        <b>{live ? "Live tally" : "Final tally"}</b>
+        <small>Block {String(p.session.height)}</small>
+      </div>
+      {voting &&
+        (status ? (
+          <details className="projection">
+            <summary>
+              <strong>{status.label}</strong> · Estimate
+              <small>
+                Turnout {status.turnout} · Quorum {status.quorum}
+              </small>
+            </summary>
+            <small>
+              Yes has {status.support} of votes excluding abstentions.{" "}
+              {p.expedited ? "Expedited proposals need" : "Passing requires"} more than{" "}
+              {status.threshold}. Veto needs more than {status.veto} of all votes.
+              Refresh for a newer block.
+            </small>
+          </details>
+        ) : (
+          <small>
+            {status === null
+              ? "Estimate unavailable. Refresh to retry."
+              : "Checking voting rules…"}
+          </small>
+        ))}
+      <small>LUNA voting power · Share of all votes</small>
+      {live && <small>Expand a choice to see validator votes.</small>}
+      {p.tally!.map((r) => {
+        const rows = groups?.get(r.choice) ?? []
+        const row = (
+          <>
+            <b>{r.choice}</b>
+            <span>{r.power}</span>
+            <b>{r.percent.toFixed(2)}%</b>
+            <progress aria-label={r.choice + " share"} max="100" value={r.percent} />
+          </>
+        )
+        return live ? (
+          <details
+            key={r.choice}
+            onToggle={(event) => {
+              if (event.currentTarget.open) request(true)
+            }}
+          >
+            <summary
+              className="tallyRow"
+              aria-label={
+                r.choice +
+                " validators, " +
+                r.power +
+                " LUNA, " +
+                r.percent.toFixed(2) +
+                "%"
+              }
+            >
+              {row}
+              <ChevronRight aria-hidden="true" />
+            </summary>
+            <div className="validatorList">
+              {groups === undefined ? (
+                <small>Loading validators…</small>
+              ) : !groups ? (
+                <small>Validator votes unavailable. Refresh to retry.</small>
+              ) : !rows.length ? (
+                <small>No bonded validator voted this way.</small>
+              ) : (
+                <>
+                  <small>Bonded validators · Share of each ballot</small>
+                  {rows.map((v) => (
+                    <div key={v.operator}>
+                      <div className="row">
+                        <bdi>{v.name}</bdi>
+                        <b>{v.weight}</b>
+                      </div>
+                      <code>{v.operator}</code>
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+          </details>
+        ) : (
+          <div key={r.choice} className="tallyRow">
+            {row}
+          </div>
+        )
+      })}
+      {!live && <small>Validator breakdowns are available during voting.</small>}
+    </div>
+  )
+})
+
 type Review = Awaited<ReturnType<typeof prepareVote>>
 export function Voting({
   chain,
@@ -151,7 +294,11 @@ export function Voting({
   const [approved, approve] = useState(false)
   const [receipt, setReceipt] = useState<{ hash: string; message: string }>()
   const [attempt, refresh] = useState(0)
-  const [seconds, setSeconds] = useState(0)
+  const [, tick] = useState(0)
+  const seconds = Math.max(
+    0,
+    Math.ceil((review ? review.remaining() : (p?.end ?? 0) - Date.now()) / 1000),
+  )
   const ready = useReviewReady(review)
   const controller = useRef<AbortController | null>(null)
   const network = chains[chain]
@@ -185,15 +332,7 @@ export function Voting({
   }, [attempt, id, account, chain])
   useEffect(() => {
     if (!p) return
-    const tick = () =>
-      setSeconds(
-        Math.max(
-          0,
-          Math.ceil((review ? review.remaining() : p.end - Date.now()) / 1000),
-        ),
-      )
-    tick()
-    const timer = setInterval(tick, 1000)
+    const timer = setInterval(() => tick((n) => n + 1), 1000)
     return () => clearInterval(timer)
   }, [review, p])
   async function inspect(data: Proposal, option?: Choice) {
@@ -350,10 +489,24 @@ export function Voting({
           ) : (
             <>
               {p.end > 0 && (
-                <small>
-                  {p.status === 2 ? "Voting ends" : "Voting ended"}{" "}
-                  {new Date(p.end).toLocaleString()}
-                </small>
+                <div className="row">
+                  {voting && <strong>{countdown(seconds)}</strong>}
+                  <small>
+                    {voting ? "Ends" : "Voting ended"}{" "}
+                    {new Date(p.end).toLocaleString()}
+                  </small>
+                </div>
+              )}
+              {p.forum && (
+                <a
+                  className="forum"
+                  href={p.forum}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  Forum · {new URL(p.forum).hostname}{" "}
+                  <ExternalLink aria-hidden="true" />
+                </a>
               )}
               {p.summary && (
                 <details>
@@ -364,26 +517,13 @@ export function Voting({
                 </details>
               )}
               {p.tally ? (
-                <div className="tally">
-                  <strong>{p.status === 2 ? "Live tally" : "Final tally"}</strong>
-                  <small>LUNA voting power · Share of all votes</small>
-                  {p.tally.map((r) => (
-                    <div key={r.choice} className="tallyRow">
-                      <b>{r.choice}</b>
-                      <span>{r.power}</span>
-                      <b>{r.percent.toFixed(2)}%</b>
-                      <progress
-                        aria-label={r.choice + " share"}
-                        max="100"
-                        value={r.percent}
-                      />
-                    </div>
-                  ))}
-                </div>
+                <Tally key={String(p.session.height)} p={p} voting={voting} />
               ) : (
-                <small>Tally unavailable.</small>
+                <small>
+                  {p.status !== 1 && "Tally unavailable · "}Block{" "}
+                  {String(p.session.height)}
+                </small>
               )}
-              <small>Block {String(p.session.height)}</small>
               {!compatible ? (
                 <small>
                   Select {chain === "terra2" ? "a secp256k1 Terra" : "a Pledge"} account

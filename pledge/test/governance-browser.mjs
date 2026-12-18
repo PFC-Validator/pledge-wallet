@@ -1,3 +1,5 @@
+import { bech32 } from "bech32"
+import * as staking from "cosmjs-types/cosmos/staking/v1beta1/query"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
@@ -48,6 +50,7 @@ const p = {
   id: 42n,
   title: "Test proposal",
   summary: "Test summary",
+  metadata: JSON.stringify({ forum: "https://forum.phoenix.money/t/test/42" }),
   status: 2,
   votingEndTime: { seconds: BigInt(Math.floor(Date.now() / 1000) + 7200), nanos: 0 },
   finalTallyResult: { ...tally, yesCount: "90000000" },
@@ -59,6 +62,11 @@ try {
   await page.setViewportSize({ width: 360, height: 740 })
   const click = (name) => page.getByRole("button", { name, exact: true }).click()
   let address
+  const words = bech32.toWords(new Uint8Array(20).fill(9))
+  const operatorAddress = bech32.encode("terravaloper", words)
+  const validatorVoter = bech32.encode("terra", words)
+  let lookups = 0
+  let missing = false
 
   await page.exposeFunction("fakeGov", ({ kind, slug, path, tx, proposal, voter }) => {
     if (kind === "vote" || kind === "vote-history")
@@ -199,7 +207,54 @@ try {
       else if (method === "Proposals") response = { proposals: [p] }
       else if (method === "Proposal") response = { proposal: p }
       else if (method === "TallyResult") response = { tally }
-      else if (method === "Vote") {
+      else if (method === "Pool") {
+        if (missing) return { error: true }
+        encoder = staking.QueryPoolResponse
+        response = { pool: { bondedTokens: "40000000" } }
+      } else if (method === "Params") {
+        assert.equal(gov.QueryParamsRequest.decode(data).paramsType, "tallying")
+        response = {
+          params: { quorum: "0.4", threshold: "0.5", vetoThreshold: "0.334" },
+        }
+      } else if (method === "Validators") {
+        lookups++
+        encoder = staking.QueryValidatorsResponse
+        assert.equal(
+          staking.QueryValidatorsRequest.decode(data).status,
+          "BOND_STATUS_BONDED",
+        )
+        response = {
+          validators: [
+            { operatorAddress, description: { moniker: "Test validator" }, status: 3 },
+          ],
+        }
+      } else if (method === "Votes") {
+        const q = gov.QueryVotesRequest.decode(data)
+        assert.equal(q.proposalId, 42n)
+        response = q.pagination.key.length
+          ? {
+              votes: [
+                {
+                  proposalId: 42n,
+                  voter: validatorVoter,
+                  options: [
+                    { option: 1, weight: "0.8" },
+                    { option: 2, weight: "0.2" },
+                  ],
+                },
+              ],
+            }
+          : {
+              votes: [
+                {
+                  proposalId: 42n,
+                  voter: bech32.encode("terra", bech32.toWords(new Uint8Array(20))),
+                  options: [{ option: 3, weight: "1" }],
+                },
+              ],
+              pagination: { nextKey: Uint8Array.of(1) },
+            }
+      } else if (method === "Vote") {
         privateQueries++
         const q = gov.QueryVoteRequest.decode(data)
         assert.equal(q.voter, address)
@@ -245,9 +300,46 @@ try {
 
   if (terra) await page.getByLabel("Active chain").selectOption("terra2")
   await click("Governance")
-  await page.locator(".proposalRow").click()
+  await page
+    .locator(".proposalRow")
+    .filter({ hasText: /h .*m left/ })
+    .click()
   const panel = page.locator(".govPanel")
   await panel.getByText("50.00%").waitFor()
+  await panel.getByText("Passing", { exact: true }).waitFor()
+  assert.equal(
+    await panel.locator(".forum").getAttribute("href"),
+    "https://forum.phoenix.money/t/test/42",
+  )
+  assert.equal(lookups, 0)
+  const expand = async (i) => {
+    const row = panel.locator("summary.tallyRow").nth(i)
+    await row.focus()
+    await row.press("Enter")
+  }
+  await expand(0)
+  await panel.locator("details[open]").getByText("Test validator").waitFor()
+  await panel.getByText("80%", { exact: true }).waitFor()
+  if (process.env.GOV_PREVIEW) await panel.screenshot({ path: process.env.GOV_PREVIEW })
+  await expand(0)
+  await expand(2)
+  await panel.getByText("20%", { exact: true }).waitFor()
+  await expand(1)
+  await panel
+    .locator("details[open]")
+    .getByText(/No bonded validator/)
+    .waitFor()
+  assert.equal(lookups, 1)
+  for (const width of [320, 980, 360]) {
+    await page.setViewportSize({ width, height: 740 })
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    )
+  }
+  missing = true
+  await click("Refresh")
+  await panel.getByText(/Estimate unavailable/).waitFor()
+  missing = false
   assert.equal(privateQueries, 0)
   await click("Check my vote")
   await panel.getByText("No direct vote").waitFor()

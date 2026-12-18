@@ -1355,6 +1355,70 @@ input[type="checkbox"] {
 .tally {gap:6px;border-block:1px solid var(--line);padding-block:10px}
 .tallyRow {display:grid;grid-template-columns:auto 1fr 56px;font-size:12px;gap:4px;text-align:right}
 .tallyRow progress {grid-column:1/-1;width:100%;height:6px;accent-color:var(--accent)}
+.govCard .forum {
+  color: var(--accent);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+}
+.forum svg,
+.tallyRow svg {
+  width: 15px;
+  height: 15px;
+}
+.projection {
+  padding: 9px 12px;
+  background: #eff1ff;
+  border-radius: 9px;
+}
+.projection summary {
+  font-size: 14px;
+}
+.projection small {
+  display: block;
+  margin-top: 3px;
+}
+.projection[open] > small {
+  margin-top: 8px;
+}
+.govCard .tallyRow {
+  color: var(--ink);
+  font-size: 12px;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) 55px;
+  list-style: none;
+  padding-block: 4px;
+}
+.govCard summary.tallyRow {
+  grid-template-columns: auto minmax(0, 1fr) 55px 15px;
+}
+.tallyRow b:first-child {
+  text-align: left;
+}
+.tallyRow::-webkit-details-marker {
+  display: none;
+}
+.tallyRow svg {
+  grid-area: 1/4;
+  color: var(--accent);
+}
+details[open] > .tallyRow svg {
+  transform: rotate(90deg);
+}
+.validatorList {
+  display: grid;
+  gap: 9px;
+  font-size: 13px;
+  max-height: 230px;
+  overflow: auto;
+  padding: 8px;
+  background: #f6f7fb;
+}
+.validatorList code {
+  color: var(--muted);
+}
 .voteOptions {display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .voteOptions button {padding:6px}
 .voteOptions button[aria-pressed=true] {color:white;background:var(--accent)}
