@@ -97,7 +97,22 @@ wallet, including during setup and recovery. Site requests do not restart
 the timer. Locking closes all wallets
 and discards unsaved changes.
 
-New collection snapshots use a fresh random AES-256-GCM key and nonce for each save. Argon2id (64 MiB, three passes, four lanes) derives an AES-256-KW wrapping key. Only the wrapped key, salt, nonce, format and ciphertext persist. Password strength limits resistance to offline guesses. The version is authenticated with the payload. Version 1 collections remain readable with their original parameters.
+Password-only collection snapshots use a fresh random AES-256-GCM key and nonce for each save. Argon2id (64 MiB, three passes, four lanes) derives an AES-256-KW wrapping key. Only the wrapped key, salt, nonce, format and ciphertext persist. Password strength limits resistance to offline guesses. The version is authenticated with the payload. Version 1 collections remain readable with their original parameters.
+
+### Extension credential protection
+
+The [device vault](pledge/deviceVault.ts) uses one platform passkey or one or two external security keys. No social login, remote share or reset service can supply an unlock key. The credential only unlocks an encrypted local collection. The existing seed generation, transaction review and site permission rules apply independently.
+
+Each save uses a fresh AES-256-GCM data key and nonce. AES-KW wraps that key under a random collection wrapping key. Each enrolled credential has a separate AES-KW wrapper for the collection key. Native mode derives the credential wrapping key via HKDF-SHA-256 from the PRF result with a random public salt. Security key mode uses Argon2id(password) as HKDF input with the secret PRF result as HKDF-Extract's HMAC key. The derivation binds the version, method, salt, credential ID, public key, user handle and per-credential PRF input. These public fields and wrapped keys are authenticated with the ciphertext. Changing key membership rotates the collection wrapping key and checks that each slot decrypts the result. The assertion verifies possession against a public key stored in the same snapshot. Storage integrity depends on successful PRF-derived unwrap and authenticated decryption. For two security keys, the [WebAuthn PRF extension](https://www.w3.org/TR/webauthn-3/#prf-extension) supplies per-credential inputs. The returned credential ID selects the corresponding public key and wrapper. Pledge does not track signature counters, so it cannot flag counter regressions that might indicate a cloned authenticator. Local state can be rolled back, and counters may be zero. No password-only slot exists in either credential mode. Snapshot comparison under a Web Lock prevents stale concurrent writes. Storage rollback, deletion and exposure of previously saved backups remain possible.
+
+### Incident-informed safeguards
+
+| Incident | Controls and residual risk |
+| --- | --- |
+| [Web3Auth social-login incident](https://web3auth.io/updates/security-incident-report.html) and [LastPass backup theft](https://blog.lastpass.com/posts/security-incident-update-recommended-actions) | Keep recovery independent of remote login. Do not retain a weaker password wrapper during migration. Separate offline backups can still expose the same keys. |
+| [Slope telemetry](https://solana.com/news/8-2-2022-application-wallet-incident) and [MetaMask browser caching](https://metamask.io/news/metamask-security-monthly-june-2022) | Keep telemetry out of the signer. Packaging checks require its local connection policy. The recovery field stays masked even during temporary word preview. Hiding or editing removes the preview. JavaScript cannot guarantee erasure of browser or OS copies. |
+| [Bybit and Safe](https://www.bybit.com/en/learn/this-week-in-bybit/bybit-security-incident-timeline) and [address poisoning](https://www.chainalysis.com/blog/address-poisoning-scam/) | Unlock alone grants no site permission or signature. Review the full address, chain, fees and action at approval. A compromised signer UI can lie. A security key touch cannot independently display a Cosmos transaction. |
+| [Ledger Connect Kit](https://www.ledger.com/blog/security-incident-report) and [Trust Wallet extension 2.68](https://trustwallet.com/blog/company/trust-wallet-browser-extension-v268-incident-community-update) | Bundle code locally and isolate signer dependencies from public scripts. A malicious extension release can still access unlocked keys. Independently reproduce the reviewed build with clean locked dependencies, compare distributed files and separate publication from build access. Consider [Verified CRX Uploads](https://developer.chrome.com/docs/webstore/update#protect-your-package-updates) with an independently held signing key. Store settings are outside the repository. |
 
 ## Public registry boundary
 
@@ -142,7 +157,7 @@ The user still depends on Skip, Cosmos RPCs, relayers, liquidity pools, Circle a
 | Page interaction and browser identity | `pledge/extension/provider.js`, `pledge/extension/bridge.js`, `pledge/extension/launcher.js`, `pledge/sender.ts` |
 | Network policy and review | `pledge/networks.ts`, `pledge/connections.tsx`, `pledge/promptLimits.ts`, `pledge/revocation.ts` |
 | Transaction and message signing | `pledge/custom.ts`, `pledge/siteSwap.ts`, `pledge/direct.ts`, `pledge/amino.ts`, `pledge/transaction.ts`, `pledge/validatorEdit.ts` |
-| Key material and recovery | `pledge/account.ts`, `pledge/algorithms.ts`, `pledge/Wallets.tsx`, `pledge/CheckBackup.tsx`, `pledge/savedCopy.ts` |
+| Key material and recovery | `pledge/VaultForm.tsx`, `pledge/deviceVault.ts`, `pledge/passkeys.ts`, `pledge/vault.ts`, `pledge/account.ts`, `pledge/algorithms.ts`, `pledge/Wallets.tsx`, `pledge/CheckBackup.tsx`, `pledge/savedCopy.ts` |
 | Public registry, relay and rehearsal submissions | `pledge/RegistryPanel.tsx`, `pledge/publicRegistry.ts`, `pledge/registry-rpc.ts`, `pledge/registry-pin.ts`, `pledge/registry-relay.ts`, `pledge/registrySigning.ts` |
 | Governance | `pledge/GovernancePanel.tsx`, `pledge/governance.ts`, `pledge/contractTx.ts`, `pledge/registry-relay.ts` |
 | Bridge and contacts | `pledge/BridgePanel.tsx`, `pledge/bridgeNetworks.ts`, `pledge/skip.ts`, `pledge/contractTx.ts`, `pledge/registry-relay.ts` |
@@ -152,6 +167,6 @@ The user still depends on Skip, Cosmos RPCs, relayers, liquidity pools, Circle a
 The extension and standalone builds must keep signing code and secrets separate
 from page scripts. Only the reviewed public account data and signed results may
 cross that boundary. The browser profile may hold an encrypted collection.
-A reader of the profile or a downloaded file must still need the backup
-password to recover its contents. The browser, OS and wallet distribution
+A reader of the profile still needs the configured unlock factors.
+A downloaded backup requires its own password. The browser, OS and wallet distribution
 channel are trusted to deliver and isolate the intended code.

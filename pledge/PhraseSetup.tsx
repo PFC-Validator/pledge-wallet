@@ -7,7 +7,7 @@ import {
   cosmosPath,
   type AddressPath,
 } from "./AddressPath"
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useLayoutEffect, useEffect, useRef, useState, type FormEvent } from "react"
 import { Eye, EyeOff } from "lucide-react"
 import shuffle from "../src/utils/shuffle"
 import {
@@ -155,6 +155,17 @@ export function PhraseSetup({
   const active = useRef(true)
   const input = useRef<HTMLInputElement>(null)
   const passphrase = useRef<HTMLInputElement>(null)
+  // Never change the recovery field to a text input. Session restore may
+  // persist ordinary form fields. Reveal only in a transient non-form node.
+  const preview = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const node = preview.current
+    if (!node || !show) return
+    node.textContent = input.current?.value ?? ""
+    return () => {
+      node.textContent = ""
+    }
+  }, [show, stage])
   const validIndex = /^(0|[1-9][0-9]{0,6})$/.test(index) && Number(index) <= 1000000
   const path = !Number.isFinite(coin)
     ? ""
@@ -387,8 +398,9 @@ export function PhraseSetup({
               <input
                 ref={input}
                 required
-                type={show ? "text" : "password"}
-                autoComplete="new-password"
+                type="password"
+                onInput={() => setShow(false)}
+                autoComplete="off"
                 spellCheck={false}
                 autoCapitalize="none"
                 autoCorrect="off"
@@ -396,6 +408,7 @@ export function PhraseSetup({
                 maxLength={512}
               />
             </label>
+            {show && <code ref={preview} className="phrasePreview" translate="no" />}
             <button type="button" className="sub" onClick={() => setShow(!show)}>
               {show ? <EyeOff /> : <Eye />}
               {show ? "Hide words" : "Show words"}

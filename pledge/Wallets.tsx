@@ -22,6 +22,8 @@ import {
   addAccount,
   saveCollection,
   restoreAccount,
+  restoreCollection,
+  lockAll,
   walletName,
   type Collection,
   type WalletGroup,
@@ -31,7 +33,12 @@ import { derivationPath, type Algorithm } from "./algorithms"
 import type { SetupMode } from "./PhraseSetup"
 
 import { CheckBackup } from "./CheckBackup"
-import { readSavedCopy, updateSavedCopy } from "./savedCopy"
+import {
+  protectedCopy,
+  readSavedCopy,
+  updateSavedCopy,
+  requireSameCopy,
+} from "./savedCopy"
 
 interface Props {
   book: Collection
@@ -224,9 +231,10 @@ export function Wallets({ book, change, setup, close, download }: Props) {
       }
       if (password !== data.get("confirm")) throw Error("Passwords do not match.")
       const remember = data.has("remember")
+      const snapshot = previousCopy.current
       if (
         remember &&
-        previousCopy.current != null &&
+        snapshot != null &&
         !confirm(
           "Replace the encrypted collection in this extension? Keep a copy of your previous backup.",
         )
@@ -239,10 +247,13 @@ export function Wallets({ book, change, setup, close, download }: Props) {
       setSaved("Encrypted collection download started.")
       if (remember) {
         try {
-          if (
-            !(await updateSavedCopy(previousCopy.current, file, () => active.current))
-          )
-            return
+          requireSameCopy(snapshot)
+          if (snapshot != null) {
+            if (protectedCopy(snapshot))
+              throw Error("Update the protected copy from Home.")
+            lockAll(await restoreCollection(snapshot, password))
+          }
+          if (!(await updateSavedCopy(snapshot, file, () => active.current))) return
           setSaved("Saved an encrypted copy in this extension. File download started.")
         } catch (error) {
           if (!active.current) return
@@ -432,19 +443,26 @@ export function Wallets({ book, change, setup, close, download }: Props) {
                       required
                     />
                   </label>
-                  {location.protocol === __EXTENSION_PROTOCOL__ && (
-                    <label className="remember">
-                      <input
-                        type="checkbox"
-                        name="remember"
-                        disabled={previousCopy.current === undefined}
-                      />
-                      {previousCopy.current === undefined
-                        ? "Extension storage unavailable. Save a file instead."
-                        : previousCopy.current === null
-                          ? "Keep an encrypted copy in this extension"
-                          : "Replace the encrypted copy saved in this extension"}
-                    </label>
+                  {protectedCopy(previousCopy.current) ? (
+                    <small>
+                      This file opens with its password alone. Use a separate backup
+                      password. Update the protected copy from Home.
+                    </small>
+                  ) : (
+                    location.protocol === __EXTENSION_PROTOCOL__ && (
+                      <label className="remember">
+                        <input
+                          type="checkbox"
+                          name="remember"
+                          disabled={previousCopy.current === undefined}
+                        />
+                        {previousCopy.current === undefined
+                          ? "Extension storage unavailable. Save a file instead."
+                          : previousCopy.current === null
+                            ? "Keep an encrypted copy in this extension"
+                            : "Replace the saved copy using its current password. To change passwords, use Update saved wallets on Home."}
+                      </label>
+                    )
                   )}
                 </>
               )}

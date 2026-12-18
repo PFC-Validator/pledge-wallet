@@ -367,9 +367,23 @@ export const maxBackupSize = 1024 * 1024
 // A collection holds one BIP39-derived root per wallet, or a single old file key.
 // Unlike individual backups this grants access to every index of each saved root.
 export async function saveCollection(book: Collection, password: string) {
-  const salt = random(16),
-    iv = random(12)
+  const salt = random(16)
   const { key, wrapped } = await newVaultKey(password, salt)
+  return encryptCollection(
+    book,
+    key,
+    { format: collectionFormat, wrapped: base64(wrapped), salt: base64(salt) },
+    collectionFormat,
+  )
+}
+
+export async function encryptCollection(
+  book: Collection,
+  key: CryptoKey,
+  header: object,
+  aad: string,
+) {
+  const iv = random(12)
   const bytes = utf8.encode(
     JSON.stringify({
       active: book.active.address,
@@ -387,7 +401,7 @@ export async function saveCollection(book: Collection, password: string) {
   try {
     const encrypted = new Uint8Array(
       await crypto.subtle.encrypt(
-        { name: "AES-GCM", iv, additionalData: utf8.encode(collectionFormat) },
+        { name: "AES-GCM", iv, additionalData: utf8.encode(aad) },
         key,
         bytes,
       ),
@@ -396,9 +410,7 @@ export async function saveCollection(book: Collection, password: string) {
     for (let i = 0; i < encrypted.length; i += 24576)
       encoded += base64(encrypted.subarray(i, i + 24576))
     const file = JSON.stringify({
-      format: collectionFormat,
-      wrapped: base64(wrapped),
-      salt: base64(salt),
+      ...header,
       iv: base64(iv),
       encrypted: encoded,
     })
@@ -414,7 +426,6 @@ export async function restoreCollection(
   file: string,
   password: string,
 ): Promise<Collection> {
-  const groups: WalletGroup[] = []
   try {
     if (file.length > maxBackupSize) throw Error()
     const record = JSON.parse(file)
@@ -427,9 +438,24 @@ export async function restoreCollection(
       record.format === legacyCollection
         ? await backupKey(password, salt)
         : await openVaultKey(password, salt, decode(record.wrapped))
+    return await decryptCollection(record, key, record.format)
+  } catch {
+    throw Error("Check your password and Pledge Wallet backup file.")
+  }
+}
+
+export async function decryptCollection(
+  record: { iv: string; encrypted: string },
+  key: CryptoKey,
+  aad: string,
+): Promise<Collection> {
+  const groups: WalletGroup[] = []
+  try {
+    const iv = decode(record.iv)
+    if (iv.length !== 12) throw Error()
     const bytes = new Uint8Array(
       await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv, additionalData: utf8.encode(record.format) },
+        { name: "AES-GCM", iv, additionalData: utf8.encode(aad) },
         key,
         decode(record.encrypted),
       ),

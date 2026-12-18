@@ -22,6 +22,7 @@ await build({
 await build({
   entryPoints: [
     "test/wallet.test.mjs",
+    "test/passkeys.test.mjs",
     "test/coin.test.mjs",
     "test/amino.test.mjs",
     "test/networks.test.mjs",

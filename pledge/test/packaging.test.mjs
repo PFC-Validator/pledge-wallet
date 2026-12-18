@@ -42,8 +42,17 @@ test("public extension bundles only include approved dependencies", () => {
   output.imports = [{ path: "extra.js" }]
   assert.throws(check, /self-contained/)
   output.imports = []
-  inputs["account.ts"] = {}
-  assert.throws(check, /account\.ts/)
+  for (const name of [
+    "account.ts",
+    "passkeys.ts",
+    "vault.ts",
+    "deviceVault.ts",
+    "savedCopy.ts",
+  ]) {
+    inputs[name] = {}
+    assert.throws(check, /Unexpected extension script dependency/)
+    delete inputs[name]
+  }
 })
 
 test("package output excludes unlisted files and refuses stale artifacts before writing", async (t) => {
@@ -66,6 +75,13 @@ test("package output excludes unlisted files and refuses stale artifacts before 
     ].map((name) => [name, "fixture"]),
   )
   contents["manifest.json"] = JSON.stringify(manifest(false))
+  const html = await readFile(
+    new URL("../extension/wallet.html", import.meta.url),
+    "utf8",
+  )
+  contents["wallet.html"] = html.replace("connect-src 'none'", "connect-src https:")
+  await assert.rejects(writeExtension(dir, contents, false), /network policy/)
+  contents["wallet.html"] = html
   await assert.rejects(
     writeExtension(dir, { ...contents, "extra.js": "stale" }, false),
     /file list/,

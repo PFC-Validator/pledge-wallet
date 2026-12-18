@@ -1,3 +1,13 @@
+export const deviceFormat = "pledge-wallet/device/v3"
+export function protectedCopy(file: string | null | undefined) {
+  if (file == null) return false
+  try {
+    return JSON.parse(file)?.format === deviceFormat
+  } catch {
+    return false
+  }
+}
+
 // null means empty. An unreadable store must never be treated as empty.
 export const savedWalletsKey = "pledge-wallet.encrypted-collection.v1"
 export function readSavedCopy(): string | null | undefined {
@@ -29,6 +39,8 @@ export async function updateSavedCopy(
   return navigator.locks.request(savedWalletsKey, () => {
     if (!stillOpen()) return false
     requireSameCopy(expected)
+    if (next !== null && protectedCopy(expected) && !protectedCopy(next))
+      throw Error("Use Update saved wallets to keep credential protection.")
     try {
       if (next === null) localStorage.removeItem(savedWalletsKey)
       else localStorage.setItem(savedWalletsKey, next)
