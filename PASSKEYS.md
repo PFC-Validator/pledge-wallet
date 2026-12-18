@@ -21,7 +21,7 @@ Pledge creates a wallet from independent randomness or restores your existing re
 - **I want to move without a working passkey.** Use **Restore Easy Wallet → Reveal from recovery file** and provide the file and password. This works even when the profile already has a saved collection. It leaves that collection unchanged.
 - **I have a regular collection or single-account export.** These backups retain their original capabilities. They cannot reconstruct the 24 words. Keep the separate Easy Wallet file. A passkey alone, a forgotten file password or a deleted backup may leave you without a recovery path.
 
-The words follow [BIP39](https://bips.dev/39/) with an empty BIP39 passphrase. Use the key type and full derivation path shown by Pledge and compare the resulting address before transferring funds. A wallet must support the specific algorithm to reproduce that address.
+The words follow [BIP39](https://bips.dev/39/) with an empty BIP39 passphrase. Use the key type and full derivation path shown by Pledge and compare the resulting address before transferring funds. A wallet must support the specific algorithm to reproduce that address. Terra and Pledge ML-DSA-65 share the same path, so the key type matters. Other wallets generally cannot derive ML-DSA-65 accounts from BIP39 words. For that preset, expect to restore in Pledge.
 
 | First account | Path |
 | --- | --- |

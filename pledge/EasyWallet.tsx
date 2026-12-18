@@ -13,6 +13,23 @@ import { requireSameCopy, updateSavedCopy, savedWalletsKey } from "./savedCopy.t
 import { reviewRemaining } from "./reviewTime.ts"
 import { takeFormData } from "./privateForm.ts"
 
+// Platform verification UI can keep focus briefly after a ceremony
+// resolves. Wait a moment for the wallet window instead of failing.
+function focused(signal: AbortSignal) {
+  if (!document.hidden && document.hasFocus()) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      window.removeEventListener("focus", done)
+      signal.removeEventListener("abort", done)
+      resolve()
+    }
+    const timer = setTimeout(done, 2000)
+    window.addEventListener("focus", done)
+    signal.addEventListener("abort", done)
+  })
+}
+
 export function SpendingWarning() {
   return (
     <div className="spending">
@@ -217,6 +234,7 @@ export function EasyWallet({
           if (action === "file-words") {
             const recovered = await easyBook(bytes)
             try {
+              await focused(signal)
               check()
               return display(
                 words(bytes),
@@ -246,6 +264,7 @@ export function EasyWallet({
           if (!first?.accounts.includes(book.active))
             throw Error("Select an Easy Wallet account.")
           const phrase = await revealEasy(book, snapshot, index, signal)
+          await focused(signal)
           check()
           display(phrase, book.active.label + " · " + book.active.path)
         } else if (changing) {
@@ -263,7 +282,11 @@ export function EasyWallet({
           (e as Error).name === "InvalidStateError"
             ? "This key is already enrolled. Use a different key."
             : e instanceof DOMException
-              ? "Verification cancelled or unavailable. Use a compatible credential with WebAuthn PRF."
+              ? "Verification cancelled or unavailable. Use a compatible credential with WebAuthn PRF." +
+                // Each prompt names one credential. Another enrolled key is refused.
+                (action === "reveal" && count > 1
+                  ? " Choose the credential you are using under Verify with."
+                  : "")
               : (e as Error).message,
         )
     } finally {

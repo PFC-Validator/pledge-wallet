@@ -1,4 +1,3 @@
-import { EasyCredential } from "./EasyWallet"
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react"
 import { Fingerprint, KeyRound, LockKeyhole } from "lucide-react"
 import {
@@ -15,6 +14,7 @@ import {
   updateDevice,
 } from "./deviceVault.ts"
 import { takeFormData } from "./privateForm"
+import { EasyCredential } from "./EasyWallet"
 import { requireSameCopy, updateSavedCopy } from "./savedCopy"
 import { reviewRemaining } from "./reviewTime"
 import type { Method } from "./passkeys.ts"
@@ -92,7 +92,13 @@ export function VaultForm({
           : e instanceof DOMException
             ? "Verification cancelled or unavailable. Check the credential and browser support." +
               // Each prompt names one credential. The other key is refused.
-              (two && !phase ? " Choose the key you inserted: Primary or Backup." : "") +
+              (phase
+                ? ""
+                : method === "security-key" && two
+                  ? " Choose the key you inserted: Primary or Backup."
+                  : method === "easy" && (policy?.count ?? 0) > 1
+                    ? " Choose the credential you are using under Verify with."
+                    : "") +
               " Your saved copy is unchanged."
             : (e as Error).message,
       )
