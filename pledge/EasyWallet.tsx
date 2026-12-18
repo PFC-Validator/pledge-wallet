@@ -10,7 +10,7 @@ import {
   easyBook,
 } from "./easyRecovery.ts"
 import { requireSameCopy, updateSavedCopy, savedWalletsKey } from "./savedCopy.ts"
-import { limitPrompts } from "./passkeys.ts"
+import { limitPrompts, PrfUnavailable } from "./passkeys.ts"
 import { reviewRemaining } from "./reviewTime.ts"
 import { RecoveryPassword } from "./RecoveryPassword"
 import { takeFormData } from "./privateForm.ts"
@@ -36,6 +36,17 @@ async function focused(signal: AbortSignal) {
   signal.throwIfAborted()
   // Sleep or a suspended event loop can deliver focus before an overdue timer.
   if (remaining() <= 0) throw Error("Return to the wallet and verify again.")
+}
+
+// This is a hint about the picker, never a capability or security check.
+export function MacPasskeyHint() {
+  if (!navigator.platform.startsWith("Mac")) return null
+  return (
+    <small>
+      On Mac, Chrome’s local profile lacks WebAuthn PRF. If offered, choose Apple
+      Passwords or Google Password Manager. Both may sync your passkey.
+    </small>
+  )
 }
 
 export function SpendingWarning() {
@@ -320,7 +331,16 @@ export function EasyWallet({
         }
       }
     } catch (e) {
-      if (!signal.aborted)
+      if (signal.aborted) return
+      if (
+        e instanceof PrfUnavailable &&
+        (action === "verify" || action === "restore")
+      ) {
+        fail(
+          e.message +
+            " Keep this recovery file. Re-enter its password and choose a different passkey provider. If you’ve closed setup, use Restore Easy Wallet.",
+        )
+      } else
         fail(
           (e as Error).name === "InvalidStateError"
             ? "This key is already enrolled. Use a different key."
@@ -430,10 +450,11 @@ export function EasyWallet({
                 <>
                   <small>Step 1 of 2 · Save a recovery file</small>
                   <p>
-                    A synced passkey relies on your provider’s account security. If you
-                    lose your wallet data, a passkey alone can’t restore it. Keep your
-                    recovery file and password safe.
+                    Use a passkey provider that supports WebAuthn PRF. A synced passkey
+                    relies on your provider’s account security. Keep the recovery file
+                    and password. A passkey alone can’t restore your wallet.
                   </p>
+                  <MacPasskeyHint />
                   <label>
                     First account
                     <select name="preset" disabled={busy}>
@@ -586,6 +607,9 @@ export function EasyWallet({
                   )}
                 </>
               )}
+              {(action === "verify" ||
+                (action === "restore" && !blockedRestore) ||
+                action === "replace") && <MacPasskeyHint />}
               {needsFile && !blockedRestore && (
                 <label>
                   Easy Wallet recovery file

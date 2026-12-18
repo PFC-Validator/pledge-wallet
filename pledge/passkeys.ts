@@ -159,6 +159,8 @@ export async function verifyAssertion(
   })
 }
 
+export class PrfUnavailable extends Error {}
+
 export async function register(
   mode: Method,
   exclude: CredentialInfo[],
@@ -209,8 +211,8 @@ export async function register(
   // Stop before a second prompt when the authenticator reports no PRF.
   // The unusable credential may remain on the authenticator.
   if (c.getClientExtensionResults().prf?.enabled === false)
-    throw Error(
-      "This browser or credential did not supply WebAuthn PRF. The saved copy is unchanged.",
+    throw new PrfUnavailable(
+      "This credential doesn’t support WebAuthn PRF, which the wallet needs for encryption. No changes were saved.",
     )
   const data = new Uint8Array(c.response.getAuthenticatorData())
   verifyContext(
@@ -292,8 +294,8 @@ export async function evaluate<T extends CredentialInfo>(
   signal.throwIfAborted()
   const result = c.getClientExtensionResults().prf?.results?.first
   if (!(result instanceof ArrayBuffer) || result.byteLength !== 32)
-    throw Error(
-      "This browser or credential did not supply WebAuthn PRF. The saved copy is unchanged.",
+    throw new PrfUnavailable(
+      "Verification did not return the WebAuthn PRF value needed for decryption. No changes were saved.",
     )
   return { info, secret: new Uint8Array(result) }
 }

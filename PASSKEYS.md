@@ -13,6 +13,12 @@ Pledge creates a wallet from independent randomness or restores your existing re
 3. Choose the same file and re-enter the password. Register and verify a native passkey. The wallet saves only after the backup check and credential verification succeed.
 4. Lock and test **Unlock saved wallets**. Optionally choose **Easy Wallet recovery → Add a security key** and verify the native passkey before adding a PRF-capable FIDO2 key. Repeat with a second key. Each enrolled key independently unlocks the whole saved collection and can reveal the Easy Wallet words after user verification. This mode has no wallet password prompt. The recovery file password protects the file only.
 
+### If setup stops after Touch ID on Mac
+
+Touch ID confirms your identity. Easy Wallet also needs WebAuthn PRF from the provider that stores the passkey. [Chrome’s local Mac profile](https://developers.google.com/identity/passkeys/supported-environments) can handle Touch ID without providing [the PRF output](https://www.corbado.com/blog/passkeys-prf-webauthn). A failed attempt can leave an unused credential. The extension does not save a wallet without a verified PRF result.
+
+Keep your original recovery file. On **Check your recovery file**, enter the same file password again and choose another provider. If you left setup, use **Restore Easy Wallet** with that file and password. If Chrome offers Apple Passwords or Google Password Manager, either may work and may sync your passkey. Check the full address after restoring. For a new wallet with local protection, you can instead set up a standard account with **Password + YubiKey**. This creates a different wallet.
+
 ### Change credentials
 
 In **Easy Wallet recovery**, changes affect the last saved collection. Unsaved edits stay in the open session and disappear on lock unless you explicitly save them. Keep a separate recovery file. Old copies remain usable with their old credentials. If a seed or signing key was exposed, create a new wallet and move the funds.

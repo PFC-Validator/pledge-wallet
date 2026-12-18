@@ -14,7 +14,7 @@ import {
   unlockDevice,
   updateDevice,
 } from "./deviceVault.ts"
-import { EasyCredential } from "./EasyWallet"
+import { EasyCredential, MacPasskeyHint } from "./EasyWallet"
 import { takeFormData } from "./privateForm"
 import { requireSameCopy, updateSavedCopy } from "./savedCopy"
 import { reviewRemaining } from "./reviewTime"
@@ -284,6 +284,7 @@ export function VaultForm({
                         ? "Verify with your device PIN or biometrics. This replaces password unlock. Your provider may sync the passkey."
                         : "Verify with your enrolled passkey and device PIN or biometrics."}
                     </small>
+                    {creating && <MacPasskeyHint />}
                   </div>
                 </div>
               )}
