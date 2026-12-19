@@ -2,7 +2,7 @@
   "name": "pledge-wallet",
   "private": true,
   "type": "module",
-  "version": "0.9.20",
+  "version": "0.9.21",
   "license": "MIT",
   "dependencies": {
     "@noble/curves": "2.5.0",
