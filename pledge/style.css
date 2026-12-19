@@ -1654,3 +1654,5 @@ details[open] > .tallyRow svg {
 .sendCard dt, .sendCard dd { max-width:100% }
 .sendCard dl > div:not(:has(code)) dd { margin-left:auto }
 .sendCard .stakeRecord { display:grid; gap:8px; border-top:1px solid var(--line); padding-top:12px }
+.stakeHeading { display:flex; align-items:center; gap:9px }
+.stakeHeading img, .bankActions img { flex:none }

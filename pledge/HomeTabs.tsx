@@ -1,5 +1,5 @@
 import { sendSource } from "./send.ts"
-import { ArrowUpRight, Layers } from "lucide-react"
+import { ArrowUpRight } from "lucide-react"
 import { rpc } from "./registry-rpc.ts"
 import { balanceEndpoint } from "./balance-route.ts"
 import { ProposalList } from "./GovernancePanel"
@@ -300,7 +300,7 @@ export function HomeTabs({
                 </button>
                 {focus === "pledge-2" && (
                   <button className="secondary" onClick={() => open("stake")}>
-                    <Layers /> Stake xLUNA
+                    <img src="xluna.png" width={22} height={22} alt="" /> Stake xLUNA
                   </button>
                 )}
               </div>
