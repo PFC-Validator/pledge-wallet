@@ -180,6 +180,50 @@ test("release worker sends approved Pledge-2 swaps only to the pinned RPC and ke
   ])
 })
 
+test("Terra governance pins status and all review reads to PublicNode", async (t) => {
+  const { message } = await launcher(t)
+  const internal = { ...sender, url: "chrome-extension://wallet/wallet.html" }
+  const seen = []
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    seen.push([url, options.method ?? "GET"])
+    return Response.json({ result: { ok: true } })
+  })
+  const dispatch = (path) =>
+    new Promise((resolve) =>
+      assert.equal(
+        message({ kind: "terra-governance", path }, internal, resolve),
+        true,
+      ),
+    )
+  const query = (method) =>
+    "/abci_query?" +
+    new URLSearchParams({
+      path: JSON.stringify(method),
+      data: "0x01",
+      height: "24261696",
+    })
+  for (const path of [
+    "/",
+    "/tx?hash=0x" + "A".repeat(64),
+    query("/cosmwasm.wasm.v1.Query/ContractInfo"),
+  ])
+    assert.deepEqual(await dispatch(path), { error: true })
+  const paths = [
+    "/status",
+    query("/cosmos.gov.v1.Query/Proposal"),
+    query("/cosmos.gov.v1.Query/TallyResult"),
+    query("/cosmos.gov.v1.Query/Vote"),
+    query("/cosmos.auth.v1beta1.Query/AccountInfo"),
+    query("/cosmos.bank.v1beta1.Query/SpendableBalanceByDenom"),
+  ]
+  for (const path of paths)
+    assert.deepEqual(await dispatch(path), { result: { ok: true } })
+  assert.deepEqual(
+    seen,
+    paths.map((path) => ["https://terra-rpc.publicnode.com" + path, "GET"]),
+  )
+})
+
 test("Vote and history messages only use the wallet window and the selected Pledge or Terra RPC", async (t) => {
   const { message } = await launcher(t)
   const internal = { ...sender, url: "chrome-extension://wallet/wallet.html" }
@@ -233,6 +277,10 @@ test("Vote and history messages only use the wallet window and the selected Pled
   for (const q of [history, vote]) await dispatch({ ...q, slug: "terra2" })
   assert.equal(sent[2].url.pathname, "/terra2/tx_search")
   assert.equal(sent[3].url.href, "https://rpc.cosmos.directory/terra2/")
+  const receipt = "/tx?hash=0x" + "B".repeat(64)
+  await dispatch({ kind: "vote", slug: "terra2", path: receipt })
+  assert.equal(sent[4].url.href, "https://rpc.cosmos.directory/terra2" + receipt)
+  assert.equal(sent[4].method, undefined)
 })
 
 test("Terra registry reads use the Terra RPC and reject writes and other hosts", async (t) => {

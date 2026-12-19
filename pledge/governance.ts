@@ -3,7 +3,7 @@ import { QueryClientImpl as Bank } from "cosmjs-types/cosmos/bank/v1beta1/query"
 import type { TallyResult, WeightedVoteOption } from "cosmjs-types/cosmos/gov/v1/gov"
 import type { Account } from "./account.ts"
 import { QueryClientImpl as Auth } from "cosmjs-types/cosmos/auth/v1beta1/query"
-import { balanceEndpoint } from "./balance-route.ts"
+import { terraRegistry } from "./registry-pin.ts"
 import { chains, type Chain, openRegistry, type Session } from "./publicRegistry.ts"
 import { parseTabs } from "./walletTabs.ts"
 import { rpc, MissingVote } from "./registry-rpc.ts"
@@ -140,19 +140,15 @@ export async function accountVote(p: Proposal, address: string) {
 
 export async function governanceSession(chain: Chain, signal: AbortSignal) {
   if (chain === "terra2") {
-    const client = rpc(
-      { id: chains.terra2.id, rpc: balanceEndpoint(chain) },
-      signal,
-      async (path) => {
-        signal.throwIfAborted()
-        const response = await chrome.runtime.sendMessage({
-          kind: "terra-governance",
-          path,
-        })
-        if (!response?.result) throw Error("Terra governance unavailable.")
-        return response.result
-      },
-    )
+    const client = rpc(terraRegistry, signal, async (path) => {
+      signal.throwIfAborted()
+      const response = await chrome.runtime.sendMessage({
+        kind: "terra-governance",
+        path,
+      })
+      if (!response?.result) throw Error("Terra governance unavailable.")
+      return response.result
+    })
     const height = await client.head()
     return { height, transport: client.transport, auth: new Auth(client.transport) }
   }
@@ -193,6 +189,14 @@ export async function proposal(chain: Chain, id: string, signal: AbortSignal) {
   }
 }
 export type Proposal = Awaited<ReturnType<typeof proposal>>
+// Keep node errors and decoder details out of the review screen.
+async function reviewRead<T>(request: Promise<T>, subject: string): Promise<T> {
+  try {
+    return await request
+  } catch {
+    throw new VoteError("Could not verify " + subject + ". Refresh to retry.")
+  }
+}
 export async function prepareVote(
   view: Proposal,
   choice: Choice,
@@ -209,7 +213,7 @@ export async function prepareVote(
     !account.address.startsWith("terra1")
   )
     throw new VoteError("A voting proposal and a compatible account are required.")
-  const p = await proposal(view.chain, view.id, signal)
+  const p = await reviewRead(proposal(view.chain, view.id, signal), "the proposal")
   if (
     p.status !== 2 ||
     p.end !== view.end ||
@@ -223,20 +227,22 @@ export async function prepareVote(
   const address = account.address
   const s = p.session
   const [previous, { info }, { balance }] = await Promise.all([
-    currentVote(s, p.id, address),
-    s.auth.AccountInfo({ address }),
-    new Bank(s.transport).SpendableBalanceByDenom({ address, denom: "uluna" }),
+    reviewRead(currentVote(s, p.id, address), "your current vote"),
+    reviewRead(s.auth.AccountInfo({ address }), "your account"),
+    reviewRead(
+      new Bank(s.transport).SpendableBalanceByDenom({ address, denom: "uluna" }),
+      "your spendable LUNA balance",
+    ),
   ])
   if (!info || info.address !== address)
     throw new VoteError(
       "Could not confirm this account on " + chains[p.chain].name + ".",
     )
-  if (
-    !balance ||
-    balance.denom !== "uluna" ||
-    !/^\d{1,78}$/.test(balance.amount) ||
-    BigInt(balance.amount) < BigInt(fee)
-  )
+  if (!balance || balance.denom !== "uluna" || !/^\d{1,78}$/.test(balance.amount))
+    throw new VoteError(
+      "Could not verify your spendable LUNA balance. Refresh to retry.",
+    )
+  if (BigInt(balance.amount) < BigInt(fee))
     throw new VoteError("You need 0.0125 spendable LUNA for the vote fee.")
   signal.throwIfAborted()
   const deadline = reviewRemaining()

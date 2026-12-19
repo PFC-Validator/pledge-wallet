@@ -97,7 +97,9 @@ export async function terraGovernance(path: string) {
       (!path.startsWith("/abci_query?") || !allowed(path, false, terraReads)))
   )
     throw Error("Invalid governance query.")
-  return request(balanceEndpoint("terra2"), path)
+  // Some Cosmos Directory backends return code 0 with unreadable vote,
+  // account or bank data. Use the same Terra RPC for status and every read.
+  return request(terraRegistry.rpc, path)
 }
 export async function voteRelay(slug: string, path: string, tx?: string) {
   if (
