@@ -36,7 +36,9 @@ function allowed(path: string, balance = false, methods = reads) {
       ? q.get("path") === '"/cosmos.bank.v1beta1.Query/SpendableBalances"'
       : methods.has(JSON.parse(q.get("path") ?? "null"))) &&
     (/^0x[0-9a-f]+$/.test(q.get("data") ?? "") ||
-      (q.get("path") === '"/cosmos.staking.v1beta1.Query/Pool"' &&
+      ((q.get("path") === '"/cosmos.staking.v1beta1.Query/Pool"' ||
+        (methods === pledgeSendReads &&
+          emptyLiquidReads.includes(JSON.parse(q.get("path") ?? "null")))) &&
         q.get("data") === "0x")) &&
     /^[1-9]\d{0,19}$/.test(q.get("height") ?? "")
   )
@@ -123,6 +125,56 @@ export async function voteHistory(slug: string, id: string, voter: string) {
     order_by: '"desc"',
   })
   return request(votingEndpoint(slug), "/tx_search?" + q)
+}
+const bankReads = new Set([
+  "/cosmos.auth.v1beta1.Query/AccountInfo",
+  "/cosmos.bank.v1beta1.Query/SpendableBalances",
+  "/cosmos.bank.v1beta1.Query/SpendableBalanceByDenom",
+])
+const liquidQuery = "/phoenix.liquidstaking.v1.Query/"
+const emptyLiquidReads = ["Pool", "Params", "Allocation"].map(
+  (method) => liquidQuery + method,
+)
+const pledgeSendReads = new Set([
+  ...bankReads,
+  ...emptyLiquidReads,
+  liquidQuery + "Redemptions",
+  liquidQuery + "Batch",
+])
+const terraSendReads = new Set([
+  ...bankReads,
+  "/cosmwasm.wasm.v1.Query/SmartContractState",
+])
+
+// Only the top-level wallet can call this relay. Custom Bank profiles are read-only.
+export async function sendRelay(slug: string, path: string, tx?: string) {
+  if (
+    !["terra2", "pledge-2", "cosmoshub", "osmosis"].includes(slug) ||
+    typeof path !== "string"
+  )
+    throw Error("Unsupported send network.")
+  const endpoint = slug === "terra2" ? terraRegistry.rpc : balanceEndpoint(slug)
+  if (path === "/" && tx !== undefined)
+    return request(balanceEndpoint(slug), path, tx, true)
+  if (tx !== undefined) throw Error("Invalid send request.")
+  if (/^\/tx\?hash=0x[A-F0-9]{64}$/.test(path))
+    return request(balanceEndpoint(slug), path)
+  if (
+    path === "/status" ||
+    (slug === "pledge-2" && path === "/block?height=" + registry.anchor) ||
+    (path.startsWith("/abci_query?") &&
+      allowed(
+        path,
+        false,
+        slug === "terra2"
+          ? terraSendReads
+          : slug === "pledge-2"
+            ? pledgeSendReads
+            : bankReads,
+      ))
+  )
+    return request(endpoint, path)
+  throw Error("Invalid send query.")
 }
 export async function swapRelay(slug: string, path: string, tx?: string) {
   if (

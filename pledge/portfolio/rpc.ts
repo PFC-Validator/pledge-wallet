@@ -86,7 +86,7 @@ export function rpc(c: Chain, signal: AbortSignal) {
 
 // Only the module fields used by v1 are interpreted. Omitted protobuf bools
 // default to false. Require the parent PauseState and Params messages.
-function fields(bytes: Uint8Array) {
+export function fields(bytes: Uint8Array) {
   const r = new BinaryReader(bytes),
     values = new Map<number, Uint8Array | bigint>()
   while (r.pos < r.len) {
@@ -109,7 +109,12 @@ function fields(bytes: Uint8Array) {
     return n === 1n
   }
   const text = (key: number) => new TextDecoder().decode(data(key))
-  return { text, flag, data, has: (key: number) => values.has(key) }
+  function number(key: number) {
+    const n = values.get(key)
+    if (typeof n !== "bigint") throw Error("Missing module number.")
+    return n
+  }
+  return { text, flag, data, number, has: (key: number) => values.has(key) }
 }
 export function liquidState(poolBytes: Uint8Array, paramsBytes: Uint8Array) {
   const p = fields(poolBytes),

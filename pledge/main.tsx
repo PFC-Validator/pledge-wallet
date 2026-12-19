@@ -1,5 +1,7 @@
+import { StakePanel } from "./StakePanel"
 import { PairKeystone, DeviceExchange } from "./KeystonePanel"
 import type { KeystoneAccount, Signer } from "./keystone.ts"
+import { SendPanel } from "./SendPanel"
 import { BridgePanel } from "./BridgePanel"
 import { Voting } from "./GovernancePanel"
 import { SwapPanel } from "./SwapPanel"
@@ -106,6 +108,8 @@ type Panel =
   | "easy-restore"
   | "easy-access"
   | "vote"
+  | "send"
+  | "stake"
   | "bridge"
   | "swap"
   | "swap-review"
@@ -513,6 +517,19 @@ function AccountPanel({
               </small>
             </>
           ))}
+        {panel === "stake" &&
+          focus === "pledge-2" &&
+          account &&
+          inExtension &&
+          visible && <StakePanel key={account.address} account={account} back={home} />}
+        {panel === "send" && account && inExtension && visible && (
+          <SendPanel
+            key={account.address + focus}
+            account={account}
+            slug={focus}
+            back={home}
+          />
+        )}
         {panel === "bridge" && account && inExtension && visible && (
           <BridgePanel
             key={account.address + focus}
