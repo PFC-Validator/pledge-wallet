@@ -45,7 +45,9 @@ The [registry owner or chain authority](registry/README.md#permission-review) ca
 
 Omit the action to keep a page view-only. Unavailable modules are skipped. These actions grant no signing rights. The wallet’s separate **Stake xLUNA** flow is unchanged.
 
-### Example Terra menu at revision 1
+The messages below were published at revision 1. Both networks now use revision 2. Each publication affects the home tabs and portfolio together.
+
+### [Terra mainnet publication](registry/deployments/phoenix-1-menu.json)
 
 ```json
 {"publish":{"expected_revision":1,"tabs":[
@@ -56,7 +58,7 @@ Omit the action to keep a page view-only. Unavailable modules are skipped. These
 ]}}
 ```
 
-### Example Pledge-2 menu at revision 1
+### [Pledge-2 publication](registry/deployments/pledge-2-menu.json)
 
 ```json
 {"publish":{"expected_revision":1,"tabs":[

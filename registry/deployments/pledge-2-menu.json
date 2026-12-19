@@ -1,0 +1,27 @@
+{
+  "lane": "pledge-2",
+  "chain_id": "pledgeway-rehearsal-1",
+  "contract": "terra17884sxgxfcyz22f2k9hnvwqs4w0ckrdjpmkpdpxhcv7ukzpcpgmq0twqq2",
+  "publisher": "terra1hr7svdp2rga9vf3ry95sx7g5wyspgwmg94qac8",
+  "action": "publish",
+  "hash": "4CF3D8C848ACF12FCFFC37DE43C2F664FCC9DC9A5ED5E3850B1B6C5BDDE35F03",
+  "height": "24258148",
+  "gas_used": "143176",
+  "fee_uluna": 5625,
+  "funds": [],
+  "initial_revision": 1,
+  "final_revision": 2,
+  "tabs": [
+    {
+      "query": "bank.v1"
+    },
+    {
+      "query": "xluna.v1",
+      "action": "deposit.v1"
+    },
+    {
+      "query": "gov.v1"
+    }
+  ],
+  "verified_height": "24258148"
+}
