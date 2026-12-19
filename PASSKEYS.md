@@ -29,6 +29,12 @@ If you lose a key, select **Replace the other key** or **Remove the other key**.
 
 If you lose all keys or forget the wallet password, restore from the independent recovery file in a fresh profile. You can choose a different unlock method during restore. Back up any independent wallets separately. Earlier builds cannot open the new hardware-only configurations.
 
+### If Windows Hello reports that PRF is unavailable
+
+When registering a native passkey, [Windows Hello can report PRF as disabled if the request has no input](https://github.com/bitwarden/clients/pull/21998). Starting with 0.9.15, Pledge sends a random input at registration and discards the result. Complete the second Windows Hello prompt. The wallet still requires a verified assertion with a separate PRF input before saving.
+
+If registration failed in 0.9.14, keep your original recovery file and its password. After updating, choose **Restore Easy Wallet** with that file, select **Native passkey**, and verify that the full address matches. Lock and unlock to check it. If PRF remains unavailable, use the same file with a compatible YubiKey. A failed attempt may leave an unused passkey on the PC.
+
 ### If setup stops after Touch ID on Mac
 
 Touch ID confirms your identity. Easy Wallet also needs WebAuthn PRF from the provider that stores the passkey. [Chrome’s local Mac profile](https://developers.google.com/identity/passkeys/supported-environments) can handle Touch ID without providing [the PRF output](https://www.corbado.com/blog/passkeys-prf-webauthn). A failed attempt can leave an unused credential. The extension does not save a wallet without a verified PRF result.

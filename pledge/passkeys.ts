@@ -197,7 +197,10 @@ export async function register(
       },
       excludeCredentials: exclude.map((c) => descriptor(c, mode)),
       attestation: "none",
-      extensions: { prf: {} },
+      // Windows Hello may report PRF disabled without an input on create.
+      // Discard this probe. Only a verified assertion with a separate input
+      // can supply the secret for the vault. Keep USB/NFC enrollment unchanged.
+      extensions: { prf: mode === "passkey" ? { eval: { first: fresh() } } : {} },
     },
   })
   signal.throwIfAborted()
