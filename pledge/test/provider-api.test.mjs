@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { test } from "node:test"
 import { runInNewContext } from "node:vm"
+import { registry } from "../registry-pin.ts"
 import manifest from "../extension/manifest.json" with { type: "json" }
 
 const source = await readFile(
@@ -280,6 +281,30 @@ const info = {
   bip44: { coinType: 118 },
   bech32Config: { bech32PrefixAccAddr: "sample", bech32PrefixValAddr: "samplevaloper" },
 }
+test("the explorer can read the pinned lane before connecting without registering it", async () => {
+  const release = await readFile(
+    new URL("../dist/test/release.js", import.meta.url),
+    "utf8",
+  )
+  for (const script of [release, source]) {
+    const { window, requests } = page({}, "https://ping.pledge.pfc.zone", script)
+    const lane = await window.keplr.getChainInfoWithoutEndpoints(chain)
+    assert.equal(lane.chainId, registry.id)
+    assert.equal(lane.chainName, "Pledge v2 · Core upgrade")
+    assert.equal(registry.lane, "pledge-2")
+    assert.equal(lane.isTestnet, true)
+    assert.equal(lane.bech32Config.bech32PrefixAccAddr, "terra")
+    assert.equal(lane.bip44.coinType, 330)
+    assert.ok(!("rpc" in lane) && !("rest" in lane))
+    if (script === release) {
+      const listed = await window.pledgeWallet.getChainInfosWithoutEndpoints()
+      assert.ok(!listed.some((entry) => entry.chainId === chain))
+      assert.throws(() => window.pledgeWallet.getOfflineSigner(chain))
+    }
+    assert.equal(requests.length, 0)
+  }
+})
+
 test("release discovery excludes the shared rehearsal ID", async () => {
   const release = await readFile(
     new URL("../dist/test/release.js", import.meta.url),
@@ -357,6 +382,7 @@ test("release routes public account reads for HTTPS sites without adding signers
   )
   for (const origin of ["http://ping.pledge.pfc.zone"]) {
     const other = page({}, origin, release)
+    await assert.rejects(other.window.pledgeWallet.getChainInfoWithoutEndpoints(chain))
     await assert.rejects(other.window.pledgeWallet.enable(chain))
     await assert.rejects(other.window.pledgeWallet.getKey(chain))
     assert.equal(other.requests.length, 0)
@@ -372,7 +398,7 @@ test("release routes public account reads for HTTPS sites without adding signers
   assert.throws(() => wallet.getOfflineSignerOnlyAmino(chain))
   await assert.rejects(wallet.signAmino(chain, "terra1test", { chain_id: chain }))
   await assert.rejects(wallet.experimentalSuggestChain({ ...info, chainId: chain }))
-  await assert.rejects(wallet.getChainInfoWithoutEndpoints(chain))
+  await assert.rejects(wallet.getChainInfoWithoutEndpoints("sample-7"))
   await assert.rejects(wallet.signDirect(chain, "terra1test", { chainId: chain }))
   await assert.rejects(wallet.signArbitrary(chain, "terra1test", "test"))
   await wallet.disable(chain)

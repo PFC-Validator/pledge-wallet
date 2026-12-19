@@ -40,6 +40,11 @@ try {
       return { address: k.bech32Address, pub: Array.from(k.pubKey) }
     }, id)
   const read = wallet.getByText(/Read-only access/)
+  const lane = await explorer.evaluate(
+    (id) => window.keplr.getChainInfoWithoutEndpoints(id),
+    pledge,
+  )
+  assert.equal(lane.chainName, "Pledge v2 · Core upgrade")
   await assert.rejects(key(explorer, pledge), /enable/)
   const connect = enable(explorer, pledge)
   await read.waitFor()

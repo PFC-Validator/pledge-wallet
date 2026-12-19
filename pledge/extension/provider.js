@@ -5,6 +5,7 @@ import {
   canRequestAccount,
   terraChain as terra,
   rehearsalId,
+  rehearsalInfo,
   suggestion,
   suggestionInfo,
 } from "../networks.ts"
@@ -12,7 +13,7 @@ import {
 ;(() => {
   const networks = new Map(builtins)
   function chainInfo(chainId) {
-    const n = networks.get(chainId)
+    const n = chainId === rehearsalId ? rehearsalInfo : networks.get(chainId)
     const prefix = n.prefix
     return {
       chainId,
@@ -326,7 +327,9 @@ import {
       return getOfflineSigner(id)
     },
     async getChainInfoWithoutEndpoints(id) {
-      check(id)
+      // Restored explorer sessions can ask before enable. Public metadata
+      // never adds a network to discovery or changes the signer checks.
+      if (id !== rehearsalId || !canRequestAccount(origin, id)) check(id)
       return chainInfo(id)
     },
     async getChainInfosWithoutEndpoints() {
