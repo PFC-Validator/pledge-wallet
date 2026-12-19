@@ -6,6 +6,11 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { QRCodeSVG } from "qrcode.react"
 import jsQR from "jsqr"
 import { secp256k1 } from "@noble/curves/secp256k1.js"
+import {
+  QuerySpendableBalancesRequest,
+  QuerySpendableBalancesResponse,
+} from "cosmjs-types/cosmos/bank/v1beta1/query"
+import { bech32 } from "bech32"
 import { encode } from "cborg"
 import { frames, reader, readCBOR } from "../ur.ts"
 import { recoverTestWallet } from "./setup.mjs"
@@ -127,6 +132,9 @@ try {
   await button("Pair Keystone").press("Enter")
   await page.locator(".devicePanel h2:focus").waitFor()
   await inspect("pair")
+  await page.setViewportSize({ width: 980, height: 840 })
+  await inspect("pair-wide")
+  await page.setViewportSize({ width: 320, height: 710 })
   await page.evaluate(() => {
     navigator.mediaDevices.getUserMedia = async () => {
       throw Error("Denied")
@@ -136,8 +144,127 @@ try {
   await page.getByText(/Camera unavailable/).waitFor()
   await enter(fixture.signature)
   await page.getByText(/Could not pair/).waitFor()
-  await camera(fixture.single.toUpperCase())
+  await page.getByText("Why verify signatures?").waitFor()
+  await enter("terra:terra1example")
+  await page.getByText(/Invalid receive address/).waitFor()
+  assert.equal(await button("Watch this address").count(), 0)
+
+  const response = (denom) =>
+    Buffer.from(
+      QuerySpendableBalancesResponse.encode({
+        balances: [
+          { denom, amount: "1234567" },
+          { denom: "utest", amount: "42" },
+        ],
+      }).finish(),
+    ).toString("base64")
+  await page.evaluate(
+    (values) => {
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime)
+      window.reads = []
+      chrome.runtime.sendMessage = async (m) => {
+        if (m.kind !== "balances") return send(m)
+        window.reads.push(m)
+        if (window.failBalance) return { error: "limited" }
+        const height = "521"
+        if (m.path === "/status")
+          return {
+            result: {
+              node_info: { network: m.slug === "terra2" ? "phoenix-1" : "cosmoshub-4" },
+              sync_info: {
+                catching_up: false,
+                latest_block_time: new Date().toISOString(),
+                latest_block_height: height,
+              },
+            },
+          }
+        return { result: { response: { code: 0, height, value: values[m.slug] } } }
+      }
+    },
+    { cosmoshub: response("uatom"), terra2: response("uluna") },
+  )
+  const reads = () => page.evaluate(() => window.reads)
+  await camera(fixture.address)
+  await page.getByText(/receive address.*Watch its balances/).waitFor()
+  assert.equal(await page.evaluate(() => window.track.readyState), "ended")
+  assert.equal(await page.getByText(fixture.address).count(), 0)
+  await click("Watch this address")
   await page.getByText(fixture.address).waitFor()
+  await page.getByText(/rpc.cosmos.directory/).waitFor()
+  assert.equal((await reads()).length, 0)
+  await click("Check balance")
+  await page.getByText("1.234567 ATOM").waitFor()
+  await page.getByText("42 base units").waitFor()
+  await inspect("watch-hub")
+  const observer = await context.newPage()
+  await observer.route("**/*", (r) =>
+    r.fulfill({ contentType: "text/html", body: "<title>Offline</title>" }),
+  )
+  await observer.goto("https://observer.invalid/")
+  await assert.rejects(
+    observer.evaluate(() => window.keplr.enable("cosmoshub-4")),
+    /Finish the current wallet task/,
+  )
+  await assert.rejects(
+    observer.evaluate(() => window.keplr.getKey("cosmoshub-4")),
+    /enable/,
+  )
+  await observer.close()
+  await page.bringToFront()
+  for (const name of ["New transaction", "Pair this account", "Site permissions"])
+    assert.equal(await button(name).count(), 0)
+  const addressOf = ({ path }) =>
+    QuerySpendableBalancesRequest.decode(
+      Buffer.from(
+        new URL(path, "https://test.invalid").searchParams.get("data").slice(2),
+        "hex",
+      ),
+    ).address
+  assert.equal(addressOf((await reads()).at(-1)), fixture.address)
+  await click("Scan another address")
+  await page.getByRole("button", { name: "Watch only", pressed: true }).waitFor()
+  await inspect("watch-scan")
+  await camera(fixture.single)
+  await page.getByText(/That’s a linking QR/).waitFor()
+  assert.equal(await button("Pair this account").count(), 0)
+  const terra = bech32.encode("terra", bech32.toWords(new Uint8Array(20)))
+  await page.getByText("Enter address", { exact: true }).click()
+  await page.getByLabel("Public address").fill(terra + "?amount=5")
+  await click("Review address")
+  await page.getByText(/without payment details/).waitFor()
+  await page.getByLabel("Public address").fill(terra)
+  await click("Review address")
+  await page.getByText(terra).waitFor()
+  assert.equal((await reads()).length, 2)
+  await page.evaluate(() => {
+    window.failBalance = true
+  })
+  await click("Check balance")
+  await page.getByText(/RPC rate limit/).waitFor()
+  await page.evaluate(() => {
+    window.failBalance = false
+  })
+  await click("Retry balance")
+  await page.getByText("1.234567 LUNA").waitFor()
+  assert.equal(addressOf((await reads()).at(-1)), terra)
+  await click("Refresh balance")
+  await page.waitForFunction(() => window.reads.length === 7)
+  await click("Close watch view")
+  await page.setViewportSize({ width: 360, height: 760 })
+  assert.equal(await page.evaluate(() => localStorage.length), 0)
+  await click("Pair Keystone")
+  await button("Watch only").press("Enter")
+  await button("Pair to sign").press("Enter")
+  await enter(frames("crypto-multi-accounts", encode([]))[0])
+  await page.getByText(/could not be verified/).waitFor()
+  await camera(fixture.keplr)
+  await page.getByText(fixture.address).waitFor()
+  const select = page.locator(".devicePanel select")
+  assert.equal(await select.locator("option").count(), 2)
+  await select.selectOption("1")
+  await page.getByText("phoenix-1").waitFor()
+  await page.getByRole("checkbox").check()
+  await select.selectOption("0")
   assert.equal(await page.evaluate(() => window.track.readyState), "ended")
   assert.ok(await button("Pair this account").isDisabled())
   await page.getByRole("checkbox").check()
@@ -271,7 +398,14 @@ try {
   await click("Wallets")
   await click("Pair Keystone")
   await page.getByText(/Your local wallets stay unlocked/).waitFor()
+  await enter(fixture.mixed[0])
   await enter(fixture.single)
+  await page.getByText(/Two different QR codes/).waitFor()
+  await enter(fixture.mixed[0])
+  await enter(fixture.mixed[1].slice(0, -1))
+  await page.getByText(/Skipped a damaged frame/).waitFor()
+  assert.ok(await page.getByRole("progressbar").isVisible())
+  for (const part of fixture.mixed.slice(1)) await enter(part)
   await page.getByRole("checkbox").check()
   await click("Pair this account")
   await click("Disconnect Keystone")

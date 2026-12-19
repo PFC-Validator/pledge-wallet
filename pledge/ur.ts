@@ -41,16 +41,20 @@ function uint(n: number) {
 function words(data: Uint8Array) {
   return [...data, ...uint(crc(data))].map((n) => alphabet[n]).join("")
 }
+// A failed Bytewords check occurs before any fragments have been mixed.
+// Scanners can discard just this frame and keep verified fragments.
+export class DamagedFrame extends Error {}
+export class MixedCodes extends Error {}
 function unpack(text: string) {
-  if (text.length % 2 || text.length < 10) throw Error("Incomplete QR.")
+  if (text.length % 2 || text.length < 10) throw new DamagedFrame("Incomplete QR.")
   const bytes = Uint8Array.from(text.match(/../g)!, (s) => {
     const digit = digits.get(s)
-    if (digit === undefined) throw Error("Invalid Bytewords.")
+    if (digit === undefined) throw new DamagedFrame("Invalid Bytewords.")
     return digit
   })
   const data = bytes.subarray(0, -4)
   if (crc(data) !== new DataView(bytes.buffer).getUint32(data.length))
-    throw Error("QR checksum mismatch.")
+    throw new DamagedFrame("QR checksum mismatch.")
   return data
 }
 
@@ -138,7 +142,10 @@ export function reader(
     )
     if (!match || match[1] !== expected) throw Error("Wrong QR type.")
     const data = unpack(match[4])
-    if (!match[2] && !identity) return { data, progress: 1 }
+    if (!match[2]) {
+      if (identity) throw new MixedCodes("Mixed QR codes.")
+      return { data, progress: 1 }
+    }
     const part = readCBOR(data)
     if (!Array.isArray(part) || part.length !== 5) throw Error("Unexpected QR frame.")
     const [seq, count, length, checksum, bytes] = part
@@ -159,7 +166,7 @@ export function reader(
     )
       throw Error("Invalid QR frame.")
     const id = [count, length, checksum, bytes.length].join("/")
-    if (identity && identity !== id) throw Error("Mixed QR codes.")
+    if (identity && identity !== id) throw new MixedCodes("Mixed QR codes.")
     identity = id
     // Eliminate known pivots, then remove this pivot from every other row.
     // At most one row per source fragment is retained.

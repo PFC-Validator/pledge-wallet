@@ -63,6 +63,9 @@ fields and messages are untrusted inputs.
   on hide, timeout or exit. The response must match the pending UUID, key
   and original sign bytes. A UUID is correlation metadata outside the signed
   bytes. The wallet cannot revoke a signature that has already left the device.
+  The watch-only screen validates a 20-byte Terra or Cosmos Hub address.
+  It never creates a signer or a site grant. A balance check shares the
+  address with rpc.cosmos.directory only on explicit request.
   See [hardware validation limits](KEYSTONE.md).
 - **Signing.** Each signature requires fresh approval in the wallet. Manual
   and site reviews expire after two minutes, including time asleep. Website

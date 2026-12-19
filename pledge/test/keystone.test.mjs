@@ -8,8 +8,14 @@ import { networkFor } from "../networks.ts"
 import { prepare, buildSignDoc } from "../transaction.ts"
 import { reviewDirect } from "../direct.ts"
 import { reviewAmino } from "../amino.ts"
-import { pairAccounts, deviceReview } from "../keystone.ts"
-import { reader, frames, readCBOR } from "../ur.ts"
+import { bech32 } from "bech32"
+import {
+  receiveAddress,
+  pairAccounts,
+  deviceReview,
+  UnsupportedKeystonePath,
+} from "../keystone.ts"
+import { reader, frames, readCBOR, DamagedFrame, MixedCodes } from "../ur.ts"
 // Generated independently using @keystonehq/bc-ur-registry 0.8.1,
 // @keystonehq/bc-ur-registry-cosmos 0.5.3 and @ngraveio/bc-ur 1.1.13.
 import fixture from "./keystone-fixtures.json" with { type: "json" }
@@ -45,6 +51,36 @@ function respond(request) {
   )
 }
 
+test("receive QRs are only watchable wallet addresses with matching schemes", () => {
+  const terra = bech32.encode("terra", bech32.toWords(new Uint8Array(20)))
+  for (const text of [
+    terra,
+    terra.toUpperCase(),
+    "terra:" + terra,
+    "terra://" + terra,
+  ]) {
+    assert.deepEqual(receiveAddress(text), { address: terra, chainId: "phoenix-1" })
+  }
+  assert.deepEqual(receiveAddress(fixture.address), {
+    address: fixture.address,
+    chainId: chain,
+  })
+  for (const invalid of [
+    fixture.single,
+    fixture.signature,
+    fixture.keplr,
+    "cosmos:" + terra,
+    "terra:" + fixture.address,
+    terra + "?amount=4",
+    terra + "#memo",
+    terra.slice(0, -1),
+    "T" + terra.slice(1),
+    bech32.encode("terra", bech32.toWords(new Uint8Array(32))),
+    bech32.encode("osmo", bech32.toWords(new Uint8Array(20))),
+  ])
+    assert.equal(receiveAddress(invalid), undefined)
+})
+
 test("Keystone public export and mixed fountain frames match registry vectors", () => {
   const read = reader(pair)
   assert.deepEqual(fixture.mixed.map(read).at(-1).data, pub)
@@ -54,6 +90,32 @@ test("Keystone public export and mixed fountain frames match registry vectors", 
   assert.equal(chainAccount(account, networkFor(chain)), account)
   assert.equal(chainAccount(account, networkFor("phoenix-1")), undefined)
   assert.equal(chainAccount(account, { ...networkFor(chain), custom: true }), undefined)
+})
+// The static fixture uses the eight Keplr coin types and synthetic keys
+// from repeated bytes 7 through 14, encoded by the registry above.
+test("a static Keplr export offers only the two supported public accounts", () => {
+  const data = reader(pair)(fixture.keplr).data
+  const accounts = pairAccounts(data)
+  assert.deepEqual(
+    accounts.map((a) => a.path),
+    ["m/44'/118'/0'/0/0", "m/44'/330'/0'/0/0"],
+  )
+  assert.equal(accounts[0].address, fixture.address)
+  assert.match(accounts[1].address, /^terra1/)
+  const foreign = readCBOR(data)
+  foreign.set(2, foreign.get(2).slice(1, -1))
+  assert.throws(() => pairAccounts(encode(foreign)), UnsupportedKeystonePath)
+})
+test("a damaged frame preserves verified progress but a different export requires a reset", () => {
+  const read = reader(pair)
+  const [first, second, ...rest] = fixture.mixed
+  const progress = read(first).progress
+  assert.throws(() => read(second.slice(0, -1)), DamagedFrame)
+  assert.equal(read(first).progress, progress)
+  assert.deepEqual([second, ...rest].map(read).at(-1).data, pub)
+  const mixed = reader(pair)
+  mixed(first)
+  assert.throws(() => mixed(fixture.keplr), MixedCodes)
 })
 test("invalid frames, foreign paths and private records fail closed", () => {
   assert.throws(() => reader(pair)(fixture.signature))

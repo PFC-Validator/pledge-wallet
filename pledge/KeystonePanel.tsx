@@ -1,9 +1,18 @@
 import { useState, useRef, useEffect, useLayoutEffect } from "react"
-import { Camera, ScanQrCode } from "lucide-react"
+import { Camera, Eye, ScanQrCode } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import jsQR from "jsqr"
-import { reader } from "./ur.ts"
-import { pairAccounts, type KeystoneAccount, type DeviceReview } from "./keystone.ts"
+import { DamagedFrame, MixedCodes, reader } from "./ur.ts"
+import {
+  pairAccounts,
+  receiveAddress,
+  type ReceiveAddress,
+  UnsupportedKeystonePath,
+  type KeystoneAccount,
+  type DeviceReview,
+} from "./keystone.ts"
+import { WatchedBalances } from "./BalancePanel"
+import { defaults } from "./balances.ts"
 import { useReviewReady } from "./reviewDecision.ts"
 
 function CameraView({
@@ -33,19 +42,24 @@ function CameraView({
     async function start() {
       if (!context || document.hidden) throw Error()
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" } },
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
         audio: false,
       })
       if (!active) return close()
       screen.srcObject = stream
       await screen.play()
+      if (active) screen.scrollIntoView({ block: "center" })
       function scan() {
         if (!active || !context) return
         try {
           if (screen.readyState >= 2 && screen.videoWidth > 0) {
             const scale = Math.min(
               1,
-              900 / Math.max(screen.videoWidth, screen.videoHeight),
+              1280 / Math.max(screen.videoWidth, screen.videoHeight),
             )
             const w = (canvas.width = Math.round(screen.videoWidth * scale))
             const h = (canvas.height = Math.round(screen.videoHeight * scale))
@@ -53,7 +67,7 @@ function CameraView({
             const qr = jsQR(context.getImageData(0, 0, w, h).data, w, h, {
               inversionAttempts: "dontInvert",
             })
-            if (qr) read(qr.data)
+            if (qr?.data) read(qr.data)
           }
         } catch {
           stop("Could not read the camera. Try again.")
@@ -82,10 +96,15 @@ function CameraView({
 function Scanner({
   type,
   accept,
+  watchOnly = false,
+  preview,
 }: {
   type: "crypto-multi-accounts" | "cosmos-signature"
   accept: (data: Uint8Array) => void
+  watchOnly?: boolean
+  preview?: (account: ReceiveAddress) => void
 }) {
+  const [detected, setDetected] = useState<ReceiveAddress>()
   const [camera, setCamera] = useState(false)
   const [error, notice] = useState("")
   const [progress, setProgress] = useState(0)
@@ -99,20 +118,70 @@ function Scanner({
     setProgress(0)
   }
   function read(text: string) {
+    setDetected(undefined)
+    if (type === "crypto-multi-accounts" && preview) {
+      const received = receiveAddress(text)
+      if (received) {
+        reset()
+        if (watchOnly) return preview(received)
+        setDetected(received)
+        return stop(
+          "That’s a receive address. Watch its balances here, or scan the Keplr linking QR to sign.",
+        )
+      }
+      if (watchOnly) {
+        return stop(
+          /^\s*ur:crypto-multi-accounts\//i.test(text)
+            ? "That’s a linking QR. Choose Pair to sign, or scan the Receive QR for one coin."
+            : "Use a valid Terra or Cosmos Hub wallet address without payment details.",
+        )
+      }
+    }
+    let complete = false
     try {
-      notice("")
       const part = scan.current(text)
+      notice("")
       if (part.data) {
+        complete = true
         accept(part.data)
         setCamera(false)
         reset()
       } else setProgress(part.progress)
-    } catch {
+    } catch (error) {
+      if (type === "crypto-multi-accounts" && error instanceof DamagedFrame) {
+        notice(
+          "Skipped a damaged frame. Keep the same QR in view or enter the next frame.",
+        )
+        return
+      }
       reset()
+      if (type === "cosmos-signature")
+        return stop(
+          "Signature rejected. Check the request, account and exact transaction, then rescan.",
+        )
+      // Display only fixed guidance. Never show scanned text or decoder errors.
+      if (error instanceof MixedCodes)
+        return stop(
+          "Two different QR codes were scanned. Start again with just one Keplr linking QR in view.",
+        )
+      if (error instanceof UnsupportedKeystonePath)
+        return stop(
+          "No supported account in this export. Choose a Keplr account with a Cosmos Hub (118) or Terra (330) path.",
+        )
+      if (complete)
+        return stop(
+          "The QR is complete, but the public account data could not be verified. Check your Keystone firmware and export again from Keplr.",
+        )
+      if (/^\s*(?:(?:terra|cosmos):(?:\/\/)?)?(?:terra|cosmos)1/i.test(text))
+        return stop(
+          "Invalid receive address. Use a complete wallet address without payment details.",
+        )
+      if (!/^\s*ur:crypto-multi-accounts\//i.test(text))
+        return stop(
+          "Could not pair. Choose Keplr under Connect Software Wallet on Keystone and scan its linking QR.",
+        )
       stop(
-        type === "crypto-multi-accounts"
-          ? "Could not pair. Scan the Keplr public account QR for Cosmos Hub or Terra."
-          : "Signature rejected. Check the request, account and exact transaction, then rescan.",
+        "The QR frames could not be assembled. Restart the scan and keep the entire Keplr QR in view.",
       )
     }
   }
@@ -124,6 +193,7 @@ function Scanner({
         className="secondary"
         onClick={() => {
           notice("")
+          setDetected(undefined)
           setCamera(!camera)
         }}
       >
@@ -139,20 +209,29 @@ function Scanner({
         </>
       )}
       {error && <p role="alert">{error}</p>}
+      {detected && preview && (
+        <button type="button" onClick={() => preview(detected)}>
+          <Eye /> Watch this address
+        </button>
+      )}
       {!camera && (
         <details>
-          <summary>Enter QR text</summary>
+          <summary>{watchOnly ? "Enter address" : "Enter QR text"}</summary>
           <small>
-            Use only the UR code from your Keystone. Enter one frame at a time.
+            {watchOnly
+              ? "Paste only the public address from Receive."
+              : "Use only the UR code from your Keystone. Enter one frame at a time."}
           </small>
           <textarea
-            aria-label="Keystone QR text"
+            aria-label={watchOnly ? "Public address" : "Keystone QR text"}
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
             rows={3}
-            maxLength={4096}
-            placeholder={"UR:" + type.toUpperCase() + "/…"}
+            maxLength={watchOnly ? 128 : 4096}
+            placeholder={
+              watchOnly ? "terra1… or cosmos1…" : "UR:" + type.toUpperCase() + "/…"
+            }
           />
           <button
             className="secondary"
@@ -164,11 +243,52 @@ function Scanner({
               read(text)
             }}
           >
-            Read frame
+            {watchOnly ? "Review address" : "Read frame"}
           </button>
         </details>
       )}
     </div>
+  )
+}
+
+function WatchKeystone({
+  received,
+  back,
+}: {
+  received: ReceiveAddress
+  back: () => void
+}) {
+  const [checking, check] = useState(false)
+  const ready = useReviewReady(received)
+  const chain = defaults.find((c) => c.network.id === received.chainId)!
+  return (
+    <>
+      <div className="deviceIdentity">
+        <b>
+          {chain.network.name} · {received.chainId}
+        </b>
+        <code>{received.address}</code>
+      </div>
+      <small>
+        Watch only · No signing or site access. Closing this view forgets the address.
+      </small>
+      {checking ? (
+        <WatchedBalances chain={chain} address={received.address} />
+      ) : (
+        <>
+          <p>
+            Compare the full address with Receive on Keystone. Checking the balance
+            shares this address with rpc.cosmos.directory.
+          </p>
+          <button disabled={!ready} onClick={() => check(true)}>
+            <Eye /> Check balance
+          </button>
+        </>
+      )}
+      <button className="secondary" onClick={back}>
+        Scan another address
+      </button>
+    </>
   )
 }
 
@@ -181,6 +301,8 @@ export function PairKeystone({
   pair: (a: KeystoneAccount) => void
   cancel: () => void
 }) {
+  const [watchOnly, setWatchOnly] = useState(false)
+  const [received, setReceived] = useState<ReceiveAddress>()
   const [accounts, setAccounts] = useState<KeystoneAccount[]>([])
   const [index, choose] = useState(0)
   const [checked, confirm] = useState(false)
@@ -189,37 +311,78 @@ export function PairKeystone({
   const heading = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => {
     heading.current?.focus()
-  }, [accounts])
+  }, [accounts, received])
   return (
-    <section className="tx devicePanel">
+    <section className="tx devicePanel keystoneSetup">
       <h2 ref={heading} tabIndex={-1}>
         <ScanQrCode />
-        Pair Keystone
+        {received ? "Watch balances" : "Pair Keystone"}
       </h2>
-      {localOpen && (
+      {localOpen && !watchOnly && (
         <small>
           Pairing disconnects sites. Your local wallets stay unlocked until you lock
           them or the idle timer expires.
         </small>
       )}
-      {!account ? (
+      {received ? (
+        <WatchKeystone received={received} back={() => setReceived(undefined)} />
+      ) : !account ? (
         <>
-          <p>
-            On Keystone, open <b>Connect Software Wallet → Keplr</b>. Scan the public
-            account QR here.
-          </p>
-          <small>
-            The camera reads codes locally. Never enter recovery words. Pairing lasts
-            until lock or disconnect.
-          </small>
-          <p className="warning">
-            Experimental. Tested with simulated devices only. Use a test account without
-            funds.
-          </p>
+          <div className="tabs" role="group" aria-label="Use Keystone">
+            <button aria-pressed={!watchOnly} onClick={() => setWatchOnly(false)}>
+              Pair to sign
+            </button>
+            <button aria-pressed={watchOnly} onClick={() => setWatchOnly(true)}>
+              Watch only
+            </button>
+          </div>
+          {watchOnly ? (
+            <>
+              <p>
+                On Keystone, open <b>Terra or Cosmos Hub → Receive</b>. Scan the address
+                QR for the account you want to watch.
+              </p>
+              <small>
+                Check spendable bank balances without connecting to sites or signing
+                transactions. The address stays in this view until you close it.
+              </small>
+            </>
+          ) : (
+            <>
+              <p>
+                On Keystone, open <b>… → Connect Software Wallet → Keplr</b>. If you see
+                an asset list, select the assets and tap <b>Confirm</b>.
+              </p>
+              <p>
+                Scan the linking QR before opening a coin. Choose Terra or Cosmos Hub
+                here to send, delegate or vote.
+              </p>
+              <div className="deviceIdentity">
+                <b>Why verify signatures?</b>
+                <small>
+                  The account path tells Keystone which key to use. Pledge checks the
+                  signature against the public key and the exact transaction you
+                  reviewed. A different account or a changed amount will fail the check.
+                  Your private key stays on Keystone.
+                </small>
+              </div>
+              <small>
+                Pairing ends when you lock or disconnect. Experimental signing · Use a
+                test account without funds.
+              </small>
+            </>
+          )}
           <Scanner
+            key={watchOnly ? "watch" : "pair"}
             type="crypto-multi-accounts"
+            watchOnly={watchOnly}
+            preview={(address) => {
+              setWatchOnly(true)
+              setReceived(address)
+            }}
             accept={(data) => setAccounts(pairAccounts(data))}
           />
+          <small>QR codes are read locally. Never enter recovery words.</small>
         </>
       ) : (
         <>
@@ -266,7 +429,7 @@ export function PairKeystone({
         </>
       )}
       <button className="sub" onClick={cancel}>
-        Cancel
+        {received ? "Close watch view" : "Cancel"}
       </button>
     </section>
   )
@@ -343,7 +506,10 @@ export function DeviceExchange({
       </h3>
       {response ? (
         <>
-          <small>The signature matches the paired key and this transaction.</small>
+          <small>
+            The signature matches the paired key and this transaction. A signature for a
+            different account or transaction would be rejected.
+          </small>
           <button type="button" disabled={!ready} onClick={() => send(response)}>
             {submitLabel}
           </button>
