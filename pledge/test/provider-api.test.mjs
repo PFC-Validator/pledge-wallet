@@ -349,3 +349,36 @@ test("ADR-36 provider takes a snapshot of bounded text or bytes before sending",
   assert.equal(await api.verifyArbitrary(terra, signer, "hi", {}), false)
   assert.equal(requests.length, 3)
 })
+
+test("release shares rehearsal accounts only with the explorer and keeps signing disabled", async () => {
+  const release = await readFile(
+    new URL("../dist/test/release.js", import.meta.url),
+    "utf8",
+  )
+  for (const origin of [
+    "https://ping.pledge.pfc.zone:8443",
+    "https://ping.pledge.pfc.zone.example.org",
+    "http://ping.pledge.pfc.zone",
+  ]) {
+    const other = page({}, origin, release)
+    await assert.rejects(other.window.pledgeWallet.enable(chain))
+    await assert.rejects(other.window.pledgeWallet.getKey(chain))
+    assert.equal(other.requests.length, 0)
+  }
+  const { window, requests } = page({}, "https://ping.pledge.pfc.zone", release)
+  const wallet = window.pledgeWallet
+  await wallet.enable(chain)
+  assert.equal((await wallet.getKey(chain)).bech32Address, "terra1test")
+  await assert.rejects(wallet.getOfflineSignerAuto(chain))
+  assert.throws(() => wallet.getOfflineSignerOnlyAmino(chain))
+  await assert.rejects(wallet.signAmino(chain, "terra1test", { chain_id: chain }))
+  await assert.rejects(wallet.experimentalSuggestChain({ ...info, chainId: chain }))
+  await assert.rejects(wallet.getChainInfoWithoutEndpoints(chain))
+  await assert.rejects(wallet.signDirect(chain, "terra1test", { chainId: chain }))
+  await assert.rejects(wallet.signArbitrary(chain, "terra1test", "test"))
+  await wallet.disable(chain)
+  assert.deepEqual(
+    requests.map((r) => r.method),
+    ["enable", "key", "disable"],
+  )
+})

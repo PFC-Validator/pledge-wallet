@@ -9,7 +9,7 @@ export function chainAccount(account: Signer | undefined, network: Network) {
     return !network.custom && network.id === account.keystone.chainId
       ? account
       : undefined
-  if (network.id === chainId || network.id === terraChain) {
+  if (network.readOnly || network.id === chainId || network.id === terraChain) {
     if (
       account.hub ||
       account.custom ||

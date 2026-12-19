@@ -35,6 +35,7 @@ import { reviewAmino, reviewMessage, verifyMessage } from "./amino.ts"
 import { chainAccount } from "./chainAccount.ts"
 import {
   networkFor,
+  explorerRead,
   rehearsalId,
   terraChain,
   suggestion,
@@ -246,6 +247,7 @@ export function useConnections(
       account &&
       !blocked.current.has(account.address) &&
       waiting?.method === "enable" &&
+      !waiting.network.readOnly &&
       remembers(policy.current, waiting.origin, waiting.network) &&
       chainAccount(account, waiting.network)
     )
@@ -323,9 +325,12 @@ export function useConnections(
           )
             throw Error("Choose the paired Keystone network.")
           const adding = req.method === "suggest"
+          const view = explorerRead(origin, id)
+          if (view && req.method !== "enable" && req.method !== "key")
+            throw Error("The rehearsal explorer connection is read-only.")
           const network = adding
             ? suggestion(id, req.info)
-            : networkFor(id, suggested.get(id))
+            : (view ?? networkFor(id, suggested.get(id)))
           if (adding && suggested.has(id)) {
             if (JSON.stringify(suggested.get(id)) !== JSON.stringify(network))
               throw Error("Conflicting metadata for this chain.")
@@ -342,6 +347,7 @@ export function useConnections(
           const signer = chainAccount(account, network)
           if (
             req.method === "enable" &&
+            !network.readOnly &&
             signer &&
             remembers(policy.current, origin, network)
           ) {
@@ -445,6 +451,7 @@ export function useConnections(
                   return send(undefined, "Choose a compatible account.")
                 if (
                   options?.remember &&
+                  !network.readOnly &&
                   policy.current.mode === "hot" &&
                   origin.startsWith("https://")
                 ) {
@@ -608,7 +615,10 @@ export function Approval({
 }) {
   const [once, setOnce] = useState<Prompt>()
   const canRemember =
-    mode === "hot" && prompt.method === "enable" && prompt.origin.startsWith("https://")
+    !prompt.network.readOnly &&
+    mode === "hot" &&
+    prompt.method === "enable" &&
+    prompt.origin.startsWith("https://")
   const verify = prompt.review?.verify
   const [checked, setChecked] = useState<{ prompt: Prompt; height?: bigint }>()
   useEffect(() => {
@@ -916,8 +926,10 @@ export function Approval({
             </p>
           )}
           <p>
-            Share your address and public key with this page. Each signature requires
-            separate approval.{" "}
+            Share your address and public key with this page.{" "}
+            {network.readOnly
+              ? "Read-only access. This connection cannot sign transactions or messages. "
+              : "Each signature requires separate approval. "}
             {!canRemember &&
               mode !== "cold" &&
               signer &&

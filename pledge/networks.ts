@@ -23,6 +23,7 @@ export interface Network {
   stakeCurrency: Currency
   feeCurrencies: Currency[]
   custom?: boolean
+  readOnly?: boolean
 }
 
 function builtin(id: string, name: string, hub = false): Network {
@@ -53,6 +54,17 @@ if (chainId)
   )
 builtins.set(terraChain, builtin(terraChain, "Terra"))
 builtins.set(hubChain, builtin(hubChain, "Cosmos Hub", true))
+
+// A release can share a public account with the Pledge explorer after
+// approval. This network is never added to the signing network list.
+export function explorerRead(origin: string, id: string): Network | undefined {
+  if (
+    chainId !== rehearsalId &&
+    origin === "https://ping.pledge.pfc.zone" &&
+    id === rehearsalId
+  )
+    return { ...builtin(id, "Pledge rehearsal"), readOnly: true }
+}
 
 export function networkFor(id: string, suggested?: Network) {
   const network = builtins.get(id) ?? suggested
