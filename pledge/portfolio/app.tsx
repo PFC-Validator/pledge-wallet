@@ -1,5 +1,5 @@
 import type { Read } from "./rpc.ts"
-import { useState, useRef } from "react"
+import { useState, useRef, type ComponentType } from "react"
 import {
   Layers,
   Wallet,
@@ -26,6 +26,13 @@ const pages = {
   "tla.v1": ["Rewards", "TLA rewards", Coins],
   "gov.v1": ["Governance", "Governance", Landmark],
 } as const
+const walletLabels: Record<Kind, string> = {
+  "bank.v1": "Overview",
+  "creda.v1": "Creda",
+  "tla.v1": "TLA",
+  "xluna.v1": "xLUNA",
+  "gov.v1": "Votes",
+}
 const choices = [sample, ...profiles]
 const short = (s: string) => (s.length > 21 ? s.slice(0, 11) + "…" + s.slice(-7) : s)
 
@@ -131,15 +138,24 @@ function Governance({ c, refresh, api }: Context) {
                       <section>
                         <b>Share of votes cast</b>
                         {tally.map((row) => (
-                          <Info key={row.name} name={row.name}>
-                            {row.share}
-                          </Info>
+                          <div key={row.name} className="distribution">
+                            <Info name={row.name}>{row.share}</Info>
+                            {row.percent !== undefined && (
+                              <progress
+                                aria-label={row.name + " share"}
+                                value={row.percent}
+                                max={100}
+                              />
+                            )}
+                          </div>
                         ))}
                       </section>
                     )}
                   </Load>
                 )}
-                <b>{p.messages.length} messages</b>
+                <b>
+                  {p.messages.length} {p.messages.length === 1 ? "message" : "messages"}
+                </b>
                 {p.messages.map((m, i) => (
                   <code key={i}>
                     {m["@type"]} {m.contract}
@@ -156,48 +172,68 @@ function Governance({ c, refresh, api }: Context) {
 function Rewards({ a, refresh, api }: Context) {
   return (
     <Load retry={refresh} read={() => api.rewards(a)}>
-      {(gs) => (
-        <>
-          <Amount
-            label={
-              gs.length +
-              (gs.length === 1 ? " gauge" : " gauges") +
-              " · Epoch " +
-              (gs[0]?.period ?? "—")
-            }
-            value={String(gs.reduce((sum, g) => sum + g.assets.length, 0))}
-            unit="pools"
-          />
-          <p>
-            {a
-              ? "Pending rewards and gauge allocations for this epoch."
-              : "Watch an address to see pending rewards."}
-          </p>
-          {gs.map((g) => (
-            <details key={g.gauge}>
-              <summary className="gauge">
-                {g.gauge} · {g.assets.length} {g.assets.length === 1 ? "pool" : "pools"}
-              </summary>
-              {a &&
-                (g.pending === undefined ? (
-                  <p>Rewards unavailable for this gauge.</p>
-                ) : g.pending.length ? (
-                  <>
-                    <b>Pending rewards by asset</b>
-                    <pre tabIndex={0}>{JSON.stringify(g.pending, null, 2)}</pre>
-                  </>
-                ) : (
-                  <p>No pending rewards reported.</p>
+      {(gs) => {
+        const count = gs.reduce((sum, g) => sum + g.assets.length, 0)
+        return (
+          <>
+            <Amount
+              label={
+                gs.length +
+                (gs.length === 1 ? " gauge" : " gauges") +
+                " · Epoch " +
+                (gs[0]?.period ?? "—")
+              }
+              value={String(count)}
+              unit={count === 1 ? "pool" : "pools"}
+            />
+            <p>
+              {a
+                ? "Pending rewards and gauge allocations for this epoch."
+                : "Watch an address to see pending rewards."}
+            </p>
+            {gs.map((g) => (
+              <details key={g.gauge}>
+                <summary className="gauge">
+                  {g.gauge} · {g.assets.length}{" "}
+                  {g.assets.length === 1 ? "pool" : "pools"}
+                </summary>
+                {a &&
+                  (g.pending === undefined ? (
+                    <p>Rewards unavailable for this gauge.</p>
+                  ) : g.pending.length ? (
+                    <>
+                      <b>Pending rewards by asset</b>
+                      <details>
+                        <summary>
+                          View {g.pending.length} reward{" "}
+                          {g.pending.length === 1 ? "record" : "records"}
+                        </summary>
+                        <pre tabIndex={0}>{JSON.stringify(g.pending, null, 2)}</pre>
+                      </details>
+                    </>
+                  ) : (
+                    <p>No pending rewards reported.</p>
+                  ))}
+                {g.assets.map((item, i) => (
+                  <div className="distribution" key={i}>
+                    <Info name={item.asset.native || item.asset.cw20 || "Asset"}>
+                      {(Number(item.distribution) * 100).toFixed(2)}%
+                    </Info>
+                    <progress
+                      aria-label={
+                        (item.asset.native || item.asset.cw20 || "Asset") +
+                        " allocation"
+                      }
+                      max={1}
+                      value={Number(item.distribution)}
+                    />
+                  </div>
                 ))}
-              {g.assets.map((item, i) => (
-                <Info key={i} name={item.asset.native || item.asset.cw20 || "Asset"}>
-                  {(Number(item.distribution) * 100).toFixed(2)}%
-                </Info>
-              ))}
-            </details>
-          ))}
-        </>
-      )}
+              </details>
+            ))}
+          </>
+        )
+      }}
     </Load>
   )
 }
@@ -205,11 +241,13 @@ export function Dashboard({
   c,
   initialAddress = "",
   initialTab,
+  walletOverview: WalletOverview,
   read,
 }: {
   c: Chain
   initialAddress?: string
   initialTab?: Kind
+  walletOverview?: ComponentType<Context & { choose: (k: Kind) => void }>
   read?: Read
 }) {
   const [a, watch] = useState(c.demo ? vault : initialAddress),
@@ -252,14 +290,24 @@ export function Dashboard({
   }
   return (
     <>
-      <div className="account">
+      <div
+        className={
+          "account" + (WalletOverview && a && a === initialAddress ? " current" : "")
+        }
+      >
         <div className="identity">
           <span className="icon">
             <Eye />
           </span>
           <div>
             <b>
-              {a === vault ? "PF Vault" : a ? "Watched address" : "Watch an address"}
+              {a === initialAddress && WalletOverview && a
+                ? "Wallet address"
+                : a === vault
+                  ? "PF Vault"
+                  : a
+                    ? "Watched address"
+                    : "Watch an address"}
             </b>
             <small dir="ltr">{a ? short(a) : "Public balances only"}</small>
           </div>
@@ -304,6 +352,9 @@ export function Dashboard({
                 Watch address
               </button>
             </div>
+            {WalletOverview && initialAddress && a !== initialAddress && (
+              <button onClick={() => change(initialAddress)}>Use wallet address</button>
+            )}
             <button onClick={() => change(vault)}>Watch PF Vault</button>
             {a && <button onClick={() => change("")}>Clear address</button>}
           </details>
@@ -327,7 +378,7 @@ export function Dashboard({
                       onClick={() => choose(t)}
                     >
                       <Icon />
-                      {label}
+                      {WalletOverview ? walletLabels[t] : label}
                     </button>
                   )
                 })}
@@ -342,7 +393,11 @@ export function Dashboard({
                   </button>
                 </div>
                 {k === "bank.v1" ? (
-                  <Overview {...ctx} choose={choose} />
+                  WalletOverview && a ? (
+                    <WalletOverview {...ctx} choose={choose} />
+                  ) : (
+                    <Overview {...ctx} choose={choose} />
+                  )
                 ) : k === "creda.v1" ? (
                   <Creda {...ctx} />
                 ) : k === "xluna.v1" ? (

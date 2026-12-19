@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { createPortal } from "react-dom"
 import { ChevronLeft } from "lucide-react"
+import { WalletOverview } from "./WalletOverview"
 import { Dashboard } from "./portfolio/app"
 import { profiles } from "./portfolio/data.ts"
 import type { Kind, Chain } from "./portfolio/model.ts"
@@ -54,8 +55,8 @@ export function PortfolioPanel({
       {root &&
         createPortal(
           <div className="app embedded">
-            <div className="banner">Watch only · No signing</div>
             <Dashboard
+              walletOverview={WalletOverview}
               c={chain}
               initialAddress={address}
               initialTab={tab}
