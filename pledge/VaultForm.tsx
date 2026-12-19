@@ -10,6 +10,9 @@ import {
   changeBackup,
   changePasswordCopy,
   changeProtection,
+  enableQuickUnlock,
+  unlockQuick,
+  updateQuick,
   enrollDevice,
   protection,
   unlockDevice,
@@ -17,13 +20,14 @@ import {
 } from "./deviceVault.ts"
 import { EasyCredential, MacPasskeyHint } from "./EasyWallet"
 import { takeFormData } from "./privateForm"
-import { requireSameCopy, updateSavedCopy } from "./savedCopy"
+import { disableAndSaveQuick, requireSameCopy, updateSavedCopy } from "./savedCopy"
 import { reviewRemaining } from "./reviewTime"
 import { limitPrompts, type Method } from "./passkeys.ts"
 
 type Phase = { finish: () => Promise<string>; remaining: () => number }
 export function VaultForm({
   accessOnly = false,
+  quickSettings = false,
   book,
   snapshot,
   close,
@@ -31,6 +35,7 @@ export function VaultForm({
   saved,
 }: {
   accessOnly?: boolean
+  quickSettings?: boolean
   book?: Collection
   snapshot: string | null | undefined
   close: () => void
@@ -40,11 +45,12 @@ export function VaultForm({
   const policy = protection(snapshot)
   const [choice, choose] = useState<"password" | Method>("password")
   const method = policy?.method ?? choice
+  const quick = method === "quick"
   const [index, select] = useState(0)
   const [action, setAction] = useState(accessOnly ? "password" : "update")
   const backup = action === "backup"
   const changing = action === "password" || action === "switch"
-  const credentialsOnly = backup || changing
+  const credentialsOnly = backup || changing || quickSettings
   const target =
     action === "switch" && method !== "passkey" ? "passkey" : "security-key"
   const [phase, step] = useState<Phase>()
@@ -52,12 +58,13 @@ export function VaultForm({
   const [error, fail] = useState("")
   const pending = useRef<AbortController | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
-  const creating = !!book && !policy && !accessOnly
+  const creating = !!book && !policy && !accessOnly && !quickSettings
   const newPassword =
     (creating && (method === "password" || (!snapshot && method === "security-key"))) ||
     (changing && target === "security-key")
   const currentPassword = !!snapshot && newPassword && method !== "passkey"
   const needsPassword =
+    quick ||
     method === "password" ||
     policy?.access === "password-key" ||
     method === "security-key" ||
@@ -70,7 +77,9 @@ export function VaultForm({
     method === "invalid" ||
     snapshot === undefined ||
     (accessOnly && !snapshot) ||
-    (!supported && !!policy)
+    (quickSettings &&
+      (!book || !snapshot || (!!policy && !quick) || (!quick && !supported))) ||
+    (!supported && !!policy && !quick)
 
   useLayoutEffect(() => () => pending.current?.abort(), [])
   useLayoutEffect(() => {
@@ -123,8 +132,11 @@ export function VaultForm({
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    processForm(e.currentTarget)
+  }
+  function processForm(form: HTMLFormElement, usePasskey = false) {
     if (busy || unavailable) return
-    const data = takeFormData(e.currentTarget)
+    const data = takeFormData(form)
     const password = String(data.get("password") ?? "")
     void run(async (signal) => {
       const remaining = phase?.remaining ?? reviewRemaining()
@@ -134,9 +146,11 @@ export function VaultForm({
       }
       if (!book) {
         if (!snapshot) throw Error("Reopen the saved copy.")
-        const collection = policy
-          ? await unlockDevice(snapshot, password, index, signal)
-          : await restoreCollection(snapshot, password)
+        const collection = quick
+          ? await unlockQuick(snapshot, usePasskey ? undefined : password, signal)
+          : policy
+            ? await unlockDevice(snapshot, password, index, signal)
+            : await restoreCollection(snapshot, password)
         try {
           if (!current()) throw Error("Unlock expired. Try again.")
           requireSameCopy(snapshot)
@@ -162,7 +176,30 @@ export function VaultForm({
       if (!current()) throw Error("Setup expired. Try again.")
       let file: string
       if (phase) file = await phase.finish()
-      else if (accessOnly && snapshot && !policy) {
+      else if (quick || quickSettings) {
+        if (!snapshot) throw Error("Reopen the saved copy.")
+        if (quick && credentialsOnly) {
+          const next = await disableAndSaveQuick(
+            snapshot,
+            accessOnly ? String(data.get("current")) : password,
+            accessOnly ? password : undefined,
+            signal,
+            current,
+          )
+          if (!next) throw Error("Save expired. Try again.")
+          if (!signal.aborted)
+            saved(
+              next,
+              accessOnly
+                ? "Wallet password changed and quick unlock disabled. Backup passwords are unchanged."
+                : "Quick unlock disabled. Use your wallet password to unlock.",
+            )
+          return
+        }
+        file = quick
+          ? await updateQuick(book, snapshot, password, signal)
+          : await enableQuickUnlock(snapshot, password, signal)
+      } else if (accessOnly && snapshot && !policy) {
         file = await changePasswordCopy(
           snapshot,
           currentPassword ? String(data.get("current")) : password,
@@ -198,23 +235,25 @@ export function VaultForm({
       if (!signal.aborted)
         saved(
           file,
-          changing
-            ? action === "password"
-              ? policy
-                ? "Wallet password changed. All enrolled keys still work with the new password."
-                : "Wallet password changed. Backup files still use their original passwords."
-              : target === "passkey"
-                ? "Native passkey enabled for your saved wallets."
-                : "Security key enrolled. Choose Update saved wallets to add a backup key."
-            : phase
-              ? "Two security keys enrolled. Either key works with your password."
-              : method === "security-key" && !two
-                ? enrolling
-                  ? "Security key enrolled. Choose Update saved wallets to add a backup key."
-                  : "Wallets saved. Only one security key is enrolled. Choose Update saved wallets to add a backup key."
-                : method === "passkey"
-                  ? "Wallets saved with native passkey unlock."
-                  : "Wallets encrypted and saved on this device.",
+          quickSettings
+            ? "Quick unlock enabled. Your wallet password still works."
+            : changing
+              ? action === "password"
+                ? policy
+                  ? "Wallet password changed. All enrolled keys still work with the new password."
+                  : "Wallet password changed. Backup files still use their original passwords."
+                : target === "passkey"
+                  ? "Native passkey enabled for your saved wallets."
+                  : "Security key enrolled. Choose Update saved wallets to add a backup key."
+              : phase
+                ? "Two security keys enrolled. Either key works with your password."
+                : method === "security-key" && !two
+                  ? enrolling
+                    ? "Security key enrolled. Choose Update saved wallets to add a backup key."
+                    : "Wallets saved. Only one security key is enrolled. Choose Update saved wallets to add a backup key."
+                  : method === "passkey"
+                    ? "Wallets saved with native passkey unlock."
+                    : "Wallets encrypted and saved on this device.",
         )
     })
   }
@@ -222,19 +261,21 @@ export function VaultForm({
   return (
     <form onSubmit={submit} className="vault">
       <h3 ref={heading} tabIndex={-1}>
-        {phase
-          ? changing
-            ? "Verify the other key"
-            : "Connect the backup key"
-          : !book
-            ? "Unlock saved wallets"
-            : accessOnly
-              ? action === "switch"
-                ? "Switch to a native passkey"
-                : "Change wallet password"
-              : snapshot
-                ? "Update saved wallets"
-                : "Save on this device"}
+        {quickSettings
+          ? "Quick unlock"
+          : phase
+            ? changing
+              ? "Verify the other key"
+              : "Connect the backup key"
+            : !book
+              ? "Unlock saved wallets"
+              : accessOnly
+                ? action === "switch"
+                  ? "Switch to a native passkey"
+                  : "Change wallet password"
+                : snapshot
+                  ? "Update saved wallets"
+                  : "Save on this device"}
       </h3>
       {unavailable ? (
         <p role="alert">
@@ -286,7 +327,49 @@ export function VaultForm({
                   )}
                 </>
               )}
+              {quickSettings && (
+                <div className="factorNote">
+                  <Fingerprint />
+                  <div>
+                    <b>{quick ? "Quick unlock is on" : "Windows Hello or Touch ID"}</b>
+                    {quick ? (
+                      <small>
+                        Turn this off to require your wallet password again. This won’t
+                        remove the passkey from your provider or change older copies.
+                      </small>
+                    ) : (
+                      <>
+                        <small>
+                          Open your saved wallets with a fingerprint, face or device
+                          PIN. Your wallet password still works on its own. Anyone who
+                          can use the passkey can also unlock.
+                        </small>
+                        <small>
+                          Choose a provider that supports WebAuthn PRF. It may sync your
+                          passkey. Follow both prompts to create and verify it.
+                        </small>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+              {quick && !book && supported && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={(e) => processForm(e.currentTarget.form!, true)}
+                >
+                  <Fingerprint />
+                  Unlock with passkey
+                </button>
+              )}
+              {quick && book && !credentialsOnly && (
+                <small>
+                  Enter your wallet password to save changes and keep quick unlock on.
+                </small>
+              )}
               {accessOnly &&
+                !quick &&
                 (supported ? (
                   <label>
                     Unlock method
@@ -395,7 +478,14 @@ export function VaultForm({
                     </select>
                   </label>
                 )}
-              {changing && (
+              {changing && quick && (
+                <small>
+                  Changing your password turns off quick unlock. You can enable it again
+                  later. Use a unique password of at least 12 characters. We recommend
+                  20 or more. Older copies keep their previous protection.
+                </small>
+              )}
+              {changing && !quick && (
                 <small>
                   {action === "password"
                     ? !policy
@@ -441,9 +531,9 @@ export function VaultForm({
                     ? snapshot
                       ? "New wallet password"
                       : "Wallet password"
-                    : enrolling || accessOnly
+                    : enrolling || accessOnly || quickSettings
                       ? "Current wallet password"
-                      : policy?.access === "password-key"
+                      : quick || policy?.access === "password-key"
                         ? "Wallet password"
                         : "Password"}
                   <input
@@ -500,32 +590,41 @@ export function VaultForm({
             </small>
           )}
           {error && <p role="alert">{error}</p>}
-          <button disabled={busy}>
+          <button
+            disabled={busy}
+            className={quick && !book && supported ? "secondary" : undefined}
+          >
             <LockKeyhole />
             {busy
               ? method === "password"
                 ? "Working…"
                 : "Verifying…"
-              : phase
-                ? changing
-                  ? "Verify other key"
-                  : "Register backup key"
-                : changing
-                  ? action === "password"
-                    ? "Change wallet password"
-                    : "Change protection"
-                  : backup
-                    ? "Verify current key"
-                    : !book
-                      ? method === "passkey" ||
-                        (method === "easy" && !policy?.access && index === 0)
-                        ? "Unlock with passkey"
-                        : "Unlock account"
-                      : enrolling
-                        ? method === "passkey"
-                          ? "Create passkey and save"
-                          : "Register key and save"
-                        : "Encrypt and save"}
+              : quickSettings
+                ? quick
+                  ? "Disable quick unlock"
+                  : "Enable quick unlock"
+                : quick && !book
+                  ? "Unlock with password"
+                  : phase
+                    ? changing
+                      ? "Verify other key"
+                      : "Register backup key"
+                    : changing
+                      ? action === "password"
+                        ? "Change wallet password"
+                        : "Change protection"
+                      : backup
+                        ? "Verify current key"
+                        : !book
+                          ? method === "passkey" ||
+                            (method === "easy" && !policy?.access && index === 0)
+                            ? "Unlock with passkey"
+                            : "Unlock account"
+                          : enrolling
+                            ? method === "passkey"
+                              ? "Create passkey and save"
+                              : "Register key and save"
+                            : "Encrypt and save"}
           </button>
         </>
       )}
@@ -550,7 +649,9 @@ export function VaultForm({
         </button>
       )}
       <button className="sub" type="button" onClick={cancel}>
-        {book && !accessOnly && !busy && !phase ? "Use this session only" : "Cancel"}
+        {book && !accessOnly && !quickSettings && !busy && !phase
+          ? "Use this session only"
+          : "Cancel"}
       </button>
     </form>
   )

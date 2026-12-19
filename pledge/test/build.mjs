@@ -23,6 +23,7 @@ await build({
   entryPoints: [
     "test/wallet.test.mjs",
     "test/passkeys.test.mjs",
+    "test/quick-unlock.test.mjs",
     "test/easy.test.mjs",
     "test/coin.test.mjs",
     "test/keystone.test.mjs",

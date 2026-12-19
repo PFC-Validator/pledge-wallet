@@ -27,7 +27,16 @@ import {
   type CredentialInfo,
 } from "./passkeys.ts"
 
-import { deviceFormat as format, protectedCopy } from "./savedCopy.ts"
+const format = "pledge-wallet/device/v3"
+export { format as deviceFormat }
+export function protectedCopy(file: string | null | undefined) {
+  if (file == null) return false
+  try {
+    return JSON.parse(file)?.format === format
+  } catch {
+    return false
+  }
+}
 
 const easyRoots = new WeakSet<object>()
 export function hasEasyRoot(book?: Collection) {
@@ -41,6 +50,7 @@ export type EasyAccess = "passkey" | HardwareAccess
 type Slot = CredentialInfo & { wrapped: string }
 type Policy = { format: typeof format; salt: string; slots: Slot[] } & (
   | { method: Method }
+  | { method: "quick"; passwordWrapped: string }
   | { method: "easy"; recovery: SealedWords; access?: HardwareAccess }
 )
 type Copy = Policy & { dataKey: string; iv: string; encrypted: string }
@@ -51,7 +61,7 @@ function parse(file: string): Copy {
   const copy = JSON.parse(file)
   if (
     copy.format !== format ||
-    !["passkey", "security-key", "easy"].includes(copy.method) ||
+    !["passkey", "security-key", "easy", "quick"].includes(copy.method) ||
     (copy.access !== undefined &&
       (copy.method !== "easy" || !["key", "password-key"].includes(copy.access))) ||
     !Array.isArray(copy.slots) ||
@@ -81,12 +91,25 @@ function parse(file: string): Copy {
     seen.add(slot.id)
     seen.add(slot.publicKey)
   }
-  const { method, salt, slots, recovery, access, dataKey, iv, encrypted } = copy
+  const {
+    method,
+    salt,
+    slots,
+    recovery,
+    access,
+    passwordWrapped,
+    dataKey,
+    iv,
+    encrypted,
+  } = copy
   if (method === "easy") validateSeal(recovery)
+  if (method === "quick") decode(passwordWrapped, 40)
   const policy =
     method === "easy"
       ? { format, method, salt, slots, recovery, access }
-      : { format, method, salt, slots }
+      : method === "quick"
+        ? { format, method, salt, slots, passwordWrapped }
+        : { format, method, salt, slots }
   if (JSON.stringify({ ...policy, dataKey, iv, encrypted }) !== file) throw Error()
   return copy
 }
@@ -105,8 +128,8 @@ export function protection(file: string | null | undefined) {
   }
 }
 
-// Password modes combine a non-extractable Argon2id key with the secret
-// credential PRF. All other modes use the PRF as input with a public salt.
+// Password + security key combines a non-extractable Argon2id key with the
+// credential PRF. Other credentials use the PRF as input with a public salt.
 function needsPassword(method: Method, easy?: EasyAccess) {
   return easy ? easy === "password-key" : method === "security-key"
 }
@@ -225,7 +248,7 @@ async function save(
 // through decryption before allowing a change to the one saved snapshot.
 async function rotate(
   book: Collection,
-  method: Method,
+  method: Method | { password: CryptoKey },
   salt: string,
   entries: Entry[],
 ) {
@@ -240,7 +263,18 @@ async function rotate(
     slots.push({ ...info, wrapped })
     checks.push(await unwrap(wrapped, key))
   }
-  return save(book, { format, method, salt, slots }, root, checks)
+  if (typeof method === "string")
+    return save(book, { format, method, salt, slots }, root, checks)
+  // Quick unlock is an alternative to the password. Neither wrapping key
+  // depends on the other. Authenticate both wrappers in the same GCM header.
+  const passwordWrapped = await wrap(root, method.password)
+  checks.push(await unwrap(passwordWrapped, method.password))
+  return save(
+    book,
+    { format, method: "quick", salt, slots, passwordWrapped },
+    root,
+    checks,
+  )
 }
 async function authenticate(
   file: string,
@@ -250,6 +284,8 @@ async function authenticate(
   renewal?: { salt: string; base: CryptoKey },
 ) {
   const copy = parse(file)
+  if (copy.method === "quick")
+    throw Error("Choose quick unlock or your wallet password.")
   const { method, salt, slots } = copy
   const candidates = method === "security-key" ? slots : [slots[index]]
   if (!candidates[0]) throw Error("Choose an enrolled credential.")
@@ -334,6 +370,124 @@ async function enrollCredential(method: Method, password: string, signal: AbortS
   const key = await wrapping(method, salt, info, base, signal)
   return { salt, entry: { info, key } }
 }
+
+// Enable only on a password-protected snapshot. Authenticate it before any
+// prompt and keep the extra decrypted collection closed during WebAuthn.
+export async function enableQuickUnlock(
+  file: string,
+  password: string,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted()
+  if (protectedCopy(file)) throw Error("Expected a password-only saved copy.")
+  lockAll(await restoreCollection(file, password))
+  signal.throwIfAborted()
+  const salt = encode(fresh())
+  const base = await passwordKey(password, decode(salt, 32))
+  const info = await register("passkey", [], signal)
+  const key = await wrapping("passkey", salt, info, undefined, signal)
+  signal.throwIfAborted()
+  const saved = await restoreCollection(file, password)
+  try {
+    signal.throwIfAborted()
+    const next = await rotate(saved, { password: base }, salt, [{ info, key }])
+    signal.throwIfAborted()
+    return next
+  } finally {
+    lockAll(saved)
+  }
+}
+
+// Only unlock may choose the credential path. Every write uses the password,
+// including when the user initially opened this wallet via quick unlock.
+async function authenticateQuick(
+  file: string,
+  factor: { password: string } | "passkey",
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted()
+  const copy = parse(file)
+  if (copy.method !== "quick") throw Error("Expected quick unlock.")
+  const { method, salt, slots, passwordWrapped } = copy
+  const slot = slots[0]
+  const key =
+    factor === "passkey"
+      ? await wrapping("passkey", salt, slot, undefined, signal)
+      : await passwordKey(factor.password, decode(salt, 32))
+  signal.throwIfAborted()
+  try {
+    const root = await unwrap(
+      factor === "passkey" ? slot.wrapped : passwordWrapped,
+      key,
+    )
+    const book = await read(copy, root)
+    if (signal.aborted) lockAll(book)
+    signal.throwIfAborted()
+    return {
+      book,
+      root,
+      policy: { format, method, salt, slots, passwordWrapped } as Policy,
+    }
+  } catch {
+    signal.throwIfAborted()
+    throw Error(
+      "Could not unlock the saved copy. Check your wallet password or passkey.",
+    )
+  }
+}
+
+export async function unlockQuick(
+  file: string,
+  password: string | undefined,
+  signal: AbortSignal,
+) {
+  const factor = password === undefined ? "passkey" : { password }
+  return (await authenticateQuick(file, factor, signal)).book
+}
+
+export async function updateQuick(
+  book: Collection,
+  file: string,
+  password: string,
+  signal: AbortSignal,
+) {
+  const auth = await authenticateQuick(file, { password }, signal)
+  lockAll(auth.book)
+  const next = await save(book, auth.policy, auth.root, [auth.root])
+  signal.throwIfAborted()
+  return next
+}
+
+async function verifiedPasswordCopy(
+  book: Collection,
+  password: string,
+  signal: AbortSignal,
+) {
+  const encrypted = await saveCollection(book, password)
+  signal.throwIfAborted()
+  lockAll(await restoreCollection(encrypted, password))
+  signal.throwIfAborted()
+  return encrypted
+}
+
+// Removal and password changes discard both old wrappers and rotate the
+// encryption key. They never persist unrelated edits from the open session.
+export async function disableQuickUnlock(
+  file: string,
+  currentPassword: string,
+  nextPassword: string | undefined,
+  signal: AbortSignal,
+) {
+  if (nextPassword === currentPassword)
+    throw Error("Choose a different wallet password.")
+  const { book } = await authenticateQuick(file, { password: currentPassword }, signal)
+  try {
+    return await verifiedPasswordCopy(book, nextPassword ?? currentPassword, signal)
+  } finally {
+    lockAll(book)
+  }
+}
+
 export async function updateDevice(
   book: Collection,
   file: string,
@@ -418,10 +572,7 @@ export async function changePasswordCopy(
     signal.throwIfAborted()
     if (next === undefined)
       return await enrollDevice(saved, null, "passkey", "", signal)
-    const encrypted = await saveCollection(saved, next)
-    signal.throwIfAborted()
-    lockAll(await restoreCollection(encrypted, next))
-    return encrypted
+    return await verifiedPasswordCopy(saved, next, signal)
   } finally {
     lockAll(saved)
   }
