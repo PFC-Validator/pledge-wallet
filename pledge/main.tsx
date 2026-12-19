@@ -37,6 +37,7 @@ import {
   Coins,
   Download,
   FileKey2,
+  Fingerprint,
   KeyRound,
   LockKeyhole,
   PenLine,
@@ -122,6 +123,7 @@ type Panel =
   | "swap-review"
   | "protect"
   | "access"
+  | "quick"
   | "chains"
   | "tokens"
   | "home"
@@ -198,7 +200,7 @@ function AccountPanel({
   const saved = snapshot != null
   const policy = protection(snapshot)
   const easy = policy?.method === "easy"
-  const easySetup =
+  const platformCredentials =
     inExtension && visible && __EXTENSION_PROTOCOL__ === "chrome-extension:"
   useEffect(() => {
     if (!inExtension || panel !== "home") return
@@ -348,13 +350,17 @@ function AccountPanel({
                     : policy.access === "key"
                       ? "Use an enrolled YubiKey and its PIN or biometrics."
                       : "Verify with your passkey or an enrolled security key."
-                  : policy?.method === "passkey"
-                    ? "Use your native passkey to open this device’s copy."
-                    : policy?.method === "security-key"
-                      ? "Use your wallet password and an enrolled security key."
-                      : policy
-                        ? "The saved copy is damaged."
-                        : "Use your password to open the encrypted copy on this device."
+                  : policy?.method === "quick"
+                    ? platformCredentials
+                      ? "Use your passkey or wallet password."
+                      : "Use your wallet password."
+                    : policy?.method === "passkey"
+                      ? "Use your native passkey to open this device’s copy."
+                      : policy?.method === "security-key"
+                        ? "Use your wallet password and an enrolled security key."
+                        : policy
+                          ? "The saved copy is damaged."
+                          : "Use your password to open the encrypted copy on this device."
                 : "Create a new account or bring an existing one to this device."}
             </p>
           </>
@@ -383,7 +389,7 @@ function AccountPanel({
         {panel === "home" &&
           (!account ? (
             <>
-              {easySetup && snapshot === null && (
+              {platformCredentials && snapshot === null && (
                 <button onClick={() => setPanel("easy-create")}>
                   <Plus />
                   Create Easy Wallet
@@ -410,7 +416,7 @@ function AccountPanel({
                 </button>
               )}
               <button
-                className={saved || easySetup ? "secondary" : undefined}
+                className={saved || platformCredentials ? "secondary" : undefined}
                 disabled={busy}
                 onClick={() => setup("create")}
               >
@@ -498,9 +504,30 @@ function AccountPanel({
                   <ChevronRight className="next" aria-hidden="true" />
                 </button>
               )}
+              {saved &&
+                ((platformCredentials && !policy) || policy?.method === "quick") && (
+                  <button
+                    className="secondary"
+                    aria-label="Quick unlock"
+                    aria-describedby="quick-status"
+                    onClick={() => {
+                      setNotice("")
+                      setPanel("quick")
+                      window.scrollTo(0, 0)
+                    }}
+                  >
+                    <Fingerprint />
+                    Quick unlock
+                    <span id="quick-status" className="siteCount">
+                      {policy ? "On" : "Off"}
+                    </span>
+                    <ChevronRight className="next" aria-hidden="true" />
+                  </button>
+                )}
               {inExtension &&
                 saved &&
                 (!policy ||
+                  policy.method === "quick" ||
                   policy.method === "security-key" ||
                   policy.access === "password-key") && (
                   <button
@@ -611,9 +638,10 @@ function AccountPanel({
             manage={home}
           />
         )}
-        {(((panel === "protect" || panel === "access") && book) ||
+        {(((panel === "protect" || panel === "access" || panel === "quick") && book) ||
           (panel === "saved" && !book)) && (
           <VaultForm
+            quickSettings={panel === "quick"}
             accessOnly={panel === "access"}
             book={book}
             snapshot={snapshot}

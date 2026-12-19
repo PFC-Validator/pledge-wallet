@@ -2,6 +2,17 @@
 
 Pledge creates a wallet from independent randomness or restores your existing recovery material. The unlock method protects the encrypted copy in this browser extension. A passkey alone cannot reconstruct the wallet, authorize a site or sign a transaction.
 
+## Quick unlock for password-protected wallets
+
+In Chromium, save a standard collection with **Wallet password**, then choose **Quick unlock** on Home. Enter the current wallet password and select **Enable quick unlock**. Follow the prompts to create and verify a platform passkey. Check that you can lock and reopen the same addresses with each button under **Unlock saved wallets**.
+
+- **Unlock with passkey** uses your provider’s verification, which can include Windows Hello, Touch ID or a device PIN. The provider must return WebAuthn PRF. If setup fails or you cancel, keep using the original password. An unused passkey may remain with your provider.
+- **Unlock with password** works independently, even if the device credential becomes unavailable. Anyone who can use either method can open every wallet in this copy. A provider may sync the passkey. Keep a strong, unique wallet password and a separate, tested backup.
+
+**Update saved wallets** needs the wallet password and keeps both methods. To return to password only, choose **Quick unlock → Disable quick unlock** and enter the password. Changing the wallet password also turns quick unlock off. You can enroll again. These settings affect only the last saved collection. Unsaved edits remain in the current session. Older copies keep their previous protection and your provider manages deletion of unused credentials.
+
+Quick unlock leaves seed generation and signing unchanged. It is unavailable for Easy Wallet, passkey-only and Password + YubiKey collections. Earlier extension versions cannot open a quick unlock copy. Disable it before downgrading.
+
 ## Easy Wallet
 
 **For small amounts only. Think coffee or dinner. Keep a house deposit and other significant funds elsewhere.** This is a software wallet. A compromised device or extension update can expose unlocked keys. A synced passkey also depends on the provider’s account recovery security. Use disposable wallets while testing.
