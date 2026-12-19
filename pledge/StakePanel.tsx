@@ -246,7 +246,8 @@ export function StakePanel({ account, back }: { account: Account; back: () => vo
         <strong>Pledge-2 · Test funds</strong>
       </div>
       <div className="sendCard">
-        <h2 ref={heading} tabIndex={-1}>
+        <h2 className="stakeHeading" ref={heading} tabIndex={-1}>
+          <img src="xluna.png" width={30} height={30} alt="" />
           {receipt
             ? "Transaction status"
             : review

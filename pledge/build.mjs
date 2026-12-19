@@ -65,6 +65,7 @@ const notices = await Promise.all(
 notices.push(await readFile("UR-NOTICE.txt", "utf8"))
 notices.push(
   "Token icons: Cosmos Chain Registry contributors, resized and packed as WebP thumbnails. " +
+    "xLUNA adapts terra2/images/luna.png with a blue wave and an X in the negative space. " +
     "https://github.com/cosmos/chain-registry/tree/e9e9013ad0a1cc7cd9f1d2c85da9079324c9f4cf " +
     "CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ . Project marks belong to their respective owners.",
 )

@@ -26,6 +26,7 @@ import { bankDirectory, bankMetadata, type Directory } from "./bankMetadata.ts"
 
 type Coin = ReturnType<typeof bankMetadata>
 function CoinLogo({ coin }: { coin: Coin }) {
+  if (coin?.xluna) return <img className="assetLogo" src="xluna.png" alt="" />
   if (coin?.pixels || !coin || coin.icon < 0) return <Logo pixels={coin?.pixels} />
   return (
     <svg

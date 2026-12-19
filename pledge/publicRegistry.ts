@@ -66,12 +66,12 @@ export function imageRef(uri: string, sha256: string) {
 // changes to extension CSP are needed, and a bad icon never hides the asset.
 function xlunaIcon(png: unknown) {
   const prefix = "data:image/png;base64,"
-  if (typeof png !== "string" || png.length !== 6086 || !png.startsWith(prefix)) return
+  if (typeof png !== "string" || png.length !== 6190 || !png.startsWith(prefix)) return
   try {
     const data = Uint8Array.from(atob(png.slice(prefix.length)), (c) => c.charCodeAt(0))
     if (
       bytesToHex(sha256(data)) ===
-      "9b7027b0467f050aa838df2ff674587cc25a401df65002ea91c5d63bec7c1913"
+      "296eeb2529079c9df9894a37b9aa84639b3b3becc69623460aecee11fe75bcea"
     )
       return data
   } catch {

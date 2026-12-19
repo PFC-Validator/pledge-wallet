@@ -9,7 +9,12 @@ const icons = {
   48: "icon48.png",
   128: "icon128.png",
 }
-export const staticAssets = ["wallet.html", "asset-icons.webp", ...Object.values(icons)]
+export const staticAssets = [
+  "wallet.html",
+  "asset-icons.webp",
+  "xluna.png",
+  ...Object.values(icons),
+]
 const files = new Set([
   ...staticAssets,
   "manifest.json",

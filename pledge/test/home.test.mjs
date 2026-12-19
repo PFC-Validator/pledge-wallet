@@ -976,7 +976,10 @@ test("Only the verified Pledge-2 xLUNA record can supply the pinned inline PNG",
     return parsed.rows[0]
   }
   const icon = record().inlineIcon
-  assert.equal(icon.length, 4547)
+  assert.equal(icon.length, 4624)
+  assert.deepEqual(Buffer.from(icon), readAsset("extension/xluna.png"))
+  assert.equal(bankMetadata(defaults[0], "uxluna", [])?.xluna, true)
+  assert.equal(bankMetadata(defaults[1], "uxluna", []), undefined)
   assert.equal(Buffer.from(icon).toString("base64"), png.split(",")[1])
   assert.equal(record("terra2").inlineIcon, undefined)
   assert.equal(record("pledge-2", "basic").inlineIcon, undefined)

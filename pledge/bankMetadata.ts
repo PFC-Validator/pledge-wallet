@@ -72,6 +72,7 @@ export function bankMetadata(
       name: "Liquid staked LUNA",
       decimals: 6,
       icon: -1,
+      xluna: true,
       pixels: undefined,
       source: "Built-in",
     }

@@ -52,6 +52,8 @@ On Terra, select **CW20**, paste a trusted token contract and choose **Load toke
 
 ## Bond LUNA and redeem xLUNA on Pledge-2
 
+The blue wave and gold X identify xLUNA. Bank checks the PNG embedded in the [verified Pledge-2 listing](registry/assets/pledge-2/README.md) against the reviewed image digest. The staking screens and offline Bank view use an identical bundled copy. Check the network and `uxluna` denomination before sending.
+
 Use a test account. Select **Pledge-2 → Bank → Stake xLUNA**. This checks the active software account and liquid staking pool with the Pledge-2 RPC. Each action pays the same account.
 
 - **Bond** exchanges LUNA for xLUNA. Review the estimated receipt, the minimum after 0.5% tolerance and the network fee. When the pool is empty, the screen shows the minimum first bond and how much xLUNA stays locked permanently. **Max** also leaves enough LUNA for one redemption and claim at the displayed fee schedule.

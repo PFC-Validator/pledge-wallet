@@ -46,12 +46,20 @@ try {
   await page.getByLabel("Active chain").selectOption("pledge-2")
   f.sender = await page.locator(".wallet .address").textContent()
   await button("Stake xLUNA").waitFor()
+  const checkIcon = async (parent) => {
+    const image = parent.locator('img[src="xluna.png"]')
+    await image.evaluate(async (el) => el.decode())
+    assert.equal(await image.evaluate((el) => el.naturalWidth), 96)
+    assert.ok(await image.isVisible())
+  }
+  await checkIcon(button("Stake xLUNA"))
   await inspect("stakeHome")
   for (const kind of ["bond", "redeem", "claim"]) {
     const count = f.sent.length
     f.empty = kind === "bond"
     await button("Stake xLUNA").press("Enter")
     await panel.getByText("Available in this account").waitFor()
+    await checkIcon(panel.getByRole("heading", { name: "Stake xLUNA" }))
     if (kind === "bond") {
       await click("Max")
       const amount = page.getByLabel(/Bond amount/)

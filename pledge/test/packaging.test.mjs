@@ -63,6 +63,7 @@ test("package output excludes unlisted files and refuses stale artifacts before 
     [
       "wallet.html",
       "asset-icons.webp",
+      "xluna.png",
       "icon16.png",
       "icon32.png",
       "icon48.png",
