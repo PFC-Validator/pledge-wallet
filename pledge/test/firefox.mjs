@@ -194,6 +194,22 @@ try {
   await click("Unlock account")
   await wait(() => ui("!!document.querySelector('.homeTabs')"), "wallet home")
   await ui("delete window.testPass")
+  // Keep the public portfolio smoke check independent of live RPC availability.
+  await ui(`window.savedSend = browser.runtime.sendMessage;
+    browser.runtime.sendMessage = m => m.kind === "portfolio"
+      ? Promise.resolve({error:true})
+      : window.savedSend.call(browser.runtime,m)`)
+  await click("Open portfolio")
+  await wait(
+    () =>
+      ui(
+        `document.querySelector(".portfolioDashboard")?.shadowRoot?.textContent.includes("Could not read")`,
+      ),
+    "portfolio error and retry",
+  )
+  await click("Wallet")
+  await ui("browser.runtime.sendMessage=window.savedSend; delete window.savedSend")
+  await wait(() => ui("!!document.querySelector('.homeTabs')"), "back from portfolio")
   if (process.env.PLEDGE_TEST_RPC === "1") {
     await wait(
       () => ui("document.querySelector('.homeTabs').innerText.includes('On-chain')"),

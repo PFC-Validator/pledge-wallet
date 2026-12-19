@@ -30,7 +30,7 @@ export function Creda(ctx: Context) {
     </Load>
   )
 }
-function PositionView({ p, a, c, refresh }: Context & { p: Position }) {
+function PositionView({ p, a, c, api, refresh }: Context & { p: Position }) {
   const [input, set] = useState(""),
     [review, show] = useState(false)
   const expired = useExpiry(),
@@ -62,7 +62,10 @@ function PositionView({ p, a, c, refresh }: Context & { p: Position }) {
             max="10000"
             value={p.supplied ? Number((max * 10000n) / p.supplied) : 0}
           />
-          {a === vault && max > 0n && (
+          {a === vault && !api.canReview("creda.v1") && (
+            <p>Withdrawal reviews are disabled in this network’s menu.</p>
+          )}
+          {a === vault && api.canReview("creda.v1") && max > 0n && (
             <>
               <label htmlFor="withdraw">Withdraw LUNA</label>
               <div className="field">
@@ -130,7 +133,7 @@ function PositionView({ p, a, c, refresh }: Context & { p: Position }) {
 }
 export function Liquid(ctx: Context) {
   if (!ctx.api.liquid) return <p>Liquid staking unavailable.</p>
-  if (!ctx.a) return <p>Watch an address to review a deposit.</p>
+  if (!ctx.a) return <p>Watch an address to see xLUNA balances.</p>
   return (
     <Load retry={ctx.refresh} read={() => ctx.api.balances(ctx.a, true)}>
       {(balances) => <Stake {...ctx} balances={balances} />}
@@ -167,7 +170,9 @@ function Stake({
       <Info name="Shares issued">{decimal(uint(pool.supply))} xLUNA</Info>
       <Info name="Wallet balance">{decimal(balances.luna)} LUNA</Info>
       <Info name="Shares held">{decimal(balances.xluna)} xLUNA</Info>
-      {!enabled ? (
+      {!api.canReview("xluna.v1") ? (
+        <p>Deposit reviews are disabled in this network’s menu.</p>
+      ) : !enabled ? (
         <p className="notice">Deposits unavailable. {pool.pause.reason}</p>
       ) : (
         <>

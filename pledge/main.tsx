@@ -1,3 +1,4 @@
+import { PortfolioPanel } from "./PortfolioPanel"
 import { StakePanel } from "./StakePanel"
 import { PairKeystone, DeviceExchange } from "./KeystonePanel"
 import type { KeystoneAccount, Signer } from "./keystone.ts"
@@ -114,6 +115,7 @@ type Panel =
   | "easy-access"
   | "vote"
   | "send"
+  | "portfolio"
   | "stake"
   | "bridge"
   | "swap"
@@ -545,6 +547,15 @@ function AccountPanel({
               </small>
             </>
           ))}
+        {panel === "portfolio" && account && inExtension && visible && actionChain && (
+          <PortfolioPanel
+            key={actionChain + display}
+            network={actionChain}
+            address={display}
+            tab={homeTab}
+            back={home}
+          />
+        )}
         {panel === "stake" &&
           focus === "pledge-2" &&
           account &&

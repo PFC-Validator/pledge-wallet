@@ -88,6 +88,7 @@ test("Pledge-2 menu preserves contract order and validates module and action pai
   assert.deepEqual(parseTabs(menu), { revision: 4, tabs: ["gov.v1", "bank.v1"] })
   for (const change of [
     { revision: 0 },
+    { revision: 0x100000000 },
     { lane: "pledge-3" },
     { chain_id: "phoenix-1" },
     { tabs: [] },

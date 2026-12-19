@@ -20,7 +20,7 @@ export const bundledTabs = {
   tabs: ["bank.v1", "gov.v1"] as Tab[],
 }
 
-export function parseTabs(wallet: unknown, host: Session["host"] = "pledge-2") {
+export function parseMenu(wallet: unknown, host: Session["host"] = "pledge-2") {
   const registry = registryFor(host)
   const data = wallet as {
     version: number
@@ -35,6 +35,7 @@ export function parseTabs(wallet: unknown, host: Session["host"] = "pledge-2") {
     data.chain_id !== registry.id ||
     data.lane !== registry.lane ||
     !Number.isSafeInteger(data.revision) ||
+    data.revision > 0xffffffff ||
     data.revision < 1 ||
     !Array.isArray(data.tabs) ||
     data.tabs.length < 1 ||
@@ -42,6 +43,7 @@ export function parseTabs(wallet: unknown, host: Session["host"] = "pledge-2") {
   )
     throw invalid
   const tabs: Tab[] = []
+  const actions = new Set<Tab>()
   for (const entry of data.tabs) {
     const q = entry?.query
     if (typeof q !== "string" || !Object.hasOwn(tabLabels, q) || tabs.includes(q))
@@ -52,9 +54,15 @@ export function parseTabs(wallet: unknown, host: Session["host"] = "pledge-2") {
       !(q === "xluna.v1" && entry.action === "deposit.v1")
     )
       throw invalid
+    if (entry.action != null) actions.add(q)
     tabs.push(q)
   }
-  return { revision: data.revision, tabs }
+  return { revision: data.revision, tabs, actions }
+}
+
+export function parseTabs(wallet: unknown, host: Session["host"] = "pledge-2") {
+  const { revision, tabs } = parseMenu(wallet, host)
+  return { revision, tabs }
 }
 
 export async function governance(

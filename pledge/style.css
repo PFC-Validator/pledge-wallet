@@ -1664,3 +1664,8 @@ details[open] > .tallyRow svg {
 .sendCard .stakeRecord { display:grid; gap:8px; border-top:1px solid var(--line); padding-top:12px }
 .stakeHeading { display:flex; align-items:center; gap:9px }
 .stakeHeading img, .bankActions img { flex:none }
+
+.homeTabs .portfolioEntry span {text-align:left}
+.actions[data-panel="home"] .portfolioEntry small {text-align:left;display:block;color:var(--muted);font-size:12px;font-weight:400}
+.walletPortfolio {display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.walletPortfolio .row .sub {width:auto}

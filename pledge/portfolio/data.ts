@@ -1,4 +1,5 @@
-import { rpc, liquidState } from "./rpc.ts"
+import { parseMenu } from "../walletTabs.ts"
+import { rpc, liquidState, type Read } from "./rpc.ts"
 import {
   address,
   creda,
@@ -35,8 +36,12 @@ type Proposal = {
 }
 // Each view gets a fresh pinned reader. No data or address crosses a
 // chain switch, a refresh or a change to the watched address.
-export async function snapshot(c: Chain, signal: AbortSignal) {
-  const { check, smart, balance, head, request, proposals, tally } = rpc(c, signal)
+export async function snapshot(c: Chain, signal: AbortSignal, read?: Read) {
+  const { check, smart, balance, head, request, proposals, tally } = rpc(
+    c,
+    signal,
+    read,
+  )
   const height = await head()
   async function pool() {
     if (c.demo)
@@ -67,14 +72,26 @@ export async function snapshot(c: Chain, signal: AbortSignal) {
     uint(params.min_initial_deposit)
     return { pool, params }
   }
-  // These are local watch-only views, independent of the extension's
-  // registry-driven transaction menu. A module probe never enables signing.
-  const tabs: Kind[] = ["bank.v1"]
-  if (c.home === "terra2") tabs.push("creda.v1", "tla.v1")
-  const liquid = await pool().catch(() => undefined)
+  // The only built-in menu is the offline example. A live registry must
+  // pass the same lane, version and action checks as the wallet home.
+  const menu = c.demo
+    ? {
+        revision: 0,
+        tabs: ["bank.v1", "creda.v1", "tla.v1", "xluna.v1", "gov.v1"] as Kind[],
+        actions: new Set<Kind>(["creda.v1", "xluna.v1"]),
+      }
+    : parseMenu(await smart(c.address, { wallet: {} }), c.home)
+  const liquid = menu.tabs.includes("xluna.v1")
+    ? await pool().catch(() => undefined)
+    : undefined
   signal.throwIfAborted()
-  if (liquid) tabs.push("xluna.v1")
-  tabs.push("gov.v1")
+  const tabs = menu.tabs.filter((tab) => {
+    if (tab === "xluna.v1") return !!liquid
+    if (tab === "creda.v1" || tab === "tla.v1") return c.home === "terra2"
+    return true
+  })
+  if (!tabs.length)
+    throw Error("No published portfolio pages are available on this network.")
   async function position(a: string): Promise<Position> {
     if (c.demo)
       return {
@@ -138,6 +155,8 @@ export async function snapshot(c: Chain, signal: AbortSignal) {
   return {
     height,
     tabs,
+    revision: menu.revision,
+    canReview: (tab: Kind) => tabs.includes(tab) && menu.actions.has(tab),
     liquid,
     position,
     balances,

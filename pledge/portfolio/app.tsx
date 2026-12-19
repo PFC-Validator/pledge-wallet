@@ -1,4 +1,4 @@
-import { createRoot } from "react-dom/client"
+import type { Read } from "./rpc.ts"
 import { useState, useRef } from "react"
 import {
   Layers,
@@ -53,34 +53,23 @@ function Overview({
         <p>Enter a public address to view balances. No recovery phrase is needed.</p>
       )}
       <div className="links">
-        {has("creda.v1") && (
-          <button onClick={() => choose("creda.v1")}>
-            <FolderOpen />
-            Creda positions
-            <ChevronRight />
-          </button>
-        )}
-        {has("xluna.v1") && (
-          <button onClick={() => choose("xluna.v1")}>
-            <Droplets />
-            Review an xLUNA deposit
-            <ChevronRight />
-          </button>
-        )}
-        {has("tla.v1") && (
-          <button onClick={() => choose("tla.v1")}>
-            <Coins />
-            TLA pools and rewards
-            <ChevronRight />
-          </button>
-        )}
-        {has("gov.v1") && (
-          <button onClick={() => choose("gov.v1")}>
-            <Landmark />
-            Recent proposals
-            <ChevronRight />
-          </button>
-        )}
+        {api.tabs.map((tab) => {
+          if (tab === "bank.v1") return null
+          const Icon = pages[tab][2]
+          const label = {
+            "creda.v1": "Creda positions",
+            "xluna.v1": "xLUNA balances and pool",
+            "tla.v1": "TLA pools and rewards",
+            "gov.v1": "Recent proposals",
+          }[tab]
+          return (
+            <button key={tab} onClick={() => choose(tab)}>
+              <Icon />
+              {label}
+              <ChevronRight />
+            </button>
+          )
+        })}
       </div>
     </>
   )
@@ -207,11 +196,21 @@ function Rewards({ a, refresh, api }: Context) {
     </Load>
   )
 }
-function Dashboard({ c }: { c: Chain }) {
-  const [a, watch] = useState(c.demo ? vault : ""),
+export function Dashboard({
+  c,
+  initialAddress = "",
+  initialTab,
+  read,
+}: {
+  c: Chain
+  initialAddress?: string
+  initialTab?: Kind
+  read?: Read
+}) {
+  const [a, watch] = useState(c.demo ? vault : initialAddress),
     [input, set] = useState(""),
     [error, fail] = useState("")
-  const [selected, select] = useState<Kind>(),
+  const [selected, select] = useState<Kind | undefined>(initialTab),
     [tick, update] = useState(0),
     [copied, copy] = useState(false)
   const editor = useRef<HTMLDetailsElement>(null)
@@ -312,7 +311,7 @@ function Dashboard({ c }: { c: Chain }) {
         )}
         {error && <p role="alert">{error}</p>}
       </div>
-      <Load key={tick} retry={refresh} read={(s) => snapshot(c, s)}>
+      <Load key={tick} retry={refresh} read={(s) => snapshot(c, s, read)}>
         {(api) => {
           const { height, tabs } = api
           const k = selected && tabs.includes(selected) ? selected : tabs[0]
@@ -360,7 +359,8 @@ function Dashboard({ c }: { c: Chain }) {
                     : c.name +
                       " · Block " +
                       height.toLocaleString("en-US") +
-                      " · Watch only"}
+                      " · Menu v" +
+                      api.revision}
                 </footer>
               </article>
             </>
@@ -370,7 +370,7 @@ function Dashboard({ c }: { c: Chain }) {
     </>
   )
 }
-function App() {
+export function App() {
   const [c, pick] = useState(choices[0]),
     [dark, setDark] = useState(matchMedia("(prefers-color-scheme: dark)").matches)
   return (
@@ -410,4 +410,3 @@ function App() {
     </div>
   )
 }
-createRoot(document.getElementById("root")!).render(<App />)
