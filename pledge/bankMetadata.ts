@@ -2,9 +2,9 @@ import { parsePage, type Session } from "./publicRegistry.ts"
 import { builtinDecimals, denoms } from "./bankAssets.ts"
 import { logos } from "./bankLogos.ts"
 import type { Profile } from "./balances.ts"
-import type { Token } from "./tokenStore.ts"
+import { thumbnail, type Token } from "./tokenStore.ts"
 
-type Listing = ReturnType<typeof parsePage>["rows"][number]
+type Listing = ReturnType<typeof parsePage>["rows"][number] & Pick<Token, "pixels">
 export type Directory = Map<string, Listing>
 
 // Read complete public pages at the same pinned height as the wallet menu.
@@ -32,7 +32,12 @@ export async function bankDirectory(
     const { rows, next } = parsePage(response, chain, false, 30)
     for (const row of rows) {
       if (result.has(row.denom)) throw Error("Duplicate verified asset.")
-      result.set(row.denom, row)
+      if (row.inlineIcon) {
+        const file = new File([row.inlineIcon], "xluna.png", { type: "image/png" })
+        const pixels = await thumbnail(file).catch(() => undefined)
+        signal.throwIfAborted()
+        result.set(row.denom, { ...row, pixels })
+      } else result.set(row.denom, row)
     }
     if (!next) return result
     if (cursors.has(next)) throw Error("Repeated page.")
@@ -103,7 +108,7 @@ export function bankMetadata(
     name,
     decimals,
     icon,
-    pixels: token?.pixels,
+    pixels: token?.pixels ?? approved?.pixels,
     source: token ? "Local" : approved ? "Registry" : "Built-in",
   }
 }

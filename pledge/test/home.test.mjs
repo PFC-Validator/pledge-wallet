@@ -950,3 +950,52 @@ test("remembered permissions match account, HTTPS origin and network details", (
     else delete globalThis.localStorage
   }
 })
+
+import { readFileSync as readAsset } from "node:fs"
+import { parsePage as parseAssets } from "../publicRegistry.ts"
+
+test("Only the verified Pledge-2 xLUNA record can supply the pinned inline PNG", () => {
+  const doc = JSON.parse(readAsset("../registry/assets/pledge-2/uxluna.json", "utf8"))
+  const png = doc.logo_URIs.png
+  function record(chain = "pledge-2", trust = "verified", data = doc) {
+    const row = {
+      trust,
+      approval: trust === "verified" ? fixture.approval : null,
+      entry: {
+        ...fixture.entry,
+        subject: { kind: "asset", chain_name: chain, id: data.base },
+        document: Buffer.from(JSON.stringify(data)).toString("base64"),
+      },
+    }
+    const parsed = parseAssets(
+      JSON.stringify({ listings: [row], next: null }),
+      chain,
+      true,
+    )
+    assert.equal(parsed.rows.length, 1)
+    return parsed.rows[0]
+  }
+  const icon = record().inlineIcon
+  assert.equal(icon.length, 4547)
+  assert.equal(Buffer.from(icon).toString("base64"), png.split(",")[1])
+  assert.equal(record("terra2").inlineIcon, undefined)
+  assert.equal(record("pledge-2", "basic").inlineIcon, undefined)
+  assert.equal(
+    record("pledge-2", "verified", {
+      ...doc,
+      base: "uother",
+      denom_units: [{ denom: "uother", exponent: 0 }, doc.denom_units[1]],
+    }).inlineIcon,
+    undefined,
+  )
+  for (const value of [
+    png.replace("iVBOR", "iVBOA"),
+    png.replace("iVBOR", "?????"),
+    png.replace("image/png", "image/svg+xml"),
+    png.repeat(2),
+  ]) {
+    const row = record("pledge-2", "verified", { ...doc, logo_URIs: { png: value } })
+    assert.equal(row.inlineIcon, undefined)
+    assert.equal(row.symbol, "xLUNA")
+  }
+})

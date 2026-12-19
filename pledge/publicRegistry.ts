@@ -1,3 +1,5 @@
+import { sha256 } from "@noble/hashes/sha2.js"
+import { bytesToHex } from "@noble/hashes/utils.js"
 import { bech32 } from "bech32"
 import { QueryClientImpl as Auth } from "cosmjs-types/cosmos/auth/v1beta1/query"
 import { registryFor } from "./registry-pin.ts"
@@ -59,6 +61,24 @@ export function imageRef(uri: string, sha256: string) {
     )
   return { uri, sha256: sha256.toLowerCase() }
 }
+// The registry stores this PNG in logo_URIs.png inside the asset document.
+// Only hand the reviewed bytes to the bitmap decoder. No network requests or
+// changes to extension CSP are needed, and a bad icon never hides the asset.
+function xlunaIcon(png: unknown) {
+  const prefix = "data:image/png;base64,"
+  if (typeof png !== "string" || png.length !== 6086 || !png.startsWith(prefix)) return
+  try {
+    const data = Uint8Array.from(atob(png.slice(prefix.length)), (c) => c.charCodeAt(0))
+    if (
+      bytesToHex(sha256(data)) ===
+      "9b7027b0467f050aa838df2ff674587cc25a401df65002ea91c5d63bec7c1913"
+    )
+      return data
+  } catch {
+    return
+  }
+}
+
 export function parsePage(
   raw: string,
   chain: string,
@@ -116,6 +136,15 @@ export function parsePage(
           doc.images.find((item: { png?: string }) => item?.png)?.png)
       return [
         {
+          inlineIcon:
+            trust === "verified" &&
+            chain === "pledge-2" &&
+            doc.base === "uxluna" &&
+            doc.type_asset === "sdk.coin" &&
+            doc.symbol === "xLUNA" &&
+            decimals === 6
+              ? xlunaIcon(png)
+              : undefined,
           png: typeof png === "string" && png.length <= 512 ? png : undefined,
           name: text(doc.name),
           symbol: text(doc.symbol, 40),
