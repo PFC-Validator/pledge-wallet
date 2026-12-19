@@ -3,13 +3,13 @@ import { ArrowUpRight } from "lucide-react"
 import { rpc } from "./registry-rpc.ts"
 import { balanceEndpoint } from "./balance-route.ts"
 import { ProposalList } from "./GovernancePanel"
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Plus, SlidersHorizontal, RefreshCw } from "lucide-react"
 import type { Account } from "./account.ts"
 import { registryFor } from "./registry-pin.ts"
 import { chains, openRegistry, type Session } from "./publicRegistry.ts"
 import { bundledTabs, parseTabs, tabLabels, type Tab } from "./walletTabs.ts"
-import { Balances, bankProfiles } from "./BalancePanel"
+import { Balances, bankProfiles, type BankSelection } from "./BalancePanel"
 
 // Only installed wallet components are available here. Local panels cannot
 // be selected or configured by a remote wallet menu.
@@ -139,11 +139,12 @@ export function HomeTabs({
   setSelection: (tab: Tab) => void
   companion?: Account
   account: Account
-  open: (panel: LocalPanel | "send" | "stake") => void
+  open: (panel: LocalPanel | "send" | "stake", selection?: BankSelection) => void
   panels: LocalPanel[]
   update: (next: LocalPanel[]) => void
   manage: () => void
 }) {
+  const activeLabels = useRef<BankSelection>(undefined)
   const [editing, setEditing] = useState(false)
   const [storageError, setStorageError] = useState(false)
   function change(key: LocalPanel) {
@@ -295,7 +296,7 @@ export function HomeTabs({
           {active && sendSource(account, focus) && (
             <div className="sendEntry">
               <div className="bankActions">
-                <button onClick={() => open("send")}>
+                <button onClick={() => open("send", activeLabels.current)}>
                   <ArrowUpRight /> Send tokens
                 </button>
                 {focus === "pledge-2" && (
@@ -310,6 +311,8 @@ export function HomeTabs({
             </div>
           )}
           <Balances
+            activeLabels={activeLabels}
+            send={(selection) => open("send", selection)}
             companion={companion}
             focus={focus}
             setFocus={setFocus}

@@ -192,7 +192,89 @@ try {
   await fill("confirm", password)
   await click("Encrypt and save")
   assert.equal(await home(), address)
+  const original = await stored()
+  await click("Change wallet password")
+  const next = randomUUID()
+  async function rotate(current, replacement, confirmation = replacement) {
+    await fill("current", current)
+    await fill("password", replacement)
+    await fill("confirm", confirmation)
+    await click("Change wallet password")
+  }
+  await page.setViewportSize({ width: 320, height: 800 })
+  await inspect("rotate")
+  await rotate(password, next, password)
+  await page.getByText("Passwords do not match.").waitFor()
+  await rotate(password, password)
+  await page.getByText(/Choose a different wallet password/).waitFor()
+  await rotate(randomUUID(), next)
+  await page.getByText(/Check your password/).waitFor()
+  assert.equal(await stored(), original)
+  await rotate(password, next)
+  assert.equal(await home(), address)
   const previous = await stored()
+  assert.notEqual(previous, original)
+  await open()
+  await fill("password", password)
+  await click("Unlock account")
+  await page.getByText(/Check your password/).waitFor()
+  password = next
+  await fill("password", password)
+  await click("Unlock account")
+  assert.equal(await home(), address)
+  await click("Change wallet password")
+  await page.getByLabel("Unlock method").selectOption("switch")
+  await inspect("migrate")
+  await page.getByRole("checkbox").check()
+  // A provider can create the credential yet decline to supply a PRF.
+  await page.evaluate(() => {
+    const credentials = navigator.credentials
+    const create = credentials.create.bind(credentials)
+    credentials.create = async (options) => {
+      credentials.create = create
+      const credential = await create(options)
+      credential.getClientExtensionResults = () => ({ prf: { enabled: false } })
+      return credential
+    }
+  })
+  await fill("password", password)
+  await click("Change protection")
+  await page.getByText(/doesn’t support WebAuthn PRF/).waitFor()
+  assert.equal(await stored(), previous)
+  await click("Cancel")
+  await click("Change wallet password")
+  await page.getByLabel("Unlock method").selectOption("switch")
+  await page.getByRole("checkbox").check()
+  await fill("password", password)
+  await click("Change protection")
+  assert.equal(await home(), address)
+  assert.equal(JSON.parse(await stored()).method, "passkey")
+  await open()
+  await click("Unlock with passkey")
+  assert.equal(await home(), address)
+  // Simulate another window replacing the snapshot before a password change.
+  const migrated = await stored()
+  const replace = (value) =>
+    page.evaluate(
+      (file) => localStorage.setItem("pledge-wallet.encrypted-collection.v1", file),
+      value,
+    )
+  await replace(previous)
+  await page.reload()
+  await click("Unlock saved wallets")
+  await fill("password", password)
+  await click("Unlock account")
+  await click("Change wallet password")
+  await replace(migrated)
+  await rotate(password, randomUUID())
+  await page.getByText(/saved copy changed/).waitFor()
+  assert.equal(await stored(), migrated)
+  await replace(previous)
+  await click("Cancel")
+  // Retire the disposable platform authenticator (including the failed PRF
+  // registration) before the independent multi-key migration scenario.
+  await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: native })
+  await page.setViewportSize({ width: 360, height: 800 })
   await click("Update saved wallets")
   await fill("current", randomUUID())
   await fill("password", password)
@@ -376,6 +458,7 @@ try {
   await click("Change protection")
   await page.getByText(/Could not unlock/).waitFor()
   assert.deepEqual(JSON.parse(await stored()), twice)
+  await key("internal")
   await fill("password", changedAgain)
   await click("Change protection")
   assert.equal(await home(), address)

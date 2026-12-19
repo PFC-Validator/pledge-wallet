@@ -22,13 +22,13 @@ for (const access of ["key", "password-key"]) {
   page.on("dialog", (d) => d.accept())
   const cdp = await context.newCDPSession(page)
   await cdp.send("WebAuthn.enable")
-  const add = async () =>
+  const add = async (transport = "usb") =>
     (
       await cdp.send("WebAuthn.addVirtualAuthenticator", {
         options: {
           protocol: "ctap2",
           ctap2Version: "ctap2_1",
-          transport: "usb",
+          transport,
           hasResidentKey: true,
           hasUserVerification: true,
           isUserVerified: true,
@@ -42,8 +42,8 @@ for (const access of ["key", "password-key"]) {
   const button = (name) => page.getByRole("button", { name, exact: true })
   const click = (name) => button(name).click()
   const check = () => page.locator('.easyPanel input[type="checkbox"]').check()
-  const filePassword = randomUUID(),
-    walletPassword = randomUUID()
+  const filePassword = randomUUID()
+  let walletPassword = randomUUID()
   const fill = (name, value) =>
     page.locator('[name="' + name + '"]').evaluate((field, v) => {
       field.value = v
@@ -175,6 +175,31 @@ for (const access of ["key", "password-key"]) {
     await presence(second, false)
     await presence(first, true)
     await unlock(0)
+    if (passwordMode) {
+      const next = randomUUID()
+      await click("Change wallet password")
+      await fill("current", walletPassword)
+      await fill("password", next)
+      await fill("confirm", next)
+      await click("Change wallet password")
+      await button("Verify other key").waitFor()
+      await presence(first, false)
+      await presence(second, true)
+      await click("Verify other key")
+      assert.equal(await address(), original)
+      const renewed = await record()
+      assert.equal(renewed.access, access)
+      assert.deepEqual(
+        renewed.slots.map((s) => s.id),
+        both.slots.map((s) => s.id),
+      )
+      assert.notEqual(renewed.salt, both.salt)
+      walletPassword = next
+      await presence(second, false)
+      await presence(first, true)
+      await click("Lock wallet")
+      await unlock(0)
+    }
     await click("Lock wallet")
     await presence(first, false)
     await presence(second, true)
@@ -246,10 +271,25 @@ for (const access of ["key", "password-key"]) {
     await setup()
     await click("Restore with YubiKey")
     assert.equal(await address(), original)
+    if (passwordMode) {
+      await add("internal")
+      await click("Change wallet password")
+      await page.getByLabel("Unlock method").selectOption("switch")
+      await fill("password", walletPassword)
+      await page.getByRole("checkbox").check()
+      await click("Change protection")
+      assert.equal(await address(), original)
+      assert.equal((await record()).method, "easy")
+      assert.equal((await record()).access, undefined)
+      await click("Lock wallet")
+      await click("Unlock saved wallets")
+      await click("Unlock with passkey")
+      assert.equal(await address(), original)
+    }
     await click("Easy Wallet recovery")
     await click("Reveal seed phrase")
     await check()
-    await enter()
+    if (!passwordMode) await enter()
     await click("Verify and reveal words")
     await list.first().waitFor()
     assert.ok(
