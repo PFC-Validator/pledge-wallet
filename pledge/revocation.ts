@@ -1,4 +1,5 @@
 type Port = chrome.runtime.Port
+export type Grants = Map<Port, Map<string, "read" | "review">>
 
 // Chrome may have closed the port before it delivers onDisconnect.
 export function postToPort(port: Port, message: unknown) {
@@ -11,7 +12,7 @@ export function postToPort(port: Port, message: unknown) {
 }
 
 export function revokeAll(
-  grants: Map<Port, Set<string>>,
+  grants: Grants,
   pending?: { decide: (accept: boolean) => void },
 ) {
   // Remove every grant before delivering any rejection or change notification.
@@ -21,17 +22,30 @@ export function revokeAll(
   for (const port of ports) postToPort(port, { changed: true })
 }
 
-export type SiteGrant = { origin: string; chainId: string; pages: number }
+export type SiteGrant = {
+  origin: string
+  chainId: string
+  pages: number
+  readOnly?: true
+}
 
-export function listGrants(grants: Map<Port, Set<string>>) {
+export function listGrants(grants: Grants) {
   const entries = new Map<string, SiteGrant>()
   for (const [port, ids] of grants) {
     const origin = port.sender!.origin!
-    for (const chainId of ids) {
+    for (const [chainId, access] of ids) {
       const key = origin + " " + chainId
       const grant = entries.get(key)
-      if (grant) grant.pages++
-      else entries.set(key, { origin, chainId, pages: 1 })
+      if (grant) {
+        grant.pages++
+        if (access === "review") delete grant.readOnly
+      } else
+        entries.set(key, {
+          origin,
+          chainId,
+          pages: 1,
+          ...(access === "read" ? { readOnly: true } : {}),
+        })
     }
   }
   return [...entries.values()]
@@ -39,7 +53,7 @@ export function listGrants(grants: Map<Port, Set<string>>) {
 
 // One row represents all open pages on this origin with this chain grant.
 export function revokeSite(
-  grants: Map<Port, Set<string>>,
+  grants: Grants,
   { origin, chainId }: Pick<SiteGrant, "origin" | "chainId">,
   pending?: { origin: string; chainId: string; decide: (accept: boolean) => void },
 ) {

@@ -1,7 +1,7 @@
 import { ChevronLeft, Globe, ShieldCheck } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react"
 import type { Mode, Permission } from "./accountPreferences.ts"
-import { builtins } from "./networks.ts"
+import { builtins, chainId, rehearsalId } from "./networks.ts"
 import type { SiteGrant } from "./revocation.ts"
 
 type Row = SiteGrant & { remembered: boolean }
@@ -64,8 +64,10 @@ export function SitePermissions({
         <code>{address}</code>
       </div>
       <p>
-        Connected sites can read your public address and key. Every signature requires
-        your approval.
+        {chainId === rehearsalId
+          ? "Connected sites can read your public address and key."
+          : "A connected site can read this account’s public address and key for any chain. Revoke all connections for that site to stop reads."}{" "}
+        Every signature requires your approval.
       </p>
       {setMode && (
         <label>
@@ -126,7 +128,9 @@ export function SitePermissions({
                 <div key={site.chainId} className="siteGrant">
                   <div>
                     <strong>
-                      {builtins.get(site.chainId)?.name ?? "Suggested network"}
+                      {site.readOnly
+                        ? "Read-only access"
+                        : (builtins.get(site.chainId)?.name ?? "Suggested network")}
                     </strong>
                     <code>{site.chainId}</code>
                     <small>

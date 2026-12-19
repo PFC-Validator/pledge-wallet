@@ -1,8 +1,20 @@
 import type { Account } from "./account.ts"
-import { builtins, suggestion, suggestionInfo, type Network } from "./networks.ts"
+import {
+  builtins,
+  canRequestAccount,
+  suggestion,
+  suggestionInfo,
+  type Network,
+  type SiteNetwork,
+} from "./networks.ts"
 
 export type Mode = "session" | "cold" | "hot"
-export type Permission = { origin: string; chainId: string; network?: Network }
+export type Permission = {
+  origin: string
+  chainId: string
+  network?: Network
+  readOnly?: true
+}
 export type Policy = { mode: Mode; remembered: Permission[] }
 export const sessionOnly: Policy = { mode: "session", remembered: [] }
 export const policyKey = (account: Account) =>
@@ -14,13 +26,14 @@ export function sameSite(a: Permission, b: Permission) {
 
 // Suggested networks are approved separately for each page. A chain ID
 // alone cannot carry an old connection over to different network details.
-export function remembers(policy: Policy, origin: string, network: Network) {
+export function remembers(policy: Policy, origin: string, network: SiteNetwork) {
   return (
     policy.mode === "hot" &&
     policy.remembered.some(
       (row) =>
         row.origin === origin &&
         row.chainId === network.id &&
+        !!row.readOnly === !!network.readOnly &&
         (network.custom
           ? JSON.stringify(row.network) === JSON.stringify(network)
           : !row.network),
@@ -35,6 +48,18 @@ function validated(row: Permission): Permission {
     new URL(origin).origin !== origin
   )
     throw Error()
+  // A read-only approval must never become a signing grant, even if a
+  // later build registers the same ID or the site suggests that network.
+  if (row.readOnly !== undefined) {
+    if (
+      row.readOnly !== true ||
+      network ||
+      !canRequestAccount(origin, chainId) ||
+      builtins.has(chainId)
+    )
+      throw Error()
+    return { origin, chainId, readOnly: true }
+  }
   if (network === undefined && builtins.has(chainId)) return { origin, chainId }
   if (
     !network ||

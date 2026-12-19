@@ -2,7 +2,7 @@ import { version } from "../package.json"
 import { maxMessageBytes, messageDoc } from "../adr36.ts"
 import {
   builtins,
-  explorerRead,
+  canRequestAccount,
   terraChain as terra,
   rehearsalId,
   suggestion,
@@ -39,7 +39,9 @@ import {
       features: [],
     }
   }
+  const reads = new Set()
   function clearSuggestions() {
+    reads.clear()
     for (const id of networks.keys()) if (!builtins.has(id)) networks.delete(id)
   }
   const pending = new Map()
@@ -130,9 +132,9 @@ import {
     active = true
   })
   async function getKey(id) {
-    if (!explorerRead(origin, id)) check(id)
+    if (!canRequestAccount(origin, id)) check(id)
     const key = await rpc("key", id)
-    if (id === terra && key.algo !== "secp256k1")
+    if (!canRequestAccount(origin, id) && id === terra && key.algo !== "secp256k1")
       throw Error("Terra requires a secp256k1 account.")
     return {
       ...key,
@@ -271,7 +273,7 @@ import {
         }
       }
     }
-    for (const id of unique) if (!explorerRead(origin, id)) check(id)
+    for (const id of unique) if (!canRequestAccount(origin, id)) check(id)
     return { supported: unique, skipped }
   }
   // Keplr clients may replace defaultOptions or write its nested sign preferences.
@@ -292,7 +294,10 @@ import {
     isPledgeWallet: true,
     async enable(ids) {
       const { supported, skipped } = checkIds(ids)
-      for (const id of supported) await enableChain(id)
+      for (const id of supported) {
+        await enableChain(id)
+        if (!networks.has(id)) reads.add(id)
+      }
       if (skipped.length) {
         unavailable.clear()
         for (const id of skipped) unavailable.add(id)
@@ -301,12 +306,14 @@ import {
     async disable(ids) {
       if (ids === undefined) {
         // Disconnect temporary reads too, without advertising a signing network.
-        ids = [...networks.keys()]
-        if (explorerRead(origin, rehearsalId)) ids.unshift(rehearsalId)
+        ids = [...reads, ...connecting.keys(), ...networks.keys()]
       }
       const { supported } = checkIds(ids)
       if (supported.has(terra)) unavailable.clear()
-      for (const id of supported) await rpc("disable", id)
+      for (const id of supported) {
+        await rpc("disable", id)
+        reads.delete(id)
+      }
     },
     getKey,
     signDirect,

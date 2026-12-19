@@ -333,8 +333,14 @@ try {
   await click("Reject and disconnect this site on cosmoshub-4")
   await revoke
   await wallet.clock.fastForward(30_001)
+  // The sample connection still permits reads, but Hub signing was revoked.
+  const hubKey1 = await page.evaluate(() => window.keplr.getKey("cosmoshub-4"))
+  assert.match(hubKey1.bech32Address, /^cosmos1/)
   await assert.rejects(
-    page.evaluate(() => window.keplr.getKey("cosmoshub-4")),
+    page.evaluate(
+      (address) => window.keplr.signArbitrary("cosmoshub-4", address, "no grant"),
+      hubKey1.bech32Address,
+    ),
     /enable/,
   )
   const again = page.evaluate(() => window.keplr.enable("cosmoshub-4"))
@@ -348,8 +354,14 @@ try {
     .waitFor()
   await click("Revoke https://example.invalid on cosmoshub-4")
   await click("Back")
+  // The sample connection still permits reads, but Hub signing was revoked.
+  const hubKey2 = await page.evaluate(() => window.keplr.getKey("cosmoshub-4"))
+  assert.match(hubKey2.bech32Address, /^cosmos1/)
   await assert.rejects(
-    page.evaluate(() => window.keplr.getKey("cosmoshub-4")),
+    page.evaluate(
+      (address) => window.keplr.signArbitrary("cosmoshub-4", address, "no grant"),
+      hubKey2.bech32Address,
+    ),
     /enable/,
   )
   assert.equal(
@@ -417,7 +429,7 @@ try {
   await page.reload()
   await assert.rejects(
     page.evaluate((id) => window.keplr.getKey(id), id),
-    /registered/,
+    /enable/,
   )
   console.log(
     "Release extension approved a custom chain, connected separately and verified the Amino vote and ADR-36 messages locally. Switching accounts disconnected both sites.",

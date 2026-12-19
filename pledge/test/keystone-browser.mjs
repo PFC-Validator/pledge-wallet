@@ -183,7 +183,12 @@ try {
   const key = () => site.evaluate(() => window.keplr.getKey("cosmoshub-4"))
   assert.equal((await key()).isKeystone, true)
   assert.equal((await key()).bech32Address, fixture.address)
-  await assert.rejects(site.evaluate(() => window.keplr.getKey("phoenix-1")))
+  assert.match(
+    await site.evaluate(
+      async () => (await window.keplr.getKey("phoenix-1")).bech32Address,
+    ),
+    /^terra1/,
+  )
   await assert.rejects(
     site.evaluate(
       (addr) => window.keplr.signArbitrary("cosmoshub-4", addr, "test"),
