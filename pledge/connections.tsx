@@ -13,7 +13,7 @@ import {
 import { useReviewReady } from "./reviewDecision"
 import { SignerRows, MemoRow } from "./ReviewRows.tsx"
 import { denoms } from "./bankAssets.ts"
-import { formatAmount } from "./balances.ts"
+import { defaults, formatAmount } from "./balances.ts"
 import { router, terraEntry, type SiteSwap } from "./siteSwap.ts"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { bech32 } from "bech32"
@@ -28,6 +28,7 @@ import {
   postToPort,
   revokeAll,
   revokeSite,
+  type Grants,
   type SiteGrant,
 } from "./revocation.ts"
 import type { DirectDraft } from "./transaction.ts"
@@ -35,7 +36,9 @@ import { reviewAmino, reviewMessage, verifyMessage } from "./amino.ts"
 import { chainAccount } from "./chainAccount.ts"
 import {
   networkFor,
-  explorerRead,
+  canRequestAccount,
+  builtins,
+  type SiteNetwork,
   rehearsalId,
   terraChain,
   suggestion,
@@ -55,7 +58,7 @@ type Request = DirectRequest & {
 }
 type Prompt = {
   remaining: () => number
-  network: Network
+  network: SiteNetwork
   method: Request["method"]
   chainId: string
   origin: string
@@ -72,6 +75,22 @@ type Prompt = {
       response?: Uint8Array
     },
   ) => void
+}
+
+// Read the selected account only. A known prefix changes the representation
+// of its public address, never the key, derivation path or signing rights.
+function publicAccount(account: Signer, id: string, suggested?: Network) {
+  const profile =
+    builtins.get(id) ?? suggested ?? defaults.find((p) => p.network.id === id)?.network
+  if (!profile) return account
+  const { prefix, words } = bech32.decode(account.address)
+  return prefix === profile.prefix
+    ? account
+    : { ...account, address: bech32.encode(profile.prefix, words) }
+}
+function connectedAccount(account: Signer | undefined, network: SiteNetwork) {
+  if (network.readOnly) return account && publicAccount(account, network.id)
+  return chainAccount(account, network)
 }
 
 function keyOf(account: Signer) {
@@ -100,7 +119,7 @@ export function useConnections(
   const [limits] = useState(() => promptLimits())
   const current = useRef(account)
   const pending = useRef<Prompt | undefined>(undefined)
-  const grants = useRef(new Map<Port, Set<string>>())
+  const grants = useRef<Grants>(new Map())
   const [prompt, setPrompt] = useState<Prompt>()
   const [expiredOrigin, setExpiredOrigin] = useState("")
   const [sites, setSites] = useState<(SiteGrant & { remembered: boolean })[]>([])
@@ -120,9 +139,9 @@ export function useConnections(
       showUntil(undefined)
     }
     const rows = listGrants(grants.current)
-    for (const { origin, chainId } of policy.current.remembered)
+    for (const { origin, chainId, readOnly } of policy.current.remembered)
       if (!rows.some((r) => r.origin === origin && r.chainId === chainId))
-        rows.push({ origin, chainId, pages: 0 })
+        rows.push({ origin, chainId, pages: 0, readOnly })
     setSites(
       rows.map((row) => ({
         ...row,
@@ -135,9 +154,9 @@ export function useConnections(
     clearConnections()
     return true
   }
-  function grant(port: Port, id: string) {
-    const ids = grants.current.get(port) ?? new Set<string>()
-    ids.add(id)
+  function grant(port: Port, id: string, readOnly = false) {
+    const ids = grants.current.get(port) ?? new Map<string, "read" | "review">()
+    ids.set(id, readOnly ? "read" : "review")
     grants.current.set(port, ids)
     if (policy.current.mode === "cold" && !deadline.current) {
       const remaining = reviewRemaining(30 * 60_000)
@@ -247,9 +266,8 @@ export function useConnections(
       account &&
       !blocked.current.has(account.address) &&
       waiting?.method === "enable" &&
-      !waiting.network.readOnly &&
       remembers(policy.current, waiting.origin, waiting.network) &&
-      chainAccount(account, waiting.network)
+      connectedAccount(account, waiting.network)
     )
       waiting.decide(true)
     if (!account || account.keystone || !inExtension) return
@@ -319,18 +337,38 @@ export function useConnections(
           }
           if (account && blocked.current.has(account.address))
             throw Error("Finish revoking site permissions in the wallet first.")
+          const active = grants.current.get(port)
+          const readable = canRequestAccount(origin, id)
+          // The browser binds the port to this origin and document. Only key
+          // reads use the site-wide grant. Never add the requested ID here.
+          if (readable && req.method === "key") {
+            if (!account || !active?.size) throw Error("Connect with enable() first.")
+            return send(keyOf(publicAccount(account, id, suggested.get(id))))
+          }
           if (
             account?.keystone &&
             (req.method === "suggest" || id !== account.keystone.chainId)
           )
             throw Error("Choose the paired Keystone network.")
           const adding = req.method === "suggest"
-          const view = explorerRead(origin, id)
-          if (view && req.method !== "enable" && req.method !== "key")
-            throw Error("The rehearsal explorer connection is read-only.")
-          const network = adding
+          const unregistered = !builtins.has(id) && !suggested.has(id)
+          if (adding && unregistered && active?.has(id))
+            throw Error(
+              "Disconnect the read-only connection before adding this network.",
+            )
+          const readOnly = readable && unregistered && req.method === "enable"
+          if (readOnly && active?.size && account) return send()
+          const network: SiteNetwork = adding
             ? suggestion(id, req.info)
-            : (view ?? networkFor(id, suggested.get(id)))
+            : readOnly
+              ? {
+                  id,
+                  name:
+                    defaults.find((p) => p.network.id === id)?.network.name ??
+                    "Unregistered chain",
+                  readOnly: true,
+                }
+              : networkFor(id, suggested.get(id))
           if (adding && suggested.has(id)) {
             if (JSON.stringify(suggested.get(id)) !== JSON.stringify(network))
               throw Error("Conflicting metadata for this chain.")
@@ -339,26 +377,26 @@ export function useConnections(
           }
           if (adding && suggested.size >= 64)
             throw Error("Too many networks for this page.")
-          const granted = grants.current.get(port)?.has(id)
+          const granted = active?.get(id)
           if (req.method === "enable" && granted) {
             send()
             return
           }
-          const signer = chainAccount(account, network)
+          const signer = connectedAccount(account, network)
           if (
             req.method === "enable" &&
-            !network.readOnly &&
             signer &&
             remembers(policy.current, origin, network)
           ) {
-            grant(port, id)
+            grant(port, id, network.readOnly)
             send()
             return
           }
           let review: Prompt["review"]
           let message: Prompt["message"]
           if (!adding && req.method !== "enable") {
-            if (!granted || !signer) throw Error("Connect with enable() first.")
+            if (network.readOnly || granted !== "review" || !signer)
+              throw Error("Connect with enable() first.")
             if (req.method === "key") {
               send(keyOf(signer))
               return
@@ -405,7 +443,8 @@ export function useConnections(
             review,
             message,
             rejectAndDisconnect() {
-              if (pending.current === next && approval) disconnectSite(next)
+              if (pending.current === next && approval)
+                disconnectSite({ origin, chainId: id })
             },
             decide(accept, options) {
               if (pending.current !== next) return
@@ -426,14 +465,14 @@ export function useConnections(
                 return send(undefined, "Wallet locked. Connect again.")
               if (expireGrants()) return send(undefined, "Account disconnected.")
               if (adding) {
-                if (current.current?.keystone)
+                if (network.readOnly || current.current?.keystone)
                   return send(undefined, "Keystone requires a built-in network.")
                 suggested.set(id, network)
                 send()
               } else if (approval) {
                 if (
                   account !== current.current ||
-                  !grants.current.get(port)?.has(req.chainId)
+                  grants.current.get(port)?.get(req.chainId) !== "review"
                 )
                   return send(undefined, "Account disconnected.")
                 try {
@@ -447,18 +486,21 @@ export function useConnections(
                     undefined,
                     "Finish revoking site permissions in the wallet first.",
                   )
-                if (!chainAccount(current.current, network))
+                if (!connectedAccount(current.current, network))
                   return send(undefined, "Choose a compatible account.")
                 if (
                   options?.remember &&
-                  !network.readOnly &&
                   policy.current.mode === "hot" &&
                   origin.startsWith("https://")
                 ) {
                   const permission: Permission = {
                     origin,
                     chainId: id,
-                    ...(network.custom ? { network } : {}),
+                    ...(network.readOnly
+                      ? { readOnly: true }
+                      : network.custom
+                        ? { network }
+                        : {}),
                   }
                   const remembered = policy.current.remembered.filter(
                     (r) => !sameSite(r, permission),
@@ -485,7 +527,7 @@ export function useConnections(
                   }
                   policy.current = next
                 }
-                grant(port, id)
+                grant(port, id, network.readOnly)
                 send()
               }
               followUpUntil = performance.now() + 30_000
@@ -615,10 +657,7 @@ export function Approval({
 }) {
   const [once, setOnce] = useState<Prompt>()
   const canRemember =
-    !prompt.network.readOnly &&
-    mode === "hot" &&
-    prompt.method === "enable" &&
-    prompt.origin.startsWith("https://")
+    mode === "hot" && prompt.method === "enable" && prompt.origin.startsWith("https://")
   const verify = prompt.review?.verify
   const [checked, setChecked] = useState<{ prompt: Prompt; height?: bigint }>()
   useEffect(() => {
@@ -660,7 +699,7 @@ export function Approval({
   }, [confirmation])
   const needsConfirmation = !!confirmation && confirmed !== confirmation
   const adding = prompt.method === "suggest"
-  const signer = chainAccount(account, network)
+  const signer = connectedAccount(account, network)
   if ((d || message) && !signer) return null
   const incompatible = account && !signer
   const target =
@@ -734,7 +773,7 @@ export function Approval({
           the chain ID, prefixes and currencies independently.
         </p>
       )}
-      {adding ? (
+      {adding && !network.readOnly ? (
         <dl>
           {[
             ["Chain ID", network.id],
@@ -926,10 +965,12 @@ export function Approval({
             </p>
           )}
           <p>
-            Share your address and public key with this page.{" "}
+            {canRequestAccount(prompt.origin, network.id)
+              ? "This site can read this account’s address and public key for any chain. "
+              : "Share your address and public key with this page. "}
             {network.readOnly
-              ? "Read-only access. This connection cannot sign transactions or messages. "
-              : "Each signature requires separate approval. "}
+              ? "Read-only access. This connection cannot sign transactions or messages. For unknown chains the wallet shares the address as shown. "
+              : "Signing requires a connection for that network and separate approval. "}
             {!canRemember &&
               mode !== "cold" &&
               signer &&

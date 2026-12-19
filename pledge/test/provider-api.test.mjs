@@ -290,7 +290,7 @@ test("release discovery excludes the shared rehearsal ID", async () => {
     Array.from(await window.keplr.getChainInfosWithoutEndpoints(), (x) => x.chainId),
     [terra, "cosmoshub-4"],
   )
-  await assert.rejects(window.keplr.enable(chain))
+  await assert.rejects(window.keplr.getOfflineSignerAuto(chain))
   await assert.rejects(
     window.keplr.experimentalSuggestChain({ ...info, chainId: chain }),
   )
@@ -350,25 +350,24 @@ test("ADR-36 provider takes a snapshot of bounded text or bytes before sending",
   assert.equal(requests.length, 3)
 })
 
-test("release shares rehearsal accounts only with the explorer and keeps signing disabled", async () => {
+test("release routes public account reads for HTTPS sites without adding signers", async () => {
   const release = await readFile(
     new URL("../dist/test/release.js", import.meta.url),
     "utf8",
   )
-  for (const origin of [
-    "https://ping.pledge.pfc.zone:8443",
-    "https://ping.pledge.pfc.zone.example.org",
-    "http://ping.pledge.pfc.zone",
-  ]) {
+  for (const origin of ["http://ping.pledge.pfc.zone"]) {
     const other = page({}, origin, release)
     await assert.rejects(other.window.pledgeWallet.enable(chain))
     await assert.rejects(other.window.pledgeWallet.getKey(chain))
     assert.equal(other.requests.length, 0)
   }
-  const { window, requests } = page({}, "https://ping.pledge.pfc.zone", release)
+  const { window, requests } = page({}, "https://another.invalid:8443", release)
   const wallet = window.pledgeWallet
-  await wallet.enable(chain)
+  await wallet.enable(terra)
   assert.equal((await wallet.getKey(chain)).bech32Address, "terra1test")
+  await wallet.getKey("sample-7")
+  await assert.rejects(wallet.getKey("not an ID"))
+  await assert.rejects(wallet.getOfflineSignerAuto("sample-7"))
   await assert.rejects(wallet.getOfflineSignerAuto(chain))
   assert.throws(() => wallet.getOfflineSignerOnlyAmino(chain))
   await assert.rejects(wallet.signAmino(chain, "terra1test", { chain_id: chain }))
@@ -379,6 +378,6 @@ test("release shares rehearsal accounts only with the explorer and keeps signing
   await wallet.disable(chain)
   assert.deepEqual(
     requests.map((r) => r.method),
-    ["enable", "key", "disable"],
+    ["enable", "key", "key", "disable"],
   )
 })

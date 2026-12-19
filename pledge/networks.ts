@@ -23,7 +23,7 @@ export interface Network {
   stakeCurrency: Currency
   feeCurrencies: Currency[]
   custom?: boolean
-  readOnly?: boolean
+  readOnly?: false
 }
 
 function builtin(id: string, name: string, hub = false): Network {
@@ -55,16 +55,27 @@ if (chainId)
 builtins.set(terraChain, builtin(terraChain, "Terra"))
 builtins.set(hubChain, builtin(hubChain, "Cosmos Hub", true))
 
-// A release can share a public account with the Pledge explorer after
-// approval. This network is never added to the signing network list.
-export function explorerRead(origin: string, id: string): Network | undefined {
-  if (
+// A chain ID is sufficient to request the current public account. It never
+// supplies signing metadata. The dedicated rehearsal build keeps its demo policy.
+export function canRequestAccount(origin: string, id: string) {
+  return (
     chainId !== rehearsalId &&
-    origin === "https://ping.pledge.pfc.zone" &&
-    id === rehearsalId
+    origin.startsWith("https://") &&
+    typeof id === "string" &&
+    /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(id)
   )
-    return { ...builtin(id, "Pledge rehearsal"), readOnly: true }
 }
+
+export type SiteNetwork =
+  | Network
+  | {
+      readOnly: true
+      id: string
+      name: string
+      custom?: never
+      coin?: never
+      denom?: never
+    }
 
 export function networkFor(id: string, suggested?: Network) {
   const network = builtins.get(id) ?? suggested

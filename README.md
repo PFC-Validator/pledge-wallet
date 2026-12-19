@@ -195,12 +195,12 @@ The inactivity timer also covers wallet creation, phrase recovery and unlocking 
 
 Start a connection from a click or keyboard action on the site. Automatic connection requests on page load are declined. After you approve a request, that page can ask for the next review within 30 seconds without another click. Each signature still requires your approval.
 
-On the first connection to an HTTPS site, choose how long it can read your public address and key.
+In the regular extension, an enabled HTTPS page can read the selected account’s public address and key for **any chain**. A site can link the same public key across networks. A read never selects another wallet or grants permission to sign. Choose how long the page can stay connected.
 
 - **Just this page** ends access when you leave or reload the page, lock or close the wallet, or switch accounts.
 - **Until revoked** is selected by default in Hot mode. It saves the exact HTTPS origin (including any nonstandard port), account and network in this browser profile. The site can reconnect after you unlock that account, even after a browser restart. A suggested network still needs approval on each page, and its details must match.
 
-Open **Home → Site permissions** to see saved and temporary permissions for the active account, including sites with no open pages. **Revoke** removes one network across all tabs, **Revoke this site** removes all its networks, and **Revoke all sites** clears the account's list. Each action ends the corresponding live connections. If storage fails, retry revocation before closing the wallet. Clearing extension data also removes saved permissions and may erase the wallet.
+Open **Home → Site permissions** to see saved and temporary permissions for the active account, including sites with no open pages. **Revoke** removes one network across all tabs, **Revoke this site** removes all its networks, and **Revoke all sites** clears the account's list. A site with another active connection can still read the account across chains. Revoke all of that site’s connections to end those reads. If storage fails, retry revocation before closing the wallet. Clearing extension data also removes saved permissions and may erase the wallet.
 
 Use **Site connections** on that screen to change the policy for this account. **Hot · remember sites** offers both durations. **Ask each session** requires approval for every page and network. **Cold · 30 minutes** also ends all connections 30 minutes after the first approval. Additional connections cannot extend that limit. The 15-minute idle lock can end access sooner. Changing policy removes all permissions for the account.
 
@@ -285,7 +285,9 @@ The dashboard currently builds secp256k1 transactions on Terra. A site must expl
 
 The release extension installs its provider on top-level HTTPS pages. Use `window.pledgeWallet` when another wallet owns the Keplr globals. Otherwise, `window.keplr` and the offline signer helpers are also available.
 
-For a network outside the built-in list, call `await wallet.experimentalSuggestChain(chainInfo)` before `enable`. Check the site, chain ID, address and validator prefixes, BIP44 coin type, staking currency and fees against independent network records. A suggestion applies only to this page connection and requires separate approval before sharing an account. The wallet ignores supplied endpoints. After navigation or wallet closure, suggest the chain again.
+For public account reads in the regular extension, call `enable` once on the page. For example, after `await wallet.enable("phoenix-1")`, call `await wallet.getKey("pledgeway-rehearsal-1")` directly. A known prefix changes only the address formatting. An unknown chain ID returns the selected address unchanged. Neither result establishes that the account can sign or receive funds on the requested network. Enabling an unregistered ID first creates a read-only connection.
+
+For signing on an eligible network outside the built-in list, call `await wallet.experimentalSuggestChain(chainInfo)` before `enable`. If you already connected read-only for that ID, disconnect it first. Check the site, chain ID, address and validator prefixes, BIP44 coin type, staking currency and fees against independent network records. A suggestion applies only to this page connection and requires separate approval before sharing an account. The wallet ignores supplied endpoints. After navigation or wallet closure, suggest the chain again.
 
 ```js
 const wallet = window.pledgeWallet ?? window.keplr

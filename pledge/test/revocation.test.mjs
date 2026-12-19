@@ -15,8 +15,14 @@ test("disconnect clears all site grants before notifying either site", () => {
     },
   }
   const grants = new Map([
-    [closed, new Set(["one"])],
-    [live, new Set(["one", "two"])],
+    [closed, new Map([["one", "read"]])],
+    [
+      live,
+      new Map([
+        ["one", "read"],
+        ["two", "review"],
+      ]),
+    ],
   ])
   revokeAll(grants, {
     decide(accepted) {
@@ -50,9 +56,15 @@ test("site revocation covers every matching tab and preserves other grants", () 
   const b = port("second")
   const c = port("other port", origin + ":8443")
   const grants = new Map([
-    [a, new Set(["phoenix-1", "cosmoshub-4"])],
-    [b, new Set(["phoenix-1"])],
-    [c, new Set(["phoenix-1"])],
+    [
+      a,
+      new Map([
+        ["phoenix-1", "review"],
+        ["cosmoshub-4", "review"],
+      ]),
+    ],
+    [b, new Map([["phoenix-1", "review"]])],
+    [c, new Map([["phoenix-1", "review"]])],
   ])
   const [site] = listGrants(grants)
   assert.deepEqual(site, { origin, chainId: "phoenix-1", pages: 2 })

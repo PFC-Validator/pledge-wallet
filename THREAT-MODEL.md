@@ -31,10 +31,14 @@ fields and messages are untrusted inputs.
   The user needs the chain ID, address and validator prefixes, coin type,
   staking currency and fee details to compare with independent records.
   A site cannot establish network identity by supplying a name or endpoint.
-- **Account sharing.** Connection approval gives one page access to the selected
-  public account for one chain. It must not expose other accounts or grant
-  signing authority. Navigation ends that page's grant. Disconnecting a site
-  for a chain revokes that permission across tabs for the origin. Account
+- **Account sharing.** In the regular extension, a connected HTTPS page can
+  read the selected public account for any valid chain ID. A site can correlate
+  addresses by public key. A known address prefix changes only the encoding.
+  Reads never derive a different account, register a network or enable signing.
+  Signing requests require their own network connection and review. Revoking
+  one network ends that connection across the origin’s tabs. The page can still
+  read the public account while another connection remains. Navigation ends
+  that page’s connections. Account
   changes, locking and wallet closure end live connections and pending approvals.
   **Just this page** and the session-only policy require approval on each new
   page. Cold mode and Keystone also revoke all grants 30 minutes after the
@@ -91,7 +95,7 @@ covers a subset of methods and transaction types.
 | Rehearsal | The separate rehearsal extension also runs on local HTTP demo pages. Multiple networks share the rehearsal chain ID `pledgeway-rehearsal-1`, so that ID cannot identify a unique destination network. Use test funds only. |
 
 The regular extension permits Pledge-2 signing only in the built-in Bank, Stake xLUNA, Governance and Swap panels.
-The shared rehearsal ID remains disabled for site requests, chain suggestions,
+Sites can read the public account for the shared rehearsal ID. That ID remains disabled for site signing requests, chain suggestions,
 manual signing and registry publication. Production Pledge signing requires
 a build with `PLEDGE_CHAIN_ID` set to a unique ID that the operator confirms
 and the deployment enforces. The standalone page supports account management and manual transaction export for the
