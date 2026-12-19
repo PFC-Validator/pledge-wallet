@@ -12,14 +12,14 @@ Run `npm run build` from `pledge/` and open `dist/portfolio.html`. To use a loca
 
 ## Watch a public address
 
-Choose **Terra** for mainnet or **Pledge-2** for the rehearsal network. The selected RPC sees your IP address. **Choose address** accepts a public `terra1…` address and shares it with that RPC for account queries. On Terra, **Watch PF Vault** selects the public vault. **Change address** lets you replace or clear the address. Switching networks discards the selection and any open reviews.
+Choose **Terra** for mainnet or **Pledge-2** for the rehearsal network. The selected RPC sees your IP address. **Choose address** accepts a public `terra1…` address and shares it with that RPC for account queries. **Watch PF Vault** selects the public vault on the chosen network. **Change address** lets you replace or clear the address. Switching networks discards the selection and any open reviews.
 
 Neither view requests a recovery phrase, signs or broadcasts. It does not save addresses. **Overview** shows total bank LUNA and, where supported, xLUNA. A total balance can include coins unavailable for spending.
 
 ## Read a snapshot
 
-- **Positions** on Terra shows Creda supply, debt, liquid vcaluna receipts and market liquidity. The estimated withdrawal limit is the smallest of supply, receipt value and contract cash. Debt or disabled withdrawals block review. For PF Vault, **Maximum** followed by **Review LUNA withdrawal** previews the unsigned CosmosMsg and DAO DAO custom action. Check liquidity and contract details independently before proposing anything to the DAO.
-- **Rewards** on Terra shows TLA gauge allocations. Watching an address adds pending rewards as reported by the staking contracts. A failed lookup appears as unavailable.
+- **Positions** on Terra and Pledge-2 shows Creda supply, debt, liquid vcaluna receipts and market liquidity. The estimated withdrawal limit is the smallest of supply, receipt value and contract cash. Debt or disabled withdrawals block review. For PF Vault, **Maximum** followed by **Review LUNA withdrawal** previews the unsigned CosmosMsg and DAO DAO custom action. Check liquidity and contract details independently before proposing anything to the DAO.
+- **Rewards** on Terra and Pledge-2 shows TLA gauge allocations. Watching an address adds pending rewards as reported by the staking contracts. A failed lookup appears as unavailable.
 - **Governance** shows up to twelve recent proposals. Expand one to inspect the vote shares, message types and affected contracts. The shares include abstentions. The Terra view also shows the Phoenix treasury’s native balance.
 - **xLUNA** appears after a compatible pool and its parameters respond. A missing or failed probe hides this view. A paused or disabled pool prevents review. Watch an address, enter LUNA and choose **Review deposit**. The unsigned message uses that address for both signer and recipient. Its minimum rounds up after a 0.5% tolerance, and its deadline is 20 blocks after the displayed snapshot. Check current rates, spendable funds and fees independently.
 
@@ -39,13 +39,15 @@ The [registry owner or chain authority](registry/README.md#permission-review) ca
 | --- | --- | --- |
 | `bank.v1` | Overview | None |
 | `gov.v1` | Governance | None |
-| `creda.v1` | Positions on Terra | `withdraw-dao.v1` for PF Vault |
-| `tla.v1` | Rewards on Terra | None |
+| `creda.v1` | Positions on Terra and Pledge-2 | `withdraw-dao.v1` for PF Vault |
+| `tla.v1` | Rewards on Terra and Pledge-2 | None |
 | `xluna.v1` | xLUNA with a compatible pool | `deposit.v1` |
 
 Omit the action to keep a page view-only. Unavailable modules are skipped. These actions grant no signing rights. The wallet’s separate **Stake xLUNA** flow is unchanged.
 
-### Example Terra menu at revision 1
+The messages below produced Terra revision 2 and Pledge-2 revision 3. Each publication affects the home tabs and portfolio together. Pledge-2 reads its own contracts even when they share addresses with Terra. Check the network before using an unsigned action.
+
+### [Terra mainnet publication](registry/deployments/phoenix-1-menu.json)
 
 ```json
 {"publish":{"expected_revision":1,"tabs":[
@@ -56,11 +58,13 @@ Omit the action to keep a page view-only. Unavailable modules are skipped. These
 ]}}
 ```
 
-### Example Pledge-2 menu at revision 1
+### [Pledge-2 publication](registry/deployments/pledge-2-menu-v3.json)
 
 ```json
-{"publish":{"expected_revision":1,"tabs":[
+{"publish":{"expected_revision":2,"tabs":[
   {"query":"bank.v1"},
+  {"query":"creda.v1","action":"withdraw-dao.v1"},
+  {"query":"tla.v1"},
   {"query":"xluna.v1","action":"deposit.v1"},
   {"query":"gov.v1"}
 ]}}

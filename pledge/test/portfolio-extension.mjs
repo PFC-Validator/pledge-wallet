@@ -37,6 +37,14 @@ try {
   let c = pledge,
     fixture = portfolioFixture(c, address)
   fixture.hasPool = true
+  fixture.menu.revision = 3
+  fixture.menu.tabs.splice(
+    1,
+    0,
+    { query: "creda.v1", action: "withdraw-dao.v1" },
+    { query: "tla.v1" },
+  )
+  fixture.emptyGauge = true
   const served = []
   await page.exposeFunction("portfolioRead", async ({ slug, path, tx }) => {
     assert.equal(slug, c.home)
@@ -62,16 +70,31 @@ try {
   assert.equal(await panel.getByTitle(address).count(), 1)
   assert.deepEqual(await panel.locator("nav button").allTextContents(), [
     "Overview",
+    "Positions",
+    "Rewards",
     "xLUNA",
     "Governance",
   ])
   await panel.getByText("xLUNA balances and pool").waitFor()
   await inspect("wallet")
+  await panel.getByText("Change address").click()
+  await button("Watch PF Vault").click()
+  await button("Positions").press("Enter")
+  await button("Maximum").click()
+  await button("Review LUNA withdrawal").click()
+  await panel.getByText(/Pledge-2 rehearsal · Use this action/).waitFor()
+  await page.setViewportSize({ width: 320, height: 720 })
+  await inspect("pledge-creda")
+  await button("Rewards").click()
+  await panel.getByText("1 gauge · Epoch 1").waitFor()
+  await panel.getByText(/bluechip · 0 pools/).click()
+  await panel.getByText("Pending rewards by asset").waitFor()
+  await inspect("pledge-tla")
   await button("xLUNA").click()
   await panel.getByText(/Deposits unavailable/).waitFor()
   fixture.menu = {
     ...fixture.menu,
-    revision: 3,
+    revision: 4,
     tabs: [{ query: "gov.v1" }, { query: "xluna.v1" }],
   }
   await button("Refresh chain data").click()

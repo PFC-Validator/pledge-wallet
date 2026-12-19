@@ -47,6 +47,7 @@ export function portfolioFixture(c, watched = vault) {
     hash: c.hash,
     checksum: c.checksum,
     hasPool: false,
+    emptyGauge: false,
     menu: {
       chain_id: c.id,
       lane: c.lane,
@@ -142,7 +143,11 @@ export function portfolioFixture(c, watched = vault) {
           ]
         else if (q.distributions && address === vault)
           data = [
-            { gauge: "bluechip", period: 1, assets: [{ asset, distribution: "0.25" }] },
+            {
+              gauge: "bluechip",
+              period: 1,
+              assets: state.emptyGauge ? [] : [{ asset, distribution: "0.25" }],
+            },
           ]
         else if (q.all_pending_rewards_detail?.address === vault && address === creda)
           data = [{ amount: "7" }]

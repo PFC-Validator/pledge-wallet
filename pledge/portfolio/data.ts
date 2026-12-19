@@ -85,11 +85,7 @@ export async function snapshot(c: Chain, signal: AbortSignal, read?: Read) {
     ? await pool().catch(() => undefined)
     : undefined
   signal.throwIfAborted()
-  const tabs = menu.tabs.filter((tab) => {
-    if (tab === "xluna.v1") return !!liquid
-    if (tab === "creda.v1" || tab === "tla.v1") return c.home === "terra2"
-    return true
-  })
+  const tabs = menu.tabs.filter((tab) => tab !== "xluna.v1" || !!liquid)
   if (!tabs.length)
     throw Error("No published portfolio pages are available on this network.")
   async function position(a: string): Promise<Position> {
@@ -102,7 +98,7 @@ export async function snapshot(c: Chain, signal: AbortSignal, read?: Read) {
         index: (3068055200687n * 10n ** 18n) / 2610620559309n,
         blocked: "",
       }
-    if (c.home !== "terra2") throw Error("Creda requires Phoenix.")
+    if (!tabs.includes("creda.v1")) throw Error("Creda is not on this menu.")
     await check(creda, "3995")
     const [p, markets, liquid, cash] = await Promise.all([
       smart<CredaAccount>(creda, { portfolio: { address: address(a) } }),
@@ -163,6 +159,9 @@ export async function snapshot(c: Chain, signal: AbortSignal, read?: Read) {
     gov,
     balance,
     tally,
-    rewards: (a: string) => rewards(c, a, { smart }),
+    async rewards(a: string) {
+      if (!tabs.includes("tla.v1")) throw Error("TLA is not on this menu.")
+      return rewards(c, a, { smart })
+    },
   }
 }

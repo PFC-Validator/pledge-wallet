@@ -159,7 +159,12 @@ function Rewards({ a, refresh, api }: Context) {
       {(gs) => (
         <>
           <Amount
-            label={gs.length + " gauges · Epoch " + (gs[0]?.period ?? "—")}
+            label={
+              gs.length +
+              (gs.length === 1 ? " gauge" : " gauges") +
+              " · Epoch " +
+              (gs[0]?.period ?? "—")
+            }
             value={String(gs.reduce((sum, g) => sum + g.assets.length, 0))}
             unit="pools"
           />
@@ -254,11 +259,7 @@ export function Dashboard({
           </span>
           <div>
             <b>
-              {a === vault && c.home === "terra2"
-                ? "PF Vault"
-                : a
-                  ? "Watched address"
-                  : "Watch an address"}
+              {a === vault ? "PF Vault" : a ? "Watched address" : "Watch an address"}
             </b>
             <small dir="ltr">{a ? short(a) : "Public balances only"}</small>
           </div>
@@ -303,9 +304,7 @@ export function Dashboard({
                 Watch address
               </button>
             </div>
-            {c.home === "terra2" && (
-              <button onClick={() => change(vault)}>Watch PF Vault</button>
-            )}
+            <button onClick={() => change(vault)}>Watch PF Vault</button>
             {a && <button onClick={() => change("")}>Clear address</button>}
           </details>
         )}

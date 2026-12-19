@@ -1,0 +1,30 @@
+{
+  "lane": "phoenix-1",
+  "chain_id": "phoenix-1",
+  "contract": "terra1zymz4ys6wnmhwa2939hfjd73qfsr8ccv9z50wrmpj8n2q02z397sjylq8f",
+  "publisher": "terra1hr7svdp2rga9vf3ry95sx7g5wyspgwmg94qac8",
+  "action": "publish",
+  "hash": "9C48B12C12DB55213156D5D20D245B0ED6460333D25CE3FD2BD207222F838857",
+  "height": "24263132",
+  "gas_used": "143800",
+  "fee_uluna": 5625,
+  "funds": [],
+  "initial_revision": 1,
+  "final_revision": 2,
+  "tabs": [
+    {
+      "query": "bank.v1"
+    },
+    {
+      "query": "creda.v1",
+      "action": "withdraw-dao.v1"
+    },
+    {
+      "query": "tla.v1"
+    },
+    {
+      "query": "gov.v1"
+    }
+  ],
+  "verified_height": "24263132"
+}

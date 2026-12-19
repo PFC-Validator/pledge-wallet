@@ -10,6 +10,10 @@ At block 24,257,188, [xLUNA](deployments/pledge-2-xluna.json) became a verified 
 
 The [Terra mainnet deployment](deployments/phoenix-1.json) uses code ID 4122 and the same v0.3.0 Wasm checksum. PFC is the owner and migration admin. At block 24,214,106 the contract started with Bank and Governance tabs, home name `terra2`, and an empty metadata directory at revision 0. At block 24,214,184, [one transaction](deployments/phoenix-1-assets.json) published the Terra chain record, 63 Cosmos Directory tokens, STRD, axlUSDC and 15 release records. These three batches advanced the mainnet directory to revision 3. Starting with 0.9.6 the extension uses the Terra contract for Terra tabs, token metadata and registry browsing.
 
+Wallet menu revision 2 keeps Bank and Governance on both networks. [Terra mainnet](deployments/phoenix-1-menu.json) added Creda positions with unsigned PF Vault withdrawal reviews and TLA rewards at block 24,263,132. [Pledge-2](deployments/pledge-2-menu.json) added xLUNA with unsigned deposit reviews at block 24,258,148. Both updates changed only the wallet menu.
+
+[Pledge-2 menu revision 3](deployments/pledge-2-menu-v3.json) added Creda and TLA at block 24,265,247. The wallet reads positions and rewards from Pledge-2 and allows unsigned PF Vault withdrawal reviews. Bank, xLUNA and Governance remain available. Terra stays at revision 2.
+
 | Query | Initial revision | Write message | Purpose |
 | --- | --- | --- | --- |
 | `{"wallet":{}}` | 1 | `publish` | Ordered wallet tabs and optional actions |

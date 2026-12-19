@@ -94,6 +94,12 @@ function PositionView({ p, a, c, api, refresh }: Context & { p: Position }) {
               ) : review && action ? (
                 <section className="review">
                   <h3>Unsigned DAO action</h3>
+                  {!c.demo && (
+                    <p className="notice">
+                      {c.home === "pledge-2" ? "Pledge-2 rehearsal" : "Terra mainnet"}
+                      {" · "}Use this action only on the selected network.
+                    </p>
+                  )}
                   <p>
                     Withdraw {input} LUNA to PF Vault. The DAO must approve execution.
                     Recheck liquidity before proposing. Network gas is separate.

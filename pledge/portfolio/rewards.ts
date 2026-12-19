@@ -18,7 +18,6 @@ export async function rewards(
       assets: [{ asset: { native: "uluna", cw20: "" }, distribution: "1" }],
       pending: [] as unknown[] | undefined,
     }))
-  if (c.home !== "terra2") throw Error("TLA requires Phoenix.")
   const addrs = Object.fromEntries(
     await smart<[string, string][]>(registry, { all_addresses: {} }),
   )
