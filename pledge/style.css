@@ -1391,6 +1391,14 @@ input[type="checkbox"] {
 .panelPicker .row span { flex: 1 1 120px; }
 .panelPicker .row + .row { border-top: 1px solid var(--line); padding-top: 8px; }
 .actions[data-panel="home"] .homeTabs .tabs button { flex: 1 0 auto; }
+.actions[data-panel="home"] .homeTabs .tabs:has(> :nth-child(5)) button {
+  flex: 1 0 calc(25% - 4px);
+  min-width: max-content;
+  font-size: 13px;
+}
+.actions[data-panel="home"] .homeTabs .tabs:has(> :nth-child(5)):not(:has(> :nth-child(7))) button {
+  flex-basis: calc(33.33% - 4px);
+}
 
 .proposalList, .govPanel, .govCard, .tally {display:grid;gap:10px;min-width:0}
 .proposalList .proposalRow {text-align:left;border-top:1px solid var(--line);border-radius:0;justify-content:space-between;gap:10px;padding-block:10px;line-height:1.45;font-size:14px}
@@ -1676,5 +1684,17 @@ details[open] > .tallyRow svg {
 
 .homeTabs .portfolioEntry span {text-align:left}
 .actions[data-panel="home"] .portfolioEntry small {text-align:left;display:block;color:var(--muted);font-size:12px;font-weight:400}
-.walletPortfolio {display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.walletPortfolio {display:grid;min-width:0;grid-template-columns:minmax(0,1fr)}
 .walletPortfolio .row .sub {width:auto}
+.actions[data-panel="home"] .homeTabs button.portfolioEntry {
+  background:linear-gradient(105deg,#eef0ff,#e4edff);
+  color:#20265a;
+  padding:12px;
+  border:1px solid #d4dbf4;
+  border-radius:12px;
+  gap:10px;
+}
+.actions[data-panel="home"] .portfolioEntry > svg:first-child {
+  width:36px;height:36px;padding:7px;background:#fff;border-radius:10px;
+}
+.actions[data-panel="portfolio"] { gap: 4px }

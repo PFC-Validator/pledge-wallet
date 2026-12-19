@@ -340,7 +340,7 @@ Open `pledge/dist/pledge-wallet.html` directly in a modern browser. You can copy
 
 ### Watch-only portfolio
 
-In the Chrome or Firefox extension, select **Terra** or **Pledge-2** and choose **Open portfolio**. The dashboard starts with your current public address when compatible. Account queries share that address with the network’s RPC. **Change address** affects only the watch view. Choose **Wallet** to return. The network’s wallet registry sets the available pages and unsigned reviews.
+In the Chrome or Firefox extension, select **Terra** or **Pledge-2** and choose **Open portfolio**. On networks that publish them, **Creda**, **TLA** and **xLUNA** also open their portfolio pages directly. The overview chart compares wallet LUNA and LUNA supplied to Creda at one block. Borrowed LUNA and xLUNA are separate. The dashboard starts with your current public address when compatible. Account queries share that address with the network’s RPC. **Change address** affects only the watch view. Choose **Wallet** to return. The network’s wallet registry sets the available pages and unsigned reviews.
 
 For the standalone dashboard, open `pledge/dist/portfolio.html` or run `npm run portfolio` from `pledge/` and visit [the dashboard](http://127.0.0.1:4174/). Start with the offline example. Choosing Terra or Pledge-2 connects to that network’s RPC. Watch a public address to see its balances, then explore [positions, rewards, governance and unsigned reviews](PORTFOLIO.md). The standalone dashboard has no access to your wallet accounts or signing controls.
 

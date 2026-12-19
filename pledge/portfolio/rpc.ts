@@ -47,10 +47,14 @@ export function rpc(c: Chain, signal: AbortSignal, read?: Read) {
       tally.abstainCount,
     ].map(uint)
     const total = counts.reduce((a, b) => a + b, 0n)
-    return counts.map((n, i) => ({
-      name: ["Yes", "No", "No with veto", "Abstain"][i],
-      share: total ? (Number((n * 10000n) / total) / 100).toFixed(2) + "%" : "—",
-    }))
+    return counts.map((n, i) => {
+      const percent = total ? Number((n * 10000n) / total) / 100 : undefined
+      return {
+        name: ["Yes", "No", "No with veto", "Abstain"][i],
+        percent,
+        share: percent === undefined ? "—" : percent.toFixed(2) + "%",
+      }
+    })
   }
   async function proposals() {
     const { proposals } = await new Gov(transport).Proposals(

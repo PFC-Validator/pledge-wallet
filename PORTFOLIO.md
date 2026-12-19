@@ -2,7 +2,11 @@
 
 ## Open in the wallet
 
-In the unlocked Chrome or Firefox extension, select **Terra** or **Pledge-2**, then choose **Open portfolio**. The dashboard starts with your current public address when compatible. This allows the selected RPC to see that address for account queries, even if Bank balance lookups are off. Changing the watched address leaves the active wallet unchanged. Choose **Wallet** to close the view. To change networks, return to the wallet first.
+In the unlocked Chrome or Firefox extension, select **Terra** or **Pledge-2**, then choose **Open portfolio**. The overview starts with your current public address when compatible. Opening a portfolio page shares that address with the selected RPC for account queries, even if Bank balance lookups are off.
+
+On networks that publish them, **Creda**, **TLA** and **xLUNA** in the wallet open those portfolio views directly. The chart compares bank LUNA with LUNA supplied to Creda at one block. It excludes debt, receipt tokens and xLUNA. If the Creda lookup fails, you can still view bank LUNA without an allocation chart.
+
+Changing the watched address leaves the active wallet unchanged. Choose **Change address → Use wallet address** to return to it. Choose **Wallet** to close the view. To change networks, return to the wallet first.
 
 ## Open the standalone page
 
