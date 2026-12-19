@@ -100,8 +100,8 @@ test("Pledge-2 checks the anchor and registry code before querying a compatible 
   const view = await open()
   assert.deepEqual(view.tabs, ["bank.v1", "xluna.v1", "gov.v1"])
   assert.equal(view.liquid.pool.pause.paused, true)
-  await assert.rejects(view.position(vault), /requires Phoenix/)
-  await assert.rejects(view.rewards(vault), /requires Phoenix/)
+  await assert.rejects(view.position(vault), /not on this menu/)
+  await assert.rejects(view.rewards(vault), /not on this menu/)
   assert.deepEqual(await view.balances(vault, true), {
     luna: 12000000n,
     xluna: 3000000n,
@@ -124,13 +124,13 @@ test("Terra positions, TLA, governance and tallies use one pinned reader", async
   await assert.rejects(view.gov(), { name: "AbortError" })
 })
 
-test("published pages keep their order, supported lanes and explicit review actions", async (t) => {
+test("published pages keep their order and explicit review actions", async (t) => {
   const state = mockRpc(t, lane)
   const open = () => snapshot(lane, new AbortController().signal)
   state.hasPool = true
   state.menu.tabs = [{ query: "gov.v1" }, { query: "tla.v1" }, { query: "bank.v1" }]
   const first = await open()
-  assert.deepEqual(first.tabs, ["gov.v1", "bank.v1"])
+  assert.deepEqual(first.tabs, ["gov.v1", "tla.v1", "bank.v1"])
   assert.equal(first.revision, 2)
   assert.ok(!state.calls.some((path) => path.endsWith("/Pool")))
   state.menu.tabs = [{ query: "xluna.v1" }]
@@ -142,7 +142,7 @@ test("published pages keep their order, supported lanes and explicit review acti
   state.hasPool = false // mock module is now unavailable
   await assert.rejects(open(), /No published portfolio pages/)
   state.menu.tabs = [{ query: "creda.v1", action: "withdraw-dao.v1" }]
-  await assert.rejects(open(), /No published portfolio pages/)
+  assert.equal((await open()).canReview("creda.v1"), true)
 })
 test("a missing, invalid or wrong-lane menu never enables a default portfolio", async (t) => {
   const state = mockRpc(t, phoenix)
@@ -161,6 +161,23 @@ test("a missing, invalid or wrong-lane menu never enables a default portfolio", 
     state.menu = replacement
     await assert.rejects(open(), /Unsupported wallet menu/)
   }
+})
+
+test("Pledge-2 reads Creda and TLA locally and can show empty gauges", async (t) => {
+  const state = mockRpc(t, lane)
+  state.menu.tabs = [{ query: "creda.v1" }, { query: "tla.v1" }]
+  state.emptyGauge = true
+  const view = await snapshot(lane, new AbortController().signal, (path) =>
+    portfolioRelay(lane.home, path),
+  )
+  assert.deepEqual(view.tabs, ["creda.v1", "tla.v1"])
+  assert.equal(view.canReview("creda.v1"), false)
+  assert.equal((await view.position(vault)).supplied, 1000000n)
+  const [gauge] = await view.rewards(vault)
+  assert.deepEqual(gauge.assets, [])
+  assert.deepEqual(gauge.pending, [{ amount: "7" }])
+  state.receipt = vault
+  await assert.rejects(view.position(vault), /receipt contract mismatch/)
 })
 
 for (const c of profiles) {
