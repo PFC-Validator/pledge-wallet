@@ -1478,15 +1478,23 @@ details[open] > .tallyRow svg {
 .amount .assetLogo,.amount .tokenLogo {width:26px;height:26px;flex:none;border-radius:50%}
 .amount .tokenLogo canvas {width:100%;height:100%}
 .amount .tokenLogo svg {width:17px;height:17px}
-.bankCoin {display:grid;grid-template-columns:32px minmax(0,1fr) 34px;gap:10px;align-items:center;text-align:left;overflow-wrap:anywhere;border-top:1px solid var(--line);padding:10px 0}
+.bankCoin {display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:8px;align-items:center;text-align:left;overflow-wrap:anywhere;border-top:1px solid var(--line);padding:10px 0}
 .bankCoin .assetLogo,.bankCoin .tokenLogo {width:32px;height:32px}
 .bankCoin b {font-variant-numeric:tabular-nums;font-size:15px}
 .bankCoin small,.bankNative,.bankHeight {margin:0;color:var(--muted);text-align:left}
-.amount .bankNative {margin:0 0 10px 2px}
+.nativeActions,.coinActions {display:flex;align-items:center;gap:4px;justify-content:flex-end}
+.coinActions {display:grid;grid-template-columns:auto auto}
+.coinActions [role=status] {grid-column:1 / -1;max-width:80px}
+.nativeActions {gap:10px;margin:0 0 6px;overflow-wrap:anywhere;justify-content:space-between}
+.actions[data-panel="home"] .amount button.sub.sendCoin {width:40px;min-width:40px;min-height:40px;height:40px;justify-content:center;padding:0;color:var(--accent);background:#eef0ff;border-radius:50%}
+.actions[data-panel="home"] .amount button.sub.sendCoin:hover {background:#dfe4ff}
+.sendIdentity {display:flex;align-items:center;gap:9px;min-width:0}
+.sendIdentity .assetLogo,.sendIdentity .tokenLogo {width:32px;height:32px;flex:none}
+.sendIdentity small {display:block}
 .amount .bankHeight {font-size:11px;overflow-wrap:anywhere}
-.actions[data-panel="home"] .bankCoin button.sub {width:34px;height:36px;min-height:36px;justify-content:center;padding:0;color:var(--muted)}
+.actions[data-panel="home"] .coinActions button.sub {width:34px;height:36px;min-height:36px;justify-content:center;padding:0;color:var(--muted)}
 .actions[data-panel="home"] .bankCoin small {text-align:left}
-.actions[data-panel="home"] .bankNative {text-align:right}
+.actions[data-panel="home"] .bankNative {text-align:left}
 
 .activeChain {width:auto;max-width:52%;font-weight:650;min-height:38px;padding:6px 10px}
 .chainContext {margin:0;overflow-wrap:anywhere;text-align:left}

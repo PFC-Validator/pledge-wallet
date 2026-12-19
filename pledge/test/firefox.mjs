@@ -165,6 +165,25 @@ try {
     () => ui("document.body.innerText.includes('Wallets encrypted and saved')"),
     "encrypted wallet",
   )
+  await click("Change wallet password")
+  await wait(
+    () => ui("!!document.querySelector('input[name=current]')"),
+    "current password",
+  )
+  assert.equal(await ui("!!document.querySelector('.vault select')"), false)
+  await ui(`(()=>{
+    document.querySelector('input[name=current]').value=window.testPass
+    window.testPass=crypto.randomUUID()
+    for (const name of ["password","confirm"]) document.querySelector("input[name="+name+"]").value=window.testPass
+    window.savedConfirm=window.confirm
+    window.confirm=()=>true
+  })()`)
+  await click("Change wallet password")
+  await wait(
+    () => ui("document.body.innerText.includes('Wallet password changed')"),
+    "password rotation",
+  )
+  await ui("window.confirm=window.savedConfirm;delete window.savedConfirm")
   await click("Lock wallet")
   await click("Unlock saved wallets")
   await wait(

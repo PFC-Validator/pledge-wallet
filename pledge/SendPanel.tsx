@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { ChevronLeft, Copy, RefreshCw } from "lucide-react"
 import type { Account } from "./account.ts"
+import { CoinLogo, type BankSelection } from "./BalancePanel"
+import { bankMetadata } from "./bankMetadata.ts"
 import { formatAmount } from "./balances.ts"
 import { MemoRow, SignerRows } from "./ReviewRows.tsx"
 import { useReviewReady } from "./reviewDecision.ts"
@@ -20,13 +22,26 @@ type Review = Awaited<ReturnType<typeof prepareSend>>
 export function SendPanel({
   account,
   slug,
+  selection,
   back,
 }: {
   account: Account
   slug: string
+  selection?: BankSelection
   back: () => void
 }) {
   const source = sendSource(account, slug)
+  const matches =
+    !selection || (selection.owner === account.address && selection.slug === slug)
+  const preferred = selection?.denom
+  function chooseBank(coins: SendAsset[]) {
+    const next = preferred ? coins.find((coin) => coin.id === preferred) : coins[0]
+    choose(next)
+    if (preferred && !next)
+      setError(
+        "That token is no longer spendable in this account. Refresh or select another token.",
+      )
+  }
   const [bank, setBank] = useState<SendAsset[]>([])
   const [mode, setMode] = useState<"bank" | "cw20">("bank")
   const [contract, setContract] = useState("")
@@ -70,6 +85,7 @@ export function SendPanel({
     }
   }
   function load() {
+    if (!matches || !source) return
     choose()
     if (!cw20) setBank([])
     void run(
@@ -85,7 +101,7 @@ export function SendPanel({
           const coins = await bankAssets(account, slug, signal)
           if (signal.aborted) return
           setBank(coins)
-          choose(coins[0])
+          chooseBank(coins)
         }
       },
     )
@@ -103,8 +119,26 @@ export function SendPanel({
     const timer = setInterval(() => tick((n) => n + 1), 1000)
     return () => clearInterval(timer)
   }, [review, receipt])
-  if (!source) return <button onClick={back}>Back to Bank</button>
+  if (!source || !matches) return <button onClick={back}>Back to Bank</button>
   const n = source.profile.network
+  // Labels can come from the user. They must never enter the signing payload.
+  const labelFor = (id: string) =>
+    bankMetadata(source.profile, id, selection?.local ?? [], selection?.assets)
+  const label = asset?.kind === "bank" ? labelFor(asset.id) : undefined
+  const identity = label && (
+    <div className="sendIdentity">
+      <CoinLogo coin={label} />
+      <div>
+        <b>
+          <bdi>{label.symbol}</bdi> · <bdi>{label.name}</bdi>
+        </b>
+        <small>
+          {label.source}
+          {label.source === "Local" && " · Check the bank denom"}
+        </small>
+      </div>
+    </div>
+  )
   const feeText = (amount: string) =>
     formatAmount(amount, n.stakeCurrency.coinDecimals) + " " + n.stakeCurrency.coinDenom
   const seconds = review ? Math.max(0, Math.ceil(review.remaining() / 1000)) : 0
@@ -170,6 +204,8 @@ export function SendPanel({
         {receipt && review ? (
           <>
             <strong role="status">{receipt.message}</strong>
+            {identity}
+            {label && <code>{review.asset.id}</code>}
             <b>
               {formatAmount(review.amount, review.asset.decimals)} {review.asset.symbol}
             </b>
@@ -195,6 +231,7 @@ export function SendPanel({
           </>
         ) : review ? (
           <>
+            {identity}
             <strong className="sendTotal">
               {formatAmount(review.amount, review.asset.decimals)}{" "}
               <bdi>{review.asset.symbol}</bdi>
@@ -304,7 +341,8 @@ export function SendPanel({
                     onClick={() => {
                       if (mode !== kind) {
                         setMode(kind)
-                        choose(kind === "bank" ? bank[0] : undefined)
+                        if (kind === "bank") chooseBank(bank)
+                        else choose()
                       }
                     }}
                   >
@@ -346,14 +384,22 @@ export function SendPanel({
                 Bank token
                 <select
                   disabled={!!busy}
-                  value={asset?.id}
+                  value={asset?.id ?? ""}
                   onChange={(e) => choose(bank.find((a) => a.id === e.target.value))}
                 >
-                  {bank.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.symbol === "base units" ? a.id : a.symbol + " · " + a.id}
+                  {!asset && (
+                    <option value="" disabled>
+                      Select a bank token
                     </option>
-                  ))}
+                  )}
+                  {bank.map((a) => {
+                    const name = labelFor(a.id)
+                    return (
+                      <option key={a.id} value={a.id}>
+                        {name ? name.symbol + " · " + name.name + " · " + a.id : a.id}
+                      </option>
+                    )
+                  })}
                 </select>
               </label>
             ) : !busy && !error ? (
@@ -368,12 +414,26 @@ export function SendPanel({
             {asset && (
               <>
                 <div className="sendBalance">
+                  {identity}
                   <small>Available in this account</small>
                   <strong>
                     {formatAmount(asset.balance, asset.decimals)}{" "}
                     <bdi>{asset.symbol}</bdi>
                   </strong>
                   <code>{asset.id}</code>
+                  {label &&
+                    (label.symbol !== asset.symbol ||
+                      label.decimals !== asset.decimals) && (
+                      <small>
+                        {asset.symbol === "base units"
+                          ? "Enter whole base units. Bank’s display decimals don’t apply to transfers."
+                          : "Enter the amount in " +
+                            asset.symbol +
+                            " (" +
+                            asset.decimals +
+                            " decimals). Bank labels don’t change transfer units."}
+                      </small>
+                    )}
                   {cw20 && (
                     <small>Contract-reported token · {asset.decimals} decimals</small>
                   )}

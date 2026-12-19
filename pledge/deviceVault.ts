@@ -12,6 +12,7 @@ import {
   lockAll,
   maxBackupSize,
   restoreCollection,
+  saveCollection,
   type Collection,
 } from "./account.ts"
 import { passwordKey } from "./vault.ts"
@@ -268,7 +269,8 @@ async function authenticate(
     const key = await deriveWrapping(kind, salt, info, base, secret, easy)
     const root = await unwrap(wrapped, key)
     const renewed =
-      renewal && (await deriveWrapping(kind, renewal.salt, info, renewal.base, secret))
+      renewal &&
+      (await deriveWrapping(kind, renewal.salt, info, renewal.base, secret, easy))
     const book = await read(copy, root)
     return {
       book,
@@ -355,9 +357,24 @@ async function rotateSaved(
   signal: AbortSignal,
 ) {
   signal.throwIfAborted()
-  const saved = await read(parse(file), root)
+  const copy = parse(file)
+  const saved = await read(copy, root)
   try {
     signal.throwIfAborted()
+    if (copy.method === "easy") {
+      const bytes = await openWords(copy.recovery, root)
+      try {
+        return await saveEasy(
+          saved,
+          salt,
+          entries,
+          bytes,
+          method === "passkey" ? undefined : "password-key",
+        )
+      } finally {
+        bytes.fill(0)
+      }
+    }
     return await rotate(saved, method, salt, entries)
   } finally {
     lockAll(saved)
@@ -387,6 +404,29 @@ export async function changeBackup(
   }
 }
 
+// Only the authenticated saved snapshot belongs in a credential change.
+export async function changePasswordCopy(
+  file: string,
+  current: string,
+  next: string | undefined,
+  signal: AbortSignal,
+) {
+  if (protectedCopy(file)) throw Error("Use the enrolled credential.")
+  if (next === current) throw Error("Choose a different wallet password.")
+  const saved = await restoreCollection(file, current)
+  try {
+    signal.throwIfAborted()
+    if (next === undefined)
+      return await enrollDevice(saved, null, "passkey", "", signal)
+    const encrypted = await saveCollection(saved, next)
+    signal.throwIfAborted()
+    lockAll(await restoreCollection(encrypted, next))
+    return encrypted
+  } finally {
+    lockAll(saved)
+  }
+}
+
 // A password change keeps every enrolled key. Derive a fresh wrapper from
 // the verified first assertion, then require the other credential if present.
 // No plaintext password or PRF output is needed during the physical key swap.
@@ -397,12 +437,20 @@ export async function changeProtection(
   nextPassword: string,
   signal: AbortSignal,
 ) {
-  const current = protection(file)?.method
+  const policy = protection(file)
+  const easy = policy?.method === "easy" && policy.access === "password-key"
+  const current = easy ? "security-key" : policy?.method
   if (current !== "passkey" && current !== "security-key")
     throw Error("Expected a credential-protected copy.")
   if (method !== current) {
     const { root, book } = await authenticate(file, password, 0, signal)
     lockAll(book)
+    if (easy) {
+      const salt = encode(fresh())
+      const info = await register("passkey", [], signal)
+      const key = await wrapping("passkey", salt, info, undefined, signal, "passkey")
+      return rotateSaved(file, root, "passkey", salt, [{ info, key }], signal)
+    }
     const { salt, entry } = await enrollCredential(method, nextPassword, signal)
     return rotateSaved(file, root, method, salt, [entry], signal)
   }
@@ -419,7 +467,14 @@ export async function changeProtection(
   if (!other) return rotateSaved(file, root, method, salt, [first], signal)
   const { wrapped: _, ...info } = other
   return async () => {
-    const key = await wrapping(method, salt, info, base, signal)
+    const key = await wrapping(
+      method,
+      salt,
+      info,
+      base,
+      signal,
+      easy ? "password-key" : undefined,
+    )
     return rotateSaved(file, root, method, salt, [first, { info, key }], signal)
   }
 }

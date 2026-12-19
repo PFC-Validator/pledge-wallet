@@ -239,7 +239,7 @@ try {
       ({ registry, value }) => {
         const send = chrome.runtime.sendMessage.bind(chrome.runtime)
         chrome.runtime.sendMessage = async (m) => {
-          if (m.kind !== "balances") return send(m)
+          if (m.kind !== "balances" && m.kind !== "send") return send(m)
           const height = registry.anchor
           if (m.path === "/status")
             return {
@@ -307,7 +307,75 @@ try {
     const terra = page.locator(".amount").filter({ hasText: "phoenix-1" })
     await terra.locator("summary").click()
     await terra.getByText("1.234567 USDC.n").waitFor()
+    const inspect = async (name) => {
+      for (const width of [980, 320]) {
+        await page.setViewportSize({ width, height: 840 })
+        assert.ok(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          name,
+        )
+        if (process.env.SEND_PREVIEW)
+          await page.screenshot({
+            path: process.env.SEND_PREVIEW + name + width + ".png",
+            fullPage: true,
+          })
+      }
+    }
     assert.equal(await terra.getByText("LocalUSDC").count(), 0)
+    await inspect("rows")
+    const shortcut = (symbol) =>
+      page.getByRole("button", { name: "Send " + symbol + " on Pledge-2", exact: true })
+    await shortcut("LUNA").waitFor()
+    await shortcut("LocalUSDC").press("Enter")
+    const panel = page.locator(".sendPanel")
+    await panel.getByText("1.234567 USDC.n").waitFor()
+    assert.equal(await panel.getByRole("combobox").inputValue(), denom)
+    await panel.locator(".sendIdentity canvas").waitFor()
+    await panel.getByText("LocalUSDC · USD Coin", { exact: true }).waitFor()
+    await click("Max")
+    assert.equal(await page.locator("#sendAmount").inputValue(), "1.234567")
+    await inspect("alias")
+    await panel.getByRole("button", { name: "Bank", exact: true }).click()
+    await pledge.locator("summary").click()
+    await shortcut("TEST").waitFor()
+    await click("Send tokens")
+    await panel.getByRole("combobox").selectOption("utest")
+    await panel.getByText("TEST · Example", { exact: true }).waitFor()
+    await panel.getByText("245 base units").waitFor()
+    await panel.getByRole("button", { name: "Bank", exact: true }).click()
+    await pledge.locator("summary").click()
+    await shortcut("TEST").waitFor()
+    // The account spends the token in another window before the shortcut opens.
+    await page.evaluate(
+      (empty) => {
+        const send = chrome.runtime.sendMessage.bind(chrome.runtime)
+        chrome.runtime.sendMessage = async (m) => {
+          const response = await send(m)
+          if (m.kind === "send" && response.result?.response)
+            response.result.response.value = empty
+          return response
+        }
+      },
+      Buffer.from(
+        QuerySpendableBalancesResponse.encode({
+          balances: [{ denom: "uluna", amount: "5000000" }],
+        }).finish(),
+      ).toString("base64"),
+    )
+    await shortcut("TEST").click()
+    await panel.getByText(/no longer spendable/).waitFor()
+    assert.equal(await panel.getByRole("combobox").inputValue(), "")
+    assert.equal(await panel.locator("#sendAmount").count(), 0)
+    await inspect("missing")
+    await panel.getByRole("button", { name: "Bank", exact: true }).click()
+    // A shortcut on a different network must not use the focused chain.
+    await terra.locator("summary").click()
+    await click("Send LUNA on Terra")
+    await panel.getByText("Terra · Mainnet").waitFor()
+    await panel.getByText("5 LUNA", { exact: true }).waitFor()
+    assert.equal(await panel.getByRole("combobox").inputValue(), "uluna")
+    await panel.getByRole("button", { name: "Bank", exact: true }).click()
+    assert.equal(await page.getByLabel("Active chain").inputValue(), "terra2")
     assert.ok(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     )

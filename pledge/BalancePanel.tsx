@@ -1,6 +1,12 @@
 import { contactsFor, contactsKey, type Contact } from "./savedAddresses.ts"
-import { useState, useEffect, type FormEvent } from "react"
-import { ChevronLeft, RefreshCw, Settings2, Copy } from "lucide-react"
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  type RefObject,
+  type FormEvent,
+} from "react"
+import { ArrowUpRight, ChevronLeft, RefreshCw, Settings2, Copy } from "lucide-react"
 import type { Account } from "./account.ts"
 import {
   balanceAddress,
@@ -14,6 +20,7 @@ import {
   type Profile,
 } from "./balances.ts"
 import { RpcReadError } from "./registry-rpc.ts"
+import { sendSource } from "./send.ts"
 import { balanceEndpoint } from "./balance-route.ts"
 
 import { tokens, type Token } from "./tokenStore.ts"
@@ -25,7 +32,62 @@ import { openRegistry, type Session } from "./publicRegistry.ts"
 import { bankDirectory, bankMetadata, type Directory } from "./bankMetadata.ts"
 
 type Coin = ReturnType<typeof bankMetadata>
-function CoinLogo({ coin }: { coin: Coin }) {
+export type BankSelection = {
+  slug: string
+  owner: string
+  denom?: string
+  local: Token[]
+  assets?: Directory
+}
+type SendFromBank = (selection: BankSelection) => void
+
+function CoinActions({
+  coin,
+  denom,
+  network,
+  send,
+}: {
+  coin: Coin
+  denom: string
+  network: string
+  send?: () => void
+}) {
+  const label = "Send " + (coin?.symbol ?? denom) + " on " + network
+  const [notice, setNotice] = useState("")
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(denom)
+      setNotice("Denom copied")
+    } catch {
+      setNotice("Copy unavailable")
+    }
+  }
+  return (
+    <div className="coinActions">
+      {notice && <small role="status">{notice}</small>}
+      {send && (
+        <button
+          type="button"
+          className="sub sendCoin"
+          title={label}
+          aria-label={label}
+          onClick={send}
+        >
+          <ArrowUpRight aria-hidden="true" />
+        </button>
+      )}
+      <button
+        className="sub"
+        aria-label={"Copy denom for " + (coin?.symbol ?? "unlisted token")}
+        title="Copy denom"
+        onClick={copy}
+      >
+        <Copy />
+      </button>
+    </div>
+  )
+}
+export function CoinLogo({ coin }: { coin: Coin }) {
   if (coin?.xluna) return <img className="assetLogo" src="xluna.png" alt="" />
   if (coin?.pixels || !coin || coin.icon < 0) return <Logo pixels={coin?.pixels} />
   return (
@@ -48,22 +110,17 @@ function BankCoin({
   amount,
   denom,
   checking,
+  send,
+  network,
 }: {
+  send?: () => void
+  network: string
   add: () => void
   checking?: boolean
   coin: Coin
   amount: string
   denom: string
 }) {
-  const [notice, setNotice] = useState("")
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(denom)
-      setNotice("Denom copied")
-    } catch {
-      setNotice("Copy unavailable")
-    }
-  }
   return (
     <div className="bankCoin">
       <CoinLogo coin={coin} />
@@ -91,16 +148,8 @@ function BankCoin({
             )}
           </>
         )}
-        {notice && <small role="status">{notice}</small>}
       </div>
-      <button
-        className="sub"
-        aria-label={"Copy denom for " + (coin?.symbol ?? "unlisted token")}
-        title="Copy denom"
-        onClick={copy}
-      >
-        <Copy />
-      </button>
+      <CoinActions coin={coin} denom={denom} network={network} send={send} />
     </div>
   )
 }
@@ -276,7 +325,11 @@ function Amount({
   loadingMenu,
   menuHost,
   local,
+  send,
+  activeLabels,
 }: {
+  send?: SendFromBank
+  activeLabels?: RefObject<BankSelection | undefined>
   account: Account
   add: (denom: string) => void
   chain: Profile
@@ -319,6 +372,20 @@ function Amount({
   }, [slug, n.id, session, host, ownMenu])
   const data = metadata?.session === session ? metadata : undefined
   const assets = data?.assets ?? undefined
+  // Freeze the same display metadata for the top button and the row shortcut.
+  // Only fresh balances and built-in precision are used to construct a send.
+  useLayoutEffect(() => {
+    if (!activeLabels) return
+    activeLabels.current = { slug, owner: account.address, local, assets }
+    return () => {
+      activeLabels.current = undefined
+    }
+  }, [activeLabels, slug, account.address, local, assets])
+  function shortcut(denom: string) {
+    if (!send || !result?.coins.has(denom) || result.coins.get(denom) === "0") return
+    return () => send({ slug, owner: account.address, denom, local, assets })
+  }
+  const sendNative = shortcut(n.denom)
   const checking = ownMenu ? loadingMenu || (!!session && !data) : !data
   const native = bankMetadata(chain, n.denom, local, assets)!
   const [asset, selectAsset] = useState(n.denom)
@@ -399,15 +466,25 @@ function Amount({
               </b>
             </div>
           )}
-          <small className="bankNative">
-            <bdi>{native.name}</bdi> · {native.source}
-          </small>
+          <div className="nativeActions">
+            <small className="bankNative">
+              <bdi>{native.name}</bdi> · {native.source}
+            </small>
+            <CoinActions
+              coin={native}
+              denom={n.denom}
+              network={n.name}
+              send={sendNative}
+            />
+          </div>
           {[...result.coins].map(
             ([denom, amount]) =>
               denom !== n.denom && (
                 <BankCoin
                   add={() => add(denom)}
                   checking={checking}
+                  send={shortcut(denom)}
+                  network={n.name}
                   key={denom}
                   coin={bankMetadata(chain, denom, local, assets)}
                   denom={denom}
@@ -455,6 +532,8 @@ const fields = [
 ] as const
 
 export function Balances({
+  send,
+  activeLabels,
   companion,
   focus,
   setFocus,
@@ -472,6 +551,8 @@ export function Balances({
   session?: Session
   loadingMenu?: boolean
   refreshMenu?: () => void
+  send?: SendFromBank
+  activeLabels?: RefObject<BankSelection | undefined>
   editing?: boolean
   manage: () => void
 }) {
@@ -515,6 +596,18 @@ export function Balances({
       active = false
     }
   }, [account.address, companion, editing, refresh])
+  // The one-time Send button is available even with balance reads disabled.
+  useLayoutEffect(() => {
+    if (!activeLabels || prefs?.enabled.includes(focus)) return
+    activeLabels.current = {
+      slug: focus,
+      owner: account.address,
+      local: local.filter((t) => t.account === account.address),
+    }
+    return () => {
+      activeLabels.current = undefined
+    }
+  }, [activeLabels, prefs, focus, account.address, local])
   const [adding, setAdding] = useState<{
     chain: string
     denom: string
@@ -628,6 +721,15 @@ export function Balances({
             return (
               <Amount
                 account={wallet}
+                activeLabels={
+                  c.slug === focus && wallet === account ? activeLabels : undefined
+                }
+                send={
+                  wallet === account &&
+                  sendSource(account, c.slug)?.signer.address === address
+                    ? send
+                    : undefined
+                }
                 key={c.slug + "-" + refresh + "-" + wallet.address}
                 local={local.filter((t) => t.account === wallet.address)}
                 chain={c}

@@ -89,11 +89,13 @@ For a password-protected collection, enter the current password to migrate. The 
 
 ## Change protection
 
-Choose **Update saved wallets → Save action**. Changing a credential or adding or replacing a backup key affects the last saved collection. To save changes to your open wallets, select **Keep current protection** and **Encrypt and save** separately before locking.
+Choose **Change wallet password** on Home for any saved copy that uses a wallet password. Enter the current password and confirm a unique new one. The minimum is 12 characters and we recommend 20 or more. This updates the last saved collection only. Unsaved edits stay in the current session. Files and older copies keep their existing passwords.
 
-- To switch between native passkey and password plus security key, verify the old method and enroll the new one. Switching to a security key starts with one key. Add a backup after saving.
+In Chromium you can also choose **Unlock method → Native passkey** here. Verify the current password and an enrolled key if required. For Easy Wallet use security key 1. Register and verify a passkey that supports WebAuthn PRF. This replaces password and security key access to the saved copy. Keep a separate backup, then lock and test the new unlock method. Firefox supports password changes only.
+
+- For standard wallets, use **Update saved wallets → Save action** to switch between native passkey and password plus security key. To switch, verify the old method and enroll the new one. Switching to a security key starts with one key. Add a backup after saving.
 - To change a security-key password, choose **Change wallet password**. Enter the current password and a new one. Connect one key at a time. Verify each enrolled key in turn. If a key is missing, replace it first. The old password still works with older snapshots and their original keys.
-- For a password-only copy, enter the current password and confirm the new password on **Update saved wallets**. Replacing an existing copy from **Save all wallets** requires its current password.
+- Use **Update saved wallets** separately to replace the saved collection with the wallets you have open.
 
 New credentials have a UTC creation date and a random six-character suffix. Match the suffix on the passkey unlock screen to your provider before cleaning up unused entries. Forgetting a copy only removes local data. Pledge cannot know whether a synced credential still protects another snapshot, so it does not request deletion from the provider.
 

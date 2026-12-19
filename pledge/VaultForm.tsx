@@ -8,6 +8,7 @@ import {
 } from "./account.ts"
 import {
   changeBackup,
+  changePasswordCopy,
   changeProtection,
   enrollDevice,
   protection,
@@ -22,12 +23,14 @@ import { limitPrompts, type Method } from "./passkeys.ts"
 
 type Phase = { finish: () => Promise<string>; remaining: () => number }
 export function VaultForm({
+  accessOnly = false,
   book,
   snapshot,
   close,
   opened,
   saved,
 }: {
+  accessOnly?: boolean
   book?: Collection
   snapshot: string | null | undefined
   close: () => void
@@ -38,18 +41,18 @@ export function VaultForm({
   const [choice, choose] = useState<"password" | Method>("password")
   const method = policy?.method ?? choice
   const [index, select] = useState(0)
-  const [action, setAction] = useState("update")
+  const [action, setAction] = useState(accessOnly ? "password" : "update")
   const backup = action === "backup"
   const changing = action === "password" || action === "switch"
   const credentialsOnly = backup || changing
   const target =
-    action === "switch" && method === "security-key" ? "passkey" : "security-key"
+    action === "switch" && method !== "passkey" ? "passkey" : "security-key"
   const [phase, step] = useState<Phase>()
   const [busy, working] = useState(false)
   const [error, fail] = useState("")
   const pending = useRef<AbortController | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
-  const creating = !!book && !policy
+  const creating = !!book && !policy && !accessOnly
   const newPassword =
     (creating && (method === "password" || (!snapshot && method === "security-key"))) ||
     (changing && target === "security-key")
@@ -64,7 +67,10 @@ export function VaultForm({
   const enrolling = creating && method !== "password"
   const supported = __EXTENSION_PROTOCOL__ === "chrome-extension:"
   const unavailable =
-    method === "invalid" || snapshot === undefined || (!supported && !!policy)
+    method === "invalid" ||
+    snapshot === undefined ||
+    (accessOnly && !snapshot) ||
+    (!supported && !!policy)
 
   useLayoutEffect(() => () => pending.current?.abort(), [])
   useLayoutEffect(() => {
@@ -156,7 +162,14 @@ export function VaultForm({
       if (!current()) throw Error("Setup expired. Try again.")
       let file: string
       if (phase) file = await phase.finish()
-      else if (credentialsOnly && snapshot) {
+      else if (accessOnly && snapshot && !policy) {
+        file = await changePasswordCopy(
+          snapshot,
+          currentPassword ? String(data.get("current")) : password,
+          action === "password" ? password : undefined,
+          signal,
+        )
+      } else if (credentialsOnly && snapshot) {
         const result = backup
           ? await changeBackup(snapshot, password, index, signal)
           : await changeProtection(
@@ -187,7 +200,9 @@ export function VaultForm({
           file,
           changing
             ? action === "password"
-              ? "Wallet password changed. All enrolled keys still work with the new password."
+              ? policy
+                ? "Wallet password changed. All enrolled keys still work with the new password."
+                : "Wallet password changed. Backup files still use their original passwords."
               : target === "passkey"
                 ? "Native passkey enabled for your saved wallets."
                 : "Security key enrolled. Choose Update saved wallets to add a backup key."
@@ -213,9 +228,13 @@ export function VaultForm({
             : "Connect the backup key"
           : !book
             ? "Unlock saved wallets"
-            : snapshot
-              ? "Update saved wallets"
-              : "Save on this device"}
+            : accessOnly
+              ? action === "switch"
+                ? "Switch to a native passkey"
+                : "Change wallet password"
+              : snapshot
+                ? "Update saved wallets"
+                : "Save on this device"}
       </h3>
       {unavailable ? (
         <p role="alert">
@@ -267,7 +286,28 @@ export function VaultForm({
                   )}
                 </>
               )}
-              {method === "easy" && policy && (
+              {accessOnly &&
+                (supported ? (
+                  <label>
+                    Unlock method
+                    <select
+                      disabled={busy}
+                      value={action}
+                      onChange={(e) => {
+                        setAction(e.target.value)
+                        fail("")
+                      }}
+                    >
+                      <option value="password">
+                        {policy ? "New password + keys" : "New wallet password"}
+                      </option>
+                      <option value="switch">Native passkey</option>
+                    </select>
+                  </label>
+                ) : (
+                  <small>This Firefox build supports password unlock only.</small>
+                ))}
+              {method === "easy" && policy && !accessOnly && (
                 <EasyCredential
                   count={policy.count}
                   hardware={!!policy.access}
@@ -325,6 +365,7 @@ export function VaultForm({
                 <small>Passkey label ends in {policy.label}</small>
               )}
               {book &&
+                !accessOnly &&
                 policy &&
                 (method === "passkey" || method === "security-key") && (
                   <label>
@@ -357,15 +398,29 @@ export function VaultForm({
               {changing && (
                 <small>
                   {action === "password"
-                    ? two
-                      ? "Have both keys ready. Connect one at a time. Verify the first, then swap keys when prompted. Both stay enrolled."
-                      : "Verify your current password and security key. This keeps your key enrolled."
+                    ? !policy
+                      ? "Choose a unique password. Use at least 12 characters. We recommend 20 or more."
+                      : two
+                        ? "Have both keys ready. Connect one at a time. Verify the first, then swap keys when prompted. Both stay enrolled."
+                        : "Verify your current password and security key. This keeps your key enrolled."
                     : target === "passkey"
-                      ? "Verify your current password and key, then create a native passkey. This replaces password and security key access. Your provider may sync the passkey."
+                      ? (policy
+                          ? "Verify your current password and " +
+                            (method === "easy" ? "security key 1" : "key") +
+                            ". This replaces password and all security key access."
+                          : "Verify your current password. The passkey replaces password unlock.") +
+                        " Use Windows Hello, Touch ID or your device PIN with a provider that supports WebAuthn PRF. Your provider may sync the passkey."
                       : "Verify your current passkey, then register a PRF-capable security key. The new password and key will replace passkey access."}{" "}
                   Older copies keep their previous protection.
                 </small>
               )}
+              {accessOnly && method === "easy" && (
+                <small>
+                  {action === "password" && two && "Start with security key 1. "}
+                  Keep the recovery file password separate. It stays the same.
+                </small>
+              )}
+              {action === "switch" && target === "passkey" && <MacPasskeyHint />}
               {currentPassword && (
                 <label>
                   Current wallet password
@@ -386,7 +441,7 @@ export function VaultForm({
                     ? snapshot
                       ? "New wallet password"
                       : "Wallet password"
-                    : enrolling
+                    : enrolling || accessOnly
                       ? "Current wallet password"
                       : policy?.access === "password-key"
                         ? "Wallet password"
@@ -424,7 +479,7 @@ export function VaultForm({
                   lock me out.
                 </label>
               )}
-              {book && (
+              {book && !credentialsOnly && (
                 <small>
                   Home checks the public Pledge-2 menu. Balance queries stay off until
                   enabled in Manage chains.
@@ -495,7 +550,7 @@ export function VaultForm({
         </button>
       )}
       <button className="sub" type="button" onClick={cancel}>
-        {book && !busy && !phase ? "Use this session only" : "Cancel"}
+        {book && !accessOnly && !busy && !phase ? "Use this session only" : "Cancel"}
       </button>
     </form>
   )

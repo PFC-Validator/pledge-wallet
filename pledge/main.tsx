@@ -8,7 +8,12 @@ import { SwapPanel } from "./SwapPanel"
 import type { Tab } from "./walletTabs.ts"
 import { HomeTabs, savedPanels } from "./HomeTabs"
 import { balanceAddress } from "./balances.ts"
-import { Balances, bankProfiles, SpendableAmount } from "./BalancePanel"
+import {
+  Balances,
+  bankProfiles,
+  SpendableAmount,
+  type BankSelection,
+} from "./BalancePanel"
 import { LocalTokens } from "./LocalTokens"
 import { useReviewReady } from "./reviewDecision"
 import { reviewRemaining } from "./reviewTime"
@@ -114,6 +119,7 @@ type Panel =
   | "swap"
   | "swap-review"
   | "protect"
+  | "access"
   | "chains"
   | "tokens"
   | "home"
@@ -182,6 +188,7 @@ function AccountPanel({
     updateFocus(slug)
   }
   const actionChain = focus === "pledge-2" || focus === "terra2" ? focus : undefined
+  const [sendSelection, setSendSelection] = useState<BankSelection>()
   const [proposalId, setProposalId] = useState("")
   const [panels, updatePanels] = useState(() => (inExtension ? savedPanels() : []))
   const [notice, setNotice] = useState("")
@@ -210,6 +217,7 @@ function AccountPanel({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   function home() {
+    setSendSelection(undefined)
     setPanel("home")
     setError("")
   }
@@ -445,7 +453,9 @@ function AccountPanel({
                     setPanel("vote")
                     window.scrollTo(0, 0)
                   }}
-                  open={(p) => {
+                  open={(p, selection) => {
+                    if (selection && selection.slug !== focus) setFocus(selection.slug)
+                    setSendSelection(selection)
                     setPanel(p)
                     window.scrollTo(0, 0)
                   }}
@@ -486,6 +496,24 @@ function AccountPanel({
                   <ChevronRight className="next" aria-hidden="true" />
                 </button>
               )}
+              {inExtension &&
+                saved &&
+                (!policy ||
+                  policy.method === "security-key" ||
+                  policy.access === "password-key") && (
+                  <button
+                    className="secondary"
+                    onClick={() => {
+                      setNotice("")
+                      setPanel("access")
+                      window.scrollTo(0, 0)
+                    }}
+                  >
+                    <LockKeyhole />
+                    Change wallet password
+                    <ChevronRight className="next" aria-hidden="true" />
+                  </button>
+                )}
               {inExtension && (
                 <button
                   className="secondary"
@@ -526,7 +554,8 @@ function AccountPanel({
           <SendPanel
             key={account.address + focus}
             account={account}
-            slug={focus}
+            selection={sendSelection}
+            slug={sendSelection?.slug ?? focus}
             back={home}
           />
         )}
@@ -571,8 +600,10 @@ function AccountPanel({
             manage={home}
           />
         )}
-        {((panel === "protect" && book) || (panel === "saved" && !book)) && (
+        {(((panel === "protect" || panel === "access") && book) ||
+          (panel === "saved" && !book)) && (
           <VaultForm
+            accessOnly={panel === "access"}
             book={book}
             snapshot={snapshot}
             close={home}
