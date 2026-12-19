@@ -41,6 +41,8 @@ function address(key: Uint8Array, coin: number) {
   return addressFromBytes(ripemd160(sha256(key)), coin === 118 ? "cosmos" : "terra")
 }
 
+export class UnsupportedKeystonePath extends Error {}
+
 export function pairAccounts(payload: Uint8Array): KeystoneAccount[] {
   const data = map(readCBOR(payload))
   const fingerprint = data.get(1),
@@ -103,7 +105,7 @@ export function pairAccounts(payload: Uint8Array): KeystoneAccount[] {
       throw Error("Duplicate Keystone account.")
     accounts.push(account)
   }
-  if (!accounts.length) throw Error("No supported account.")
+  if (!accounts.length) throw new UnsupportedKeystonePath("No supported account.")
   return accounts
 }
 

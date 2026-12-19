@@ -2,8 +2,13 @@ import { useState, useRef, useEffect, useLayoutEffect } from "react"
 import { Camera, ScanQrCode } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import jsQR from "jsqr"
-import { reader } from "./ur.ts"
-import { pairAccounts, type KeystoneAccount, type DeviceReview } from "./keystone.ts"
+import { DamagedFrame, MixedCodes, reader } from "./ur.ts"
+import {
+  pairAccounts,
+  UnsupportedKeystonePath,
+  type KeystoneAccount,
+  type DeviceReview,
+} from "./keystone.ts"
 import { useReviewReady } from "./reviewDecision.ts"
 
 function CameraView({
@@ -33,7 +38,11 @@ function CameraView({
     async function start() {
       if (!context || document.hidden) throw Error()
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" } },
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
         audio: false,
       })
       if (!active) return close()
@@ -45,7 +54,7 @@ function CameraView({
           if (screen.readyState >= 2 && screen.videoWidth > 0) {
             const scale = Math.min(
               1,
-              900 / Math.max(screen.videoWidth, screen.videoHeight),
+              1280 / Math.max(screen.videoWidth, screen.videoHeight),
             )
             const w = (canvas.width = Math.round(screen.videoWidth * scale))
             const h = (canvas.height = Math.round(screen.videoHeight * scale))
@@ -53,7 +62,7 @@ function CameraView({
             const qr = jsQR(context.getImageData(0, 0, w, h).data, w, h, {
               inversionAttempts: "dontInvert",
             })
-            if (qr) read(qr.data)
+            if (qr?.data) read(qr.data)
           }
         } catch {
           stop("Could not read the camera. Try again.")
@@ -99,20 +108,51 @@ function Scanner({
     setProgress(0)
   }
   function read(text: string) {
+    let complete = false
     try {
-      notice("")
       const part = scan.current(text)
+      notice("")
       if (part.data) {
+        complete = true
         accept(part.data)
         setCamera(false)
         reset()
       } else setProgress(part.progress)
-    } catch {
+    } catch (error) {
+      if (type === "crypto-multi-accounts" && error instanceof DamagedFrame) {
+        notice(
+          "Skipped a damaged frame. Keep the same QR in view or enter the next frame.",
+        )
+        return
+      }
       reset()
+      if (type === "cosmos-signature")
+        return stop(
+          "Signature rejected. Check the request, account and exact transaction, then rescan.",
+        )
+      // Display only fixed guidance. Never show scanned text or decoder errors.
+      if (error instanceof MixedCodes)
+        return stop(
+          "Two different QR codes were scanned. Start again with just one Keplr linking QR in view.",
+        )
+      if (error instanceof UnsupportedKeystonePath)
+        return stop(
+          "No supported account in this export. Choose a Keplr account with a Cosmos Hub (118) or Terra (330) path.",
+        )
+      if (complete)
+        return stop(
+          "The QR is complete, but the public account data could not be verified. Check your Keystone firmware and export again from Keplr.",
+        )
+      if (/^\s*(?:(?:terra|cosmos):(?:\/\/)?)?(?:terra|cosmos)1/i.test(text))
+        return stop(
+          "That’s a receive address. To pair, open … → Connect Software Wallet → Keplr on Keystone.",
+        )
+      if (!/^\s*ur:crypto-multi-accounts\//i.test(text))
+        return stop(
+          "Could not pair. Choose Keplr under Connect Software Wallet on Keystone and scan its linking QR.",
+        )
       stop(
-        type === "crypto-multi-accounts"
-          ? "Could not pair. Scan the Keplr public account QR for Cosmos Hub or Terra."
-          : "Signature rejected. Check the request, account and exact transaction, then rescan.",
+        "The QR frames could not be assembled. Restart the scan and keep the entire Keplr QR in view.",
       )
     }
   }
@@ -205,12 +245,13 @@ export function PairKeystone({
       {!account ? (
         <>
           <p>
-            On Keystone, open <b>Connect Software Wallet → Keplr</b>. Scan the public
-            account QR here.
+            On Keystone, open <b>… → Connect Software Wallet → Keplr</b>. Keep the
+            linking QR in view until the account list appears. Choose Cosmos Hub or
+            Terra here after scanning.
           </p>
           <small>
-            The camera reads codes locally. Never enter recovery words. Pairing lasts
-            until lock or disconnect.
+            A Receive QR only shows your address. The camera reads codes locally. Never
+            enter recovery words. Pairing lasts until lock or disconnect.
           </small>
           <p className="warning">
             Experimental. Tested with simulated devices only. Use a test account without
