@@ -287,6 +287,8 @@ The release extension installs its provider on top-level HTTPS pages. Use `windo
 
 For public account reads in the regular extension, call `enable` once on the page. For example, after `await wallet.enable("phoenix-1")`, call `await wallet.getKey("pledgeway-rehearsal-1")` directly. A known prefix changes only the address formatting. An unknown chain ID returns the selected address unchanged. Neither result establishes that the account can sign or receive funds on the requested network. Enabling an unregistered ID first creates a read-only connection.
 
+On HTTPS pages, `await wallet.getChainInfoWithoutEndpoints("pledgeway-rehearsal-1")` reports the wallet’s pinned lane, Pledge v2 (Core upgrade), even before connecting. All rehearsal lanes share this ID. Opening a different explorer page leaves the wallet’s lane unchanged. The regular extension keeps this ID out of `getChainInfosWithoutEndpoints()` and does not offer website signing for it.
+
 For signing on an eligible network outside the built-in list, call `await wallet.experimentalSuggestChain(chainInfo)` before `enable`. If you already connected read-only for that ID, disconnect it first. Check the site, chain ID, address and validator prefixes, BIP44 coin type, staking currency and fees against independent network records. A suggestion applies only to this page connection and requires separate approval before sharing an account. The wallet ignores supplied endpoints. After navigation or wallet closure, suggest the chain again.
 
 ```js

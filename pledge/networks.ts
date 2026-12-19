@@ -46,11 +46,14 @@ function builtin(id: string, name: string, hub = false): Network {
     feeCurrencies: [stakeCurrency],
   }
 }
+// Public display metadata for the wallet's pinned lane. The shared ID
+// alone cannot distinguish lanes. Only the rehearsal build registers it.
+export const rehearsalInfo = builtin(rehearsalId, "Pledge v2 · Core upgrade")
 export const builtins = new Map<string, Network>()
 if (chainId)
   builtins.set(
     chainId,
-    builtin(chainId, chainId === rehearsalId ? "Pledge rehearsal" : "Pledge"),
+    chainId === rehearsalId ? rehearsalInfo : builtin(chainId, "Pledge"),
   )
 builtins.set(terraChain, builtin(terraChain, "Terra"))
 builtins.set(hubChain, builtin(hubChain, "Cosmos Hub", true))
