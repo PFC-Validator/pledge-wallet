@@ -22,7 +22,10 @@ Password-only collections use a fresh random AES-256-GCM key wrapped with AES-25
 
 ## Pair Keystone
 
-Choose **Pair Keystone** from the locked extension or **Wallets**. Scan the device’s Keplr public account QR and verify the full address on the device. Use **New transaction** for a signed export, or approve a connected site’s Direct or Amino request. The extension supports secp256k1 sends, delegations and votes on Cosmos Hub and experimental Terra. **Simulated tests only.** See [Keystone setup and hardware checks](KEYSTONE.md) before use. [Passkey and YubiKey unlock](PASSKEYS.md) protects the local software wallet copy.
+Choose **Pair Keystone** from the locked extension or **Wallets**.
+
+- **Watch only** accepts a Terra or Cosmos Hub Receive QR or public wallet address. Confirm the address and choose **Check balance** to share it with rpc.cosmos.directory and view spendable bank tokens. Closing the view forgets the address.
+- **Pair to sign** uses **Connect Software Wallet → Keplr**. Scan the device’s Keplr public account QR and verify the full address on the device. Use **New transaction** for a signed export, or approve a connected site’s Direct or Amino request. The extension supports secp256k1 sends, delegations and votes on Cosmos Hub and experimental Terra. **Simulated tests only.** See [Keystone setup and hardware checks](KEYSTONE.md) before use. [Passkey and YubiKey unlock](PASSKEYS.md) protects the local software wallet copy.
 
 ## Pledge-2 home and spendable balances
 

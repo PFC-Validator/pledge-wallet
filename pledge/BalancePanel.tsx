@@ -237,6 +237,55 @@ function useBankBalance(chain: Profile, address: string, watch?: Contact[]) {
   return { result, failed, retry }
 }
 
+// One explicitly requested read. No signer, contacts or saved preferences.
+export function WatchedBalances({
+  chain,
+  address,
+}: {
+  chain: Profile
+  address: string
+}) {
+  const { result, failed, retry } = useBankBalance(chain, address)
+  const { network } = chain
+  return (
+    <>
+      <div className="deviceIdentity" role="status">
+        {result ? (
+          <>
+            <small>Spendable bank balances · Block {result.height}</small>
+            <strong>
+              {result.main} {network.stakeCurrency.coinDenom}
+            </strong>
+            {[...result.coins].map(([denom, amount]) => {
+              if (denom === network.denom) return null
+              const coin = bankMetadata(chain, denom, [])
+              return (
+                <div key={denom}>
+                  <b>
+                    {coin
+                      ? formatAmount(amount, coin.decimals) + " " + coin.symbol
+                      : amount + " base units"}
+                  </b>
+                  <br />
+                  <code>{denom}</code>
+                </div>
+              )
+            })}
+          </>
+        ) : (
+          failed || "Checking balance…"
+        )}
+      </div>
+      {(result || failed) && (
+        <button className="secondary" onClick={() => retry((n) => n + 1)}>
+          <RefreshCw />
+          {failed ? "Retry balance" : "Refresh balance"}
+        </button>
+      )}
+    </>
+  )
+}
+
 type DisplayAsset = { denom: string; symbol: string; decimals: number }
 
 // Only an enabled network or an explicit one-time check can send an address.

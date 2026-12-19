@@ -8,7 +8,13 @@ import { networkFor } from "../networks.ts"
 import { prepare, buildSignDoc } from "../transaction.ts"
 import { reviewDirect } from "../direct.ts"
 import { reviewAmino } from "../amino.ts"
-import { pairAccounts, deviceReview, UnsupportedKeystonePath } from "../keystone.ts"
+import { bech32 } from "bech32"
+import {
+  receiveAddress,
+  pairAccounts,
+  deviceReview,
+  UnsupportedKeystonePath,
+} from "../keystone.ts"
 import { reader, frames, readCBOR, DamagedFrame, MixedCodes } from "../ur.ts"
 // Generated independently using @keystonehq/bc-ur-registry 0.8.1,
 // @keystonehq/bc-ur-registry-cosmos 0.5.3 and @ngraveio/bc-ur 1.1.13.
@@ -44,6 +50,36 @@ function respond(request) {
     ]),
   )
 }
+
+test("receive QRs are only watchable wallet addresses with matching schemes", () => {
+  const terra = bech32.encode("terra", bech32.toWords(new Uint8Array(20)))
+  for (const text of [
+    terra,
+    terra.toUpperCase(),
+    "terra:" + terra,
+    "terra://" + terra,
+  ]) {
+    assert.deepEqual(receiveAddress(text), { address: terra, chainId: "phoenix-1" })
+  }
+  assert.deepEqual(receiveAddress(fixture.address), {
+    address: fixture.address,
+    chainId: chain,
+  })
+  for (const invalid of [
+    fixture.single,
+    fixture.signature,
+    fixture.keplr,
+    "cosmos:" + terra,
+    "terra:" + fixture.address,
+    terra + "?amount=4",
+    terra + "#memo",
+    terra.slice(0, -1),
+    "T" + terra.slice(1),
+    bech32.encode("terra", bech32.toWords(new Uint8Array(32))),
+    bech32.encode("osmo", bech32.toWords(new Uint8Array(20))),
+  ])
+    assert.equal(receiveAddress(invalid), undefined)
+})
 
 test("Keystone public export and mixed fountain frames match registry vectors", () => {
   const read = reader(pair)

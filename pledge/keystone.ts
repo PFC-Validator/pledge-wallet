@@ -1,3 +1,4 @@
+import { bech32 } from "bech32"
 import { secp256k1 } from "@noble/curves/secp256k1.js"
 import { ripemd160 } from "@noble/hashes/legacy.js"
 import { sha256 } from "@noble/hashes/sha2.js"
@@ -39,6 +40,27 @@ function map(value: unknown, tag?: number): Map<number, unknown> {
 }
 function address(key: Uint8Array, coin: number) {
   return addressFromBytes(ripemd160(sha256(key)), coin === 118 ? "cosmos" : "terra")
+}
+
+// A receive QR is never a Signer. Only accept a bare wallet address or a
+// matching scheme without payment instructions, memo or other parameters.
+export type ReceiveAddress = {
+  address: string
+  chainId: typeof hubChain | typeof terraChain
+}
+export function receiveAddress(text: string): ReceiveAddress | undefined {
+  if (text.length > 128) return
+  const match = /^(?:(terra|cosmos):(?:\/\/)?)?((?:terra|cosmos)1[a-z0-9]+)$/i.exec(
+    text.trim(),
+  )
+  if (!match) return
+  const decoded = bech32.decodeUnsafe(match[2])
+  if (!decoded || (match[1] && decoded.prefix !== match[1].toLowerCase())) return
+  if (bech32.fromWordsUnsafe(decoded.words)?.length !== 20) return
+  return {
+    address: match[2].toLowerCase(),
+    chainId: decoded.prefix === "cosmos" ? hubChain : terraChain,
+  }
 }
 
 export class UnsupportedKeystonePath extends Error {}

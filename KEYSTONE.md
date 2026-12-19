@@ -1,10 +1,16 @@
-# Keystone QR signing in Pledge Wallet
+# Keystone balances and QR signing in Pledge Wallet
 
 **Experimental. Use a disposable account for validation.** The extension has passed simulated tests. A physical Keystone and its firmware still need testing. Do not transfer funds to an account until you have confirmed that you can verify the address and sign on that network.
 
+## Watch only
+
+Open **Pair Keystone → Watch only** in the extension. On Keystone, choose Terra or Cosmos Hub, open **Receive** and show the address QR. You can also enter the public address. If you scan a receive code in **Pair to sign**, choose **Watch this address** to continue without scanning twice.
+
+Check the full address and network before choosing **Check balance**. This sends the address to rpc.cosmos.directory for Terra mainnet or Cosmos Hub. The result shows spendable bank tokens at the indicated block. Staked balances and contract tokens are excluded. This view cannot sign or connect the watched address to a site. **Close watch view** forgets it. The wallet never adds it to saved contacts.
+
 ## Pair and sign
 
-1. Choose **Pair Keystone** on the locked extension screen or under **Wallets**. Starting from the locked screen keeps software wallets closed. If you pair from an open collection, its sites disconnect and the collection stays unlocked.
+1. Choose **Pair Keystone** on the locked extension screen or under **Wallets**. Choose **Pair to sign**. Starting from the locked screen keeps software wallets closed. If you pair from an open collection, its sites disconnect and the collection stays unlocked.
 2. On Keystone, choose **… → Connect Software Wallet → Keplr**. Use the linking QR from this menu for both Terra and Cosmos Hub. If [your model shows an asset list](https://www.keystone3.com/en/docs/gen2/getting-started-with-m-10.0-or-newer-for-beginners/), select the assets and tap **Confirm** to show the linking QR. Stay on that screen while scanning. A coin’s Receive QR contains an address and cannot pair a signing device. Follow the [Keystone pairing guide](https://guide.keyst.one/docs/keplr). Click **Start camera** in Pledge Wallet and present the public account QR. Keep the whole animation in view until the account list appears. A frame with a bad Bytewords checksum is skipped. If you change exports, reset the scan before continuing. For a reader without camera access, **Enter QR text** accepts one UR frame at a time. Never type recovery words.
 3. Select one account. Verify the entire address and network on the device before confirming. Cancel if the device cannot display them. A QR and a fingerprint alone cannot prove which device produced them.
 4. Open **New transaction** to export a signed Direct transaction, or connect to a site and review a Direct or Amino request. Check the sender, network, action, fee, memo and all payment or vote details. Choose **Sign with Keystone** and scan the animated request with Keystone. Use **Pause** and **Next frame** to step manually. Reduced motion starts paused.
