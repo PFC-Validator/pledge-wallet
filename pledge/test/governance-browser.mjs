@@ -67,6 +67,7 @@ try {
   const validatorVoter = bech32.encode("terra", words)
   let lookups = 0
   let missing = false
+  let unreadable
 
   await page.exposeFunction("fakeGov", ({ kind, slug, path, tx, proposal, voter }) => {
     if (kind === "vote" || kind === "vote-history")
@@ -164,6 +165,11 @@ try {
     const q = new URL(path, registry.rpc).searchParams
     assert.equal(q.get("height"), height)
     const method = JSON.parse(q.get("path")).split("/").pop()
+    if (method === unreadable) {
+      // A successful ABCI status with a non-protobuf payload must block review.
+      const value = Buffer.alloc(32, 0xff).toString("base64")
+      return { result: { response: { height, code: 0, value } } }
+    }
     const data = Buffer.from(q.get("data").slice(2), "hex")
     let response, encoder
     if (method === "AccountInfo") {
@@ -348,6 +354,23 @@ try {
   await click("Review vote")
   await panel.getByText(/spendable LUNA/).waitFor()
   funded = true
+  if (terra) {
+    for (const [method, reason] of [
+      ["Proposal", "the proposal"],
+      ["Vote", "your current vote"],
+      ["AccountInfo", "your account"],
+      ["SpendableBalanceByDenom", "your spendable LUNA balance"],
+    ]) {
+      unreadable = method
+      await click("Review vote")
+      await panel
+        .getByText("Could not verify " + reason + ". Refresh to retry.")
+        .waitFor()
+      assert.equal(await page.getByRole("button", { name: /Sign and vote/ }).count(), 0)
+      assert.equal(submissions, 0)
+    }
+    unreadable = undefined
+  }
   await click("Review vote")
   await panel.getByText("Abstain 25% · No 75%").waitFor()
   await panel.getByText(/replaces your entire/).waitFor()
