@@ -137,8 +137,10 @@ try {
   await enter(fixture.signature)
   await page.getByText(/Could not pair/).waitFor()
   for (const value of [fixture.address, "terra:terra1example"]) {
-    await enter(value)
-    await page.getByText(/receive address/).waitFor()
+    if (value === fixture.address) await camera(value)
+    else await enter(value)
+    await page.getByText(/receive address.*tap Confirm/).waitFor()
+    assert.equal(await page.evaluate(() => window.track.readyState), "ended")
     assert.equal(await page.getByText(value).count(), 0)
     assert.equal(await button("Pair this account").count(), 0)
   }

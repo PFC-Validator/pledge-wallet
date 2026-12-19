@@ -145,7 +145,7 @@ function Scanner({
         )
       if (/^\s*(?:(?:terra|cosmos):(?:\/\/)?)?(?:terra|cosmos)1/i.test(text))
         return stop(
-          "That’s a receive address. To pair, open … → Connect Software Wallet → Keplr on Keystone.",
+          "That’s a receive address. Go back to Connect Software Wallet → Keplr. If you see an asset list, select the assets and tap Confirm. Scan the linking QR before opening an individual coin.",
         )
       if (!/^\s*ur:crypto-multi-accounts\//i.test(text))
         return stop(
