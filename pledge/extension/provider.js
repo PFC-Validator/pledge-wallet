@@ -2,6 +2,7 @@ import { version } from "../package.json"
 import { maxMessageBytes, messageDoc } from "../adr36.ts"
 import {
   builtins,
+  explorerRead,
   terraChain as terra,
   rehearsalId,
   suggestion,
@@ -129,7 +130,7 @@ import {
     active = true
   })
   async function getKey(id) {
-    check(id)
+    if (!explorerRead(origin, id)) check(id)
     const key = await rpc("key", id)
     if (id === terra && key.algo !== "secp256k1")
       throw Error("Terra requires a secp256k1 account.")
@@ -270,7 +271,7 @@ import {
         }
       }
     }
-    unique.forEach(check)
+    for (const id of unique) if (!explorerRead(origin, id)) check(id)
     return { supported: unique, skipped }
   }
   // Keplr clients may replace defaultOptions or write its nested sign preferences.
@@ -297,7 +298,12 @@ import {
         for (const id of skipped) unavailable.add(id)
       }
     },
-    async disable(ids = [...networks.keys()]) {
+    async disable(ids) {
+      if (ids === undefined) {
+        // Disconnect temporary reads too, without advertising a signing network.
+        ids = [...networks.keys()]
+        if (explorerRead(origin, rehearsalId)) ids.unshift(rehearsalId)
+      }
       const { supported } = checkIds(ids)
       if (supported.has(terra)) unavailable.clear()
       for (const id of supported) await rpc("disable", id)
