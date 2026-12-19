@@ -13,7 +13,7 @@ export async function buildPortfolio({ out, define, hash, notices }) {
     })
     .join(" ")
   const result = await build({
-    entryPoints: ["portfolio/app.tsx"],
+    entryPoints: ["portfolio/standalone.tsx"],
     bundle: true,
     write: false,
     metafile: true,
@@ -29,7 +29,7 @@ export async function buildPortfolio({ out, define, hash, notices }) {
   for (const input of Object.keys(result.metafile.inputs)) {
     if (
       !input.startsWith("portfolio/") &&
-      !["registry-rpc.ts", "registry-pin.ts"].includes(input) &&
+      !["registry-rpc.ts", "registry-pin.ts", "walletTabs.ts"].includes(input) &&
       !/(^|\/)node_modules\/(react|react-dom|scheduler|bech32|lucide-react|cosmjs-types)\//.test(
         input,
       )

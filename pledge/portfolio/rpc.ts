@@ -12,7 +12,8 @@ import {
 } from "cosmjs-types/cosmwasm/wasm/v1/tx"
 import { address, uint, type Chain } from "./model.ts"
 
-export function rpc(c: Chain, signal: AbortSignal) {
+export type Read = (path: string) => Promise<unknown>
+export function rpc(c: Chain, signal: AbortSignal, read?: Read) {
   const { pin, check, smartText, transport } = reader(
     c,
     signal,
@@ -20,7 +21,7 @@ export function rpc(c: Chain, signal: AbortSignal) {
       ? async () => {
           throw Error("The preview is offline.")
         }
-      : undefined,
+      : read,
   )
   async function head() {
     if (c.demo) return 24184659n

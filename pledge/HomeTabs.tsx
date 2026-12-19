@@ -1,5 +1,5 @@
 import { sendSource } from "./send.ts"
-import { ArrowUpRight } from "lucide-react"
+import { ArrowUpRight, ChartPie, ChevronRight } from "lucide-react"
 import { rpc } from "./registry-rpc.ts"
 import { balanceEndpoint } from "./balance-route.ts"
 import { ProposalList } from "./GovernancePanel"
@@ -139,7 +139,10 @@ export function HomeTabs({
   setSelection: (tab: Tab) => void
   companion?: Account
   account: Account
-  open: (panel: LocalPanel | "send" | "stake", selection?: BankSelection) => void
+  open: (
+    panel: LocalPanel | "send" | "stake" | "portfolio",
+    selection?: BankSelection,
+  ) => void
   panels: LocalPanel[]
   update: (next: LocalPanel[]) => void
   manage: () => void
@@ -263,6 +266,23 @@ export function HomeTabs({
             </button>
           ))}
       </div>
+      {actions && !editing && (
+        <button
+          className="secondary portfolioEntry"
+          aria-label="Open portfolio"
+          aria-describedby="portfolio-sharing"
+          onClick={() => open("portfolio")}
+        >
+          <ChartPie aria-hidden="true" />
+          <span>
+            Open portfolio
+            <small id="portfolio-sharing">
+              Shares address with {chains[host].name} RPC
+            </small>
+          </span>
+          <ChevronRight aria-hidden="true" className="next" />
+        </button>
+      )}
       {editing ? (
         <section className="panelPicker">
           <div className="row">
@@ -342,10 +362,7 @@ export function HomeTabs({
           </small>
         )
       ) : (
-        <small>
-          {tabLabels[selected]} is listed by the registry. This build has no reader for
-          this module.
-        </small>
+        <small>{tabLabels[selected]} is available in the watch-only portfolio.</small>
       )}
       {selected !== "bank.v1" && (
         <button className="sub" onClick={manage}>

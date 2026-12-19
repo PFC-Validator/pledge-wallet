@@ -17,6 +17,7 @@ if (
 )
   throw Error("Set a unique production Pledge chain ID or leave it unset.")
 const define = {
+  __PORTFOLIO_CSS__: JSON.stringify(await readFile("portfolio/style.css", "utf8")),
   __EXTENSION_PROTOCOL__: JSON.stringify(
     firefox ? "moz-extension:" : "chrome-extension:",
   ),

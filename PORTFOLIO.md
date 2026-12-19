@@ -1,6 +1,12 @@
 # Watch-only portfolio
 
-Run `npm run build` from `pledge/` and open `dist/portfolio.html`. To use a local web server, run `npm run portfolio` and open [the portfolio](http://127.0.0.1:4174/). Port 4174 keeps the dashboard on a separate origin from the standalone wallet on port 4173. The dashboard is separate from both browser extensions.
+## Open in the wallet
+
+In the unlocked Chrome or Firefox extension, select **Terra** or **Pledge-2**, then choose **Open portfolio**. The dashboard starts with your current public address when compatible. This allows the selected RPC to see that address for account queries, even if Bank balance lookups are off. Changing the watched address leaves the active wallet unchanged. Choose **Wallet** to close the view. To change networks, return to the wallet first.
+
+## Open the standalone page
+
+Run `npm run build` from `pledge/` and open `dist/portfolio.html`. To use a local web server, run `npm run portfolio` and open [the portfolio](http://127.0.0.1:4174/). Port 4174 keeps the dashboard on a separate origin from the standalone wallet on port 4173.
 
 **Offline** opens first. The PF Vault figures illustrate the available views. No RPC calls or transaction exports are available in this mode.
 
@@ -8,7 +14,7 @@ Run `npm run build` from `pledge/` and open `dist/portfolio.html`. To use a loca
 
 Choose **Terra** for mainnet or **Pledge-2** for the rehearsal network. The selected RPC sees your IP address. **Choose address** accepts a public `terra1…` address and shares it with that RPC for account queries. On Terra, **Watch PF Vault** selects the public vault. **Change address** lets you replace or clear the address. Switching networks discards the selection and any open reviews.
 
-The dashboard never requests a recovery phrase, connects to a wallet, signs or broadcasts. It does not save addresses. **Overview** shows total bank LUNA and, where supported, xLUNA. A total balance can include coins unavailable for spending.
+Neither view requests a recovery phrase, signs or broadcasts. It does not save addresses. **Overview** shows total bank LUNA and, where supported, xLUNA. A total balance can include coins unavailable for spending.
 
 ## Read a snapshot
 
@@ -23,4 +29,43 @@ Reviews expire after one minute. Refresh to read a new block. The page does not 
 
 Both profiles use [the wallet’s network pins](pledge/registry-pin.ts) and [RPC reader](pledge/registry-rpc.ts). Each view checks chain ID, block freshness, the anchor hash, registry contract and code checksum before reading at a single block. The RPC remains a trusted data source. The browser needs CORS access to the endpoint.
 
-The dashboard has its own fixed set of read-only views. It leaves the extension’s registry menu, permissions and packaging unchanged. Run `npm test` for mocked RPC and calculation checks, and `npm run test:portfolio` for the offline Chromium walkthrough.
+## Control pages through the registry
+
+Both live views read `{"wallet":{}}` from the pinned registry at the snapshot height. The footer shows the menu revision. A missing or invalid menu displays a retry option. Only the standalone offline example has a fixed menu.
+
+The [registry owner or chain authority](registry/README.md#permission-review) can publish an ordered list of installed pages. This same menu controls the wallet’s on-chain home tabs. Publishing replaces the full list. Read the current revision, verify the network and preserve any pages you still want before publishing. Refresh the dashboard to see changes.
+
+| Query | Portfolio page | Optional unsigned review |
+| --- | --- | --- |
+| `bank.v1` | Overview | None |
+| `gov.v1` | Governance | None |
+| `creda.v1` | Positions on Terra | `withdraw-dao.v1` for PF Vault |
+| `tla.v1` | Rewards on Terra | None |
+| `xluna.v1` | xLUNA with a compatible pool | `deposit.v1` |
+
+Omit the action to keep a page view-only. Unavailable modules are skipped. These actions grant no signing rights. The wallet’s separate **Stake xLUNA** flow is unchanged.
+
+### Example Terra menu at revision 1
+
+```json
+{"publish":{"expected_revision":1,"tabs":[
+  {"query":"bank.v1"},
+  {"query":"creda.v1","action":"withdraw-dao.v1"},
+  {"query":"tla.v1"},
+  {"query":"gov.v1"}
+]}}
+```
+
+### Example Pledge-2 menu at revision 1
+
+```json
+{"publish":{"expected_revision":1,"tabs":[
+  {"query":"bank.v1"},
+  {"query":"xluna.v1","action":"deposit.v1"},
+  {"query":"gov.v1"}
+]}}
+```
+
+## Verification
+
+Run `npm test` for mocked RPC and calculation checks, and `npm run test:portfolio` for the standalone and extension Chromium walkthroughs.

@@ -468,3 +468,48 @@ article section + b {
   display: block;
   margin-top: 16px;
 }
+
+/* The extension panel stays narrow even in a desktop tab. */
+.embedded {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  background: transparent;
+}
+.embedded .banner {
+  border-radius: 10px;
+}
+.embedded .account,
+.embedded article {
+  grid-area: auto;
+  padding: 14px;
+}
+.embedded nav {
+  position: static;
+  background: transparent;
+  flex-flow: row wrap;
+  gap: 4px;
+  border: 0;
+  padding: 0;
+}
+.embedded nav button {
+  flex: auto;
+  flex-direction: row;
+  gap: 6px;
+  font-size: 13px;
+  padding: 8px;
+  justify-content: center;
+}
+.embedded nav svg {
+  width: 16px;
+}
+.embedded h1 {
+  font-size: 21px;
+}
+.embedded .amount {
+  padding: 12px;
+}
+.embedded .amount div {
+  font-size: 24px;
+}

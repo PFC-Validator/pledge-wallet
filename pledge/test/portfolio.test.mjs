@@ -1,25 +1,10 @@
 import { test } from "node:test"
+import { portfolioRelay } from "../registry-relay.ts"
 import assert from "node:assert/strict"
 import { bech32 } from "bech32"
-import { BinaryWriter } from "cosmjs-types/binary"
-import {
-  QueryContractInfoResponse,
-  QueryContractInfoRequest,
-  QueryCodeInfoResponse,
-  QuerySmartContractStateResponse,
-  QuerySmartContractStateRequest,
-} from "cosmjs-types/cosmwasm/wasm/v1/query"
-import {
-  QueryBalanceRequest,
-  QueryBalanceResponse,
-} from "cosmjs-types/cosmos/bank/v1beta1/query"
-import {
-  QueryProposalsResponse,
-  QueryTallyResultResponse,
-} from "cosmjs-types/cosmos/gov/v1/query"
+import { moduleResponses, portfolioFixture } from "./portfolio-fixture.mjs"
 import { snapshot, profiles, sample } from "../portfolio/data.ts"
 import {
-  receipt,
   deposit,
   limit,
   quote,
@@ -42,31 +27,6 @@ const params = {
   deposits_disabled: false,
   min_locked_shares: "1000",
   min_initial_deposit: "1000000",
-}
-const writer = () => BinaryWriter.create()
-function moduleResponses() {
-  const pause = writer().uint32(8).bool(true).uint32(18).string("paused").finish()
-  const p = writer()
-    .uint32(10)
-    .string("20")
-    .uint32(18)
-    .string("4")
-    .uint32(34)
-    .string("uxluna")
-    .uint32(42)
-    .string("uluna")
-    .uint32(98)
-    .bytes(pause)
-    .finish()
-  const terms = writer()
-    .uint32(10)
-    .string("1000000")
-    .uint32(18)
-    .string("1000")
-    .uint32(200)
-    .bool(true)
-    .finish()
-  return [p, writer().uint32(10).bytes(terms).finish()]
 }
 test("xLUNA bootstrap, integer rates, governance and pause gates", () => {
   assert.deepEqual(quote(moduleState, params, units("10")), {
@@ -121,136 +81,8 @@ test("unsigned xLUNA review binds the recipient, floor, deadline and operation",
 })
 
 function mockRpc(t, c) {
-  const height = String(BigInt(c.anchor) + 15n)
-  const state = {
-    hash: c.hash,
-    checksum: c.checksum,
-    paused: false,
-    receipt,
-    wrongHeight: false,
-    calls: [],
-  }
-  const encode = (type, obj) => type.encode(type.fromPartial(obj)).finish()
-  function response(path, bytes) {
-    state.calls.push(path)
-    switch (path) {
-      case "/cosmwasm.wasm.v1.Query/ContractInfo": {
-        const { address } = QueryContractInfoRequest.decode(bytes)
-        assert.ok([c.address, creda].includes(address))
-        return encode(QueryContractInfoResponse, {
-          address,
-          contractInfo: { codeId: address === creda ? 3995n : BigInt(c.code) },
-        })
-      }
-      case "/cosmwasm.wasm.v1.Query/CodeInfo":
-        return encode(QueryCodeInfoResponse, {
-          codeId: BigInt(c.code),
-          checksum: Buffer.from(state.checksum, "hex"),
-        })
-      case "/phoenix.liquidstaking.v1.Query/Pool":
-        return state.paused ? moduleResponses()[0] : undefined
-      case "/phoenix.liquidstaking.v1.Query/Params":
-        return moduleResponses()[1]
-      case "/cosmos.bank.v1beta1.Query/Balance": {
-        const { address, denom } = QueryBalanceRequest.decode(bytes)
-        assert.ok([vault, creda].includes(address))
-        return encode(QueryBalanceResponse, {
-          balance: { denom, amount: denom === "uluna" ? "12000000" : "3000000" },
-        })
-      }
-      case "/cosmos.gov.v1.Query/Proposals":
-        return encode(QueryProposalsResponse, {
-          proposals: [{ id: 5n, title: "Test proposal", status: 2 }],
-        })
-      case "/cosmos.gov.v1.Query/TallyResult":
-        return encode(QueryTallyResultResponse, {
-          tally: {
-            yesCount: "3",
-            noCount: "1",
-            abstainCount: "0",
-            noWithVetoCount: "0",
-          },
-        })
-      case "/cosmwasm.wasm.v1.Query/SmartContractState": {
-        const { address, queryData } = QuerySmartContractStateRequest.decode(bytes)
-        const q = JSON.parse(Buffer.from(queryData))
-        const asset = { native: "uluna" }
-        let data
-        if (q.portfolio && address === creda)
-          data = {
-            address: q.portfolio.address,
-            supplied: [{ info: asset, amount: "1000000" }],
-            borrowed: [],
-          }
-        else if (q.metrics && address === creda)
-          data = {
-            assets: [
-              {
-                info: asset,
-                state: { disable_withdraw: false },
-                supply_index: "1.25",
-                vproxy_addr: state.receipt,
-              },
-            ],
-          }
-        else if (q.balance && address === receipt) data = { balance: "800000" }
-        else if (q.all_addresses)
-          data = [
-            ["ASSET_GAUGE", vault],
-            ["ASSET_STAKING__bluechip", creda],
-          ]
-        else if (q.distributions && address === vault)
-          data = [
-            { gauge: "bluechip", period: 1, assets: [{ asset, distribution: "0.25" }] },
-          ]
-        else if (q.all_pending_rewards_detail?.address === vault && address === creda)
-          data = [{ amount: "7" }]
-        else assert.fail("Unexpected contract query")
-        return encode(QuerySmartContractStateResponse, {
-          data: Buffer.from(JSON.stringify(data)),
-        })
-      }
-      default:
-        assert.fail(path)
-    }
-  }
-  t.mock.method(globalThis, "fetch", async (url, opts) => {
-    assert.equal(opts.credentials, "omit")
-    assert.equal(opts.redirect, "error")
-    assert.equal(opts.method, undefined)
-    const u = new URL(url)
-    assert.equal(u.origin, c.rpc)
-    if (u.pathname === "/status")
-      return Response.json({
-        result: {
-          node_info: { network: c.id },
-          sync_info: {
-            catching_up: false,
-            latest_block_height: height,
-            latest_block_time: new Date().toISOString(),
-          },
-        },
-      })
-    if (u.pathname === "/block") {
-      assert.equal(u.searchParams.get("height"), c.anchor)
-      return Response.json({ result: { block_id: { hash: state.hash } } })
-    }
-    assert.equal(u.pathname, "/abci_query")
-    assert.equal(u.searchParams.get("height"), height)
-    const value = response(
-      JSON.parse(u.searchParams.get("path")),
-      Buffer.from(u.searchParams.get("data").slice(2), "hex"),
-    )
-    return Response.json({
-      result: {
-        response: {
-          code: value ? 0 : 1,
-          height: state.wrongHeight ? "100" : height,
-          value: value ? Buffer.from(value).toString("base64") : null,
-        },
-      },
-    })
-  })
+  const state = portfolioFixture(c)
+  t.mock.method(globalThis, "fetch", state.fetch)
   return state
 }
 test("Pledge-2 checks the anchor and registry code before querying a compatible pool", async (t) => {
@@ -264,7 +96,7 @@ test("Pledge-2 checks the anchor and registry code before querying a compatible 
   assert.ok(!state.calls.some((path) => path.endsWith("/Pool")))
   state.checksum = lane.checksum
   assert.deepEqual((await open()).tabs, ["bank.v1", "gov.v1"])
-  state.paused = true
+  state.hasPool = true
   const view = await open()
   assert.deepEqual(view.tabs, ["bank.v1", "xluna.v1", "gov.v1"])
   assert.equal(view.liquid.pool.pause.paused, true)
@@ -291,3 +123,64 @@ test("Terra positions, TLA, governance and tallies use one pinned reader", async
   ctl.abort()
   await assert.rejects(view.gov(), { name: "AbortError" })
 })
+
+test("published pages keep their order, supported lanes and explicit review actions", async (t) => {
+  const state = mockRpc(t, lane)
+  const open = () => snapshot(lane, new AbortController().signal)
+  state.hasPool = true
+  state.menu.tabs = [{ query: "gov.v1" }, { query: "tla.v1" }, { query: "bank.v1" }]
+  const first = await open()
+  assert.deepEqual(first.tabs, ["gov.v1", "bank.v1"])
+  assert.equal(first.revision, 2)
+  assert.ok(!state.calls.some((path) => path.endsWith("/Pool")))
+  state.menu.tabs = [{ query: "xluna.v1" }]
+  const passive = await open()
+  assert.deepEqual(passive.tabs, ["xluna.v1"])
+  assert.equal(passive.canReview("xluna.v1"), false)
+  state.menu.tabs[0].action = "deposit.v1"
+  assert.equal((await open()).canReview("xluna.v1"), true)
+  state.hasPool = false // mock module is now unavailable
+  await assert.rejects(open(), /No published portfolio pages/)
+  state.menu.tabs = [{ query: "creda.v1", action: "withdraw-dao.v1" }]
+  await assert.rejects(open(), /No published portfolio pages/)
+})
+test("a missing, invalid or wrong-lane menu never enables a default portfolio", async (t) => {
+  const state = mockRpc(t, phoenix)
+  const open = () => snapshot(phoenix, new AbortController().signal)
+  const valid = state.menu
+  assert.equal((await open()).canReview("creda.v1"), true)
+  state.menu = { ...valid, tabs: [{ query: "creda.v1", action: null }] }
+  assert.equal((await open()).canReview("creda.v1"), false)
+  for (const replacement of [
+    null,
+    { ...valid, lane: lane.lane },
+    { ...valid, tabs: [{ query: "bank.v1", action: "deposit.v1" }] },
+    { ...valid, tabs: [{ query: "untrusted.v1" }] },
+    { ...valid, tabs: [] },
+  ]) {
+    state.menu = replacement
+    await assert.rejects(open(), /Unsupported wallet menu/)
+  }
+})
+
+for (const c of profiles) {
+  test(
+    c.name + " portfolio requests pass through the extension read relay",
+    async (t) => {
+      const fixture = mockRpc(t, c)
+      fixture.hasPool = c === lane
+      const view = await snapshot(c, new AbortController().signal, (path) =>
+        portfolioRelay(c.home, path),
+      )
+      assert.equal(view.revision, fixture.menu.revision)
+      assert.equal((await view.balances(vault, c === lane)).luna, 12000000n)
+      assert.equal((await view.gov())[0].id, "5")
+      assert.equal((await view.tally("5"))[0].share, "75.00%")
+      if (c === lane) assert.ok(view.liquid)
+      else {
+        assert.equal((await view.position(vault)).supplied, 1000000n)
+        assert.equal((await view.rewards(vault))[0].period, 1)
+      }
+    },
+  )
+}

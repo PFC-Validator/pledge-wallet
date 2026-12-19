@@ -17,7 +17,7 @@ export function address(s: string) {
     throw Error("Enter a valid terra1 address.")
   return s
 }
-export type Kind = "bank.v1" | "creda.v1" | "xluna.v1" | "tla.v1" | "gov.v1"
+export type { Tab as Kind } from "../walletTabs.ts"
 export type Chain = (typeof registry | typeof terraRegistry) & {
   name: string
   demo?: boolean

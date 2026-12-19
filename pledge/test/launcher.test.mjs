@@ -243,6 +243,7 @@ test("Vote and history messages only use the wallet window and the selected Pled
     { kind: "skip", path: "tx/submit" },
     { kind: "bridge-rpc", path: "/status" },
     { kind: "send", slug: "terra2", path: "/", tx: "AQID" },
+    { kind: "portfolio", slug: "terra2", path: "/status" },
     { kind: "directory" },
     { kind: "terra-governance", path: "/status" },
   ]) {
@@ -303,4 +304,43 @@ test("Terra registry reads use the Terra RPC and reject writes and other hosts",
   assert.deepEqual(await dispatch("terra2", "/block?height=24197925"), { error: true })
   assert.deepEqual(await dispatch("other", "/status"), { error: true })
   assert.deepEqual(seen, ["https://terra-rpc.publicnode.com/status"])
+})
+
+test("portfolio accepts only pinned public reads from the top-level wallet", async (t) => {
+  const { message } = await launcher(t)
+  const internal = { ...sender, url: "chrome-extension://wallet/wallet.html" }
+  const seen = []
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    seen.push([new URL(url).origin, options.method ?? "GET"])
+    return Response.json({ result: { ok: true } })
+  })
+  const dispatch = (path, slug = "pledge-2") =>
+    new Promise((resolve) =>
+      assert.equal(message({ kind: "portfolio", slug, path }, internal, resolve), true),
+    )
+  const query = (path, data = "0x01") =>
+    "/abci_query?" +
+    new URLSearchParams({ path: JSON.stringify(path), height: "1", data })
+  for (const path of [
+    "/",
+    "/tx?hash=0x" + "A".repeat(64),
+    "/block?height=24214106",
+    query("/cosmos.auth.v1beta1.Query/AccountInfo"),
+    query("/phoenix.liquidstaking.v1.Query/Allocation", "0x"),
+    query("/cosmos.tx.v1beta1.Service/BroadcastTx"),
+  ])
+    assert.deepEqual(await dispatch(path), { error: true })
+  assert.deepEqual(await dispatch("/status", "unknown"), { error: true })
+  assert.deepEqual(seen, [])
+  for (const [slug, path] of [
+    ["terra2", query("/cosmwasm.wasm.v1.Query/SmartContractState")],
+    ["pledge-2", query("/phoenix.liquidstaking.v1.Query/Pool", "0x")],
+    ["pledge-2", query("/cosmos.bank.v1beta1.Query/Balance")],
+  ])
+    assert.deepEqual(await dispatch(path, slug), { result: { ok: true } })
+  assert.deepEqual(seen, [
+    ["https://terra-rpc.publicnode.com", "GET"],
+    ["https://rpc.pledge-v2.pfc.zone", "GET"],
+    ["https://rpc.pledge-v2.pfc.zone", "GET"],
+  ])
 })

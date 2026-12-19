@@ -37,7 +37,7 @@ function allowed(path: string, balance = false, methods = reads) {
       : methods.has(JSON.parse(q.get("path") ?? "null"))) &&
     (/^0x[0-9a-f]+$/.test(q.get("data") ?? "") ||
       ((q.get("path") === '"/cosmos.staking.v1beta1.Query/Pool"' ||
-        (methods === pledgeSendReads &&
+        ((methods === pledgeSendReads || methods === portfolioReads) &&
           emptyLiquidReads.includes(JSON.parse(q.get("path") ?? "null")))) &&
         q.get("data") === "0x")) &&
     /^[1-9]\d{0,19}$/.test(q.get("height") ?? "")
@@ -143,6 +143,28 @@ const pledgeSendReads = new Set([
   liquidQuery + "Redemptions",
   liquidQuery + "Batch",
 ])
+const portfolioReads = new Set([
+  ...wasmReads,
+  "/cosmos.gov.v1.Query/Proposals",
+  "/cosmos.gov.v1.Query/TallyResult",
+  "/cosmos.bank.v1beta1.Query/Balance",
+  liquidQuery + "Pool",
+  liquidQuery + "Params",
+])
+
+export async function portfolioRelay(slug: string, path: string) {
+  if ((slug !== "terra2" && slug !== "pledge-2") || typeof path !== "string")
+    throw Error("Unsupported portfolio network.")
+  const pin = registryFor(slug)
+  if (
+    path !== "/status" &&
+    path !== "/block?height=" + pin.anchor &&
+    !(path.startsWith("/abci_query?") && allowed(path, false, portfolioReads))
+  )
+    throw Error("Invalid portfolio read.")
+  return request(pin.rpc, path)
+}
+
 const terraSendReads = new Set([
   ...bankReads,
   "/cosmwasm.wasm.v1.Query/SmartContractState",
