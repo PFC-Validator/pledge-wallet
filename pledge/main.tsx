@@ -36,6 +36,7 @@ import {
   Copy as CopyIcon,
   Coins,
   Download,
+  Eye,
   FileKey2,
   Fingerprint,
   KeyRound,
@@ -163,6 +164,7 @@ function AccountPanel({
 }) {
   const account = book?.active
   const [homeTab, setHomeTab] = useState<Tab>()
+  const [portfolioTab, setPortfolioTab] = useState<Tab>("bank.v1")
 
   const [previous, restore] = useState<Account>()
   const [cosmos, setCosmos] = useState<Account>()
@@ -456,6 +458,11 @@ function AccountPanel({
                   setFocus={setFocus}
                   selection={homeTab}
                   setSelection={setHomeTab}
+                  openPortfolio={(tab) => {
+                    setPortfolioTab(tab)
+                    setPanel("portfolio")
+                    window.scrollTo(0, 0)
+                  }}
                   viewProposal={(id) => {
                     setProposalId(id)
                     setPanel("vote")
@@ -579,7 +586,7 @@ function AccountPanel({
             key={actionChain + display}
             network={actionChain}
             address={display}
-            tab={homeTab}
+            tab={portfolioTab}
             back={home}
           />
         )}
@@ -1144,8 +1151,16 @@ function Wallet() {
             Pledge Wallet
           </h1>
           <span className="signing-mode">
-            <HardDrive aria-hidden="true" />
-            {hardware || pairing ? "Keystone" : "Local signing"}
+            {panel === "portfolio" ? (
+              <Eye aria-hidden="true" />
+            ) : (
+              <HardDrive aria-hidden="true" />
+            )}
+            {panel === "portfolio"
+              ? "Read only"
+              : hardware || pairing
+                ? "Keystone"
+                : "Local signing"}
           </span>
         </div>
       </header>

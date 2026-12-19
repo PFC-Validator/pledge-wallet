@@ -56,13 +56,29 @@ try {
     })
     return response.json()
   })
+  // The wallet menu and the portfolio use separate read-only relays.
+  await page.exposeFunction("menuRead", async ({ slug, path, tx }) => {
+    assert.equal(tx, undefined)
+    if (slug !== c.home) return { error: true }
+    const response = await fixture.fetch(c.rpc + path, {
+      credentials: "omit",
+      redirect: "error",
+    })
+    return response.json()
+  })
   await page.evaluate(() => {
     const send = chrome.runtime.sendMessage.bind(chrome.runtime)
     chrome.runtime.sendMessage = (m) =>
-      m.kind === "portfolio" ? window.portfolioRead(m) : send(m)
+      m.kind === "portfolio"
+        ? window.portfolioRead(m)
+        : m.kind === "registry"
+          ? window.menuRead(m)
+          : send(m)
   })
   const select = page.getByLabel("Active chain")
   await select.selectOption(c.home)
+  await button("Refresh wallet tabs").click()
+  await button("Creda").waitFor()
   await inspect("wallet-home")
   assert.equal(served.length, 0)
   await button("Open portfolio").press("Enter")
@@ -70,26 +86,66 @@ try {
   assert.equal(await panel.getByTitle(address).count(), 1)
   assert.deepEqual(await panel.locator("nav button").allTextContents(), [
     "Overview",
-    "Positions",
-    "Rewards",
+    "Creda",
+    "TLA",
     "xLUNA",
-    "Governance",
+    "Votes",
   ])
   await panel.getByText("xLUNA balances and pool").waitFor()
+  await panel
+    .getByRole("img", { name: "92.31% in wallet, 7.69% supplied to Creda" })
+    .waitFor()
+  await panel.getByText("3 xLUNA held").waitFor()
+  await panel.getByText("1 LUNA supplied · 0 borrowed").waitFor()
   await inspect("wallet")
+  const validReceipt = fixture.receipt
+  fixture.receipt = "mismatch"
+  await button("Refresh chain data").click()
+  await panel.getByText(/Position unavailable/).waitFor()
+  await panel.getByText("Wallet balance").waitFor()
+  assert.equal(await panel.locator(".allocation [role=img]").count(), 0)
+  fixture.receipt = validReceipt
+  await button("Votes").click()
+  await panel.getByText("Test proposal").click()
+  await panel.getByLabel("Yes share").waitFor()
+  await inspect("wallet-votes")
+  await button("Overview").click()
   await panel.getByText("Change address").click()
   await button("Watch PF Vault").click()
-  await button("Positions").press("Enter")
+  await panel.getByText("PF Vault", { exact: true }).waitFor()
+  await panel.getByText("Change address").click()
+  await button("Use wallet address").click()
+  await panel.getByTitle(address).waitFor()
+  await button("Wallet").click()
+  assert.equal(await select.inputValue(), "pledge-2")
+  await button("xLUNA").click()
+  await panel.getByText(/Deposits unavailable/).waitFor()
+  await button("Wallet").click()
+  await button("TLA").click()
+  await panel.getByText("1 gauge · Epoch 1").waitFor()
+  await button("Wallet").click()
+  await button("Creda").press("Enter")
+  await panel.getByText("Supplied to Creda").waitFor()
+  assert.equal(await panel.locator("nav [aria-current]").innerText(), "Creda")
+  await panel.getByText("Change address").click()
+  await button("Watch PF Vault").click()
+  await button("Creda").press("Enter")
   await button("Maximum").click()
   await button("Review LUNA withdrawal").click()
   await panel.getByText(/Pledge-2 rehearsal · Use this action/).waitFor()
   await page.setViewportSize({ width: 320, height: 720 })
   await inspect("pledge-creda")
-  await button("Rewards").click()
+  await button("TLA").click()
   await panel.getByText("1 gauge · Epoch 1").waitFor()
   await panel.getByText(/bluechip · 0 pools/).click()
   await panel.getByText("Pending rewards by asset").waitFor()
   await inspect("pledge-tla")
+  fixture.emptyGauge = false
+  await button("Refresh chain data").click()
+  await panel.getByText(/bluechip · 1 pool/).click()
+  await panel.getByLabel("uluna allocation").waitFor()
+  assert.equal(await panel.locator(".amount small").innerText(), "pool")
+  await inspect("gauge-allocation")
   await button("xLUNA").click()
   await panel.getByText(/Deposits unavailable/).waitFor()
   fixture.menu = {
@@ -101,7 +157,7 @@ try {
   await panel.getByText(/Deposit reviews are disabled/).waitFor()
   assert.equal(await page.getByLabel("Deposit LUNA").count(), 0)
   assert.deepEqual(await panel.locator("nav button").allTextContents(), [
-    "Governance",
+    "Votes",
     "xLUNA",
   ])
   await page.setViewportSize({ width: 320, height: 720 })
@@ -126,9 +182,11 @@ try {
   await page.setViewportSize({ width: 1100, height: 880 })
   await button("Open portfolio").click()
   await panel.getByText("Wallet balance").waitFor()
+  assert.equal(await panel.getByText(/xLUNA held/).count(), 0)
+  await inspect("terra-overview")
   await panel.getByText("Change address").click()
   await button("Watch PF Vault").click()
-  await button("Positions").click()
+  await button("Creda").click()
   await button("Maximum").waitFor()
   await inspect("wallet-wide")
   fixture.menu.tabs = [{ query: "creda.v1" }]

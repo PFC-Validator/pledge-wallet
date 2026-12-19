@@ -126,6 +126,7 @@ export function HomeTabs({
   viewProposal,
   selection,
   setSelection,
+  openPortfolio,
   open,
   panels,
   update,
@@ -137,12 +138,10 @@ export function HomeTabs({
   viewProposal: (id: string) => void
   selection?: Tab
   setSelection: (tab: Tab) => void
+  openPortfolio: (tab: Tab) => void
   companion?: Account
   account: Account
-  open: (
-    panel: LocalPanel | "send" | "stake" | "portfolio",
-    selection?: BankSelection,
-  ) => void
+  open: (panel: LocalPanel | "send" | "stake", selection?: BankSelection) => void
   panels: LocalPanel[]
   update: (next: LocalPanel[]) => void
   manage: () => void
@@ -245,7 +244,14 @@ export function HomeTabs({
           <button
             key={tab}
             aria-pressed={tab === selected}
+            aria-describedby={
+              tab === "bank.v1" || tab === "gov.v1" ? undefined : "portfolio-sharing"
+            }
             onClick={() => {
+              if (tab !== "bank.v1" && tab !== "gov.v1") {
+                openPortfolio(tab)
+                return
+              }
               setSelection(tab)
               setEditing(false)
             }}
@@ -266,12 +272,12 @@ export function HomeTabs({
             </button>
           ))}
       </div>
-      {actions && !editing && (
+      {actions && (
         <button
           className="secondary portfolioEntry"
           aria-label="Open portfolio"
           aria-describedby="portfolio-sharing"
-          onClick={() => open("portfolio")}
+          onClick={() => openPortfolio("bank.v1")}
         >
           <ChartPie aria-hidden="true" />
           <span>

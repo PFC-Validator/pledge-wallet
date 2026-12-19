@@ -477,9 +477,18 @@ article section + b {
   gap: 10px;
   background: transparent;
 }
-.embedded .banner {
-  border-radius: 10px;
+.distribution .line {
+  border: none;
+  padding-bottom: 0;
 }
+.distribution progress {
+  margin: 4px 0;
+  height: 7px;
+}
+.distribution:nth-of-type(1) progress {accent-color: #138673}
+.distribution:nth-of-type(2) progress {accent-color: #5965cf}
+.distribution:nth-of-type(3) progress {accent-color: #bc534f}
+.distribution:nth-of-type(4) progress {accent-color: #9f6811}
 .embedded .account,
 .embedded article {
   grid-area: auto;
@@ -512,4 +521,99 @@ article section + b {
 }
 .embedded .amount div {
   font-size: 24px;
+}
+
+/* The extension already shows the active account above the portfolio. */
+.embedded .current {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.embedded .current .identity { flex: 1; gap: 0 }
+.embedded .current .icon, .embedded .current .identity b { display: none }
+.embedded .current .identity small { font: 12px ui-monospace, monospace }
+.embedded .current .change { margin: 0; border: 0 }
+.embedded .current .change[open] { flex-basis: 100% }
+.embedded .current .change summary { padding: 12px 0; font-size: 13px }
+.embedded .account:not(.current) { border-left: 4px solid #e7a742 }
+.embedded nav {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0,1fr);
+  background: #ececf5;
+  padding: 4px;
+  border-radius: 13px;
+  gap: 2px;
+}
+.embedded nav button {
+  flex-direction: column;
+  padding: 8px 0;
+  font-size: 12px;
+  gap: 4px;
+  border-radius: 9px;
+}
+.embedded nav button[aria-current] {
+  background: white;
+  box-shadow: 0 1px 5px #18205a1f;
+}
+.embedded nav svg { width: 19px; height: 19px }
+.embedded .title { margin-bottom: 8px }
+.embedded .title button { padding: 0 }
+.embedded .holdings {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 82px;
+  gap: 10px;
+  align-items: center;
+  padding: 18px;
+  border-radius: 14px;
+  color: white;
+  background: linear-gradient(120deg,#181e4e 0%,#292e79 66%,#3945ab);
+  font-size: 14px;
+}
+.holdings::before {
+  content: "";
+  position: absolute;
+  inset: -40% -34% -70% 16%;
+  background: repeating-radial-gradient(ellipse at 64% 50%,transparent 0 6px,#bec6ff22 6px 7px);
+  transform: rotate(34deg);
+  z-index: -1;
+}
+.holdings strong { display:block; font-size:clamp(24px,7.4vw,32px); letter-spacing:-.03em; line-height:1.2; margin-top:4px }
+.holdings small { display:inline; color:#d8dbff; font-size:14px; letter-spacing:0 }
+.allocation { display:grid; place-items:center }
+.allocation svg { grid-area:1/1; width:100%; height:auto; stroke-width:9px }
+.allocation .assetLogo { width:40px; height:40px; stroke-width:0 }
+.split { display:flex; gap:8px 16px; flex-wrap:wrap; grid-column:1/-1; font-size:12px; font-weight:600 }
+.split span::before { content:""; display:inline-block; width:9px; height:9px; margin-right:6px; background:#a5b6ff; border-radius:50% }
+.split span:last-child::before { background:#5ce0c4 }
+.basis { margin:10px 2px 6px; font-size:12px }
+.holdingsLinks button {
+  display:grid;
+  grid-template-columns:36px minmax(0,1fr) 18px;
+  text-align:left;
+  width:100%;
+  padding:14px 2px;
+  color:var(--text);
+  border:0;
+  border-bottom:1px solid var(--line);
+  border-radius:0;
+}
+.holdingsLinks button:last-child { border-bottom:0 }
+.holdingsLinks small { font-weight:400; margin-top:2px }
+.holdingsLinks button > svg { width:16px; color:var(--muted) }
+.token { display:grid; place-items:center; width:36px; height:36px; border-radius:12px; background:var(--tint); color:var(--accent) }
+.token.creda { color:#136356; background:#ddf6ee }
+.token.tla { color:#925612; background:#fff0d8 }
+.token img { width:30px; height:30px }
+.embedded footer { margin-top:4px; font-size:12px }
+@media(max-width:414px) {
+  .embedded nav button { font-size:11px }
+  .embedded .holdings { grid-template-columns:minmax(0,1fr) 68px; padding:14px }
 }
