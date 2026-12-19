@@ -124,6 +124,38 @@ export async function voteHistory(slug: string, id: string, voter: string) {
   })
   return request(votingEndpoint(slug), "/tx_search?" + q)
 }
+const bankReads = new Set([
+  "/cosmos.auth.v1beta1.Query/AccountInfo",
+  "/cosmos.bank.v1beta1.Query/SpendableBalances",
+  "/cosmos.bank.v1beta1.Query/SpendableBalanceByDenom",
+])
+const terraSendReads = new Set([
+  ...bankReads,
+  "/cosmwasm.wasm.v1.Query/SmartContractState",
+])
+
+// Only the top-level wallet can call this relay. Custom Bank profiles are read-only.
+export async function sendRelay(slug: string, path: string, tx?: string) {
+  if (
+    !["terra2", "pledge-2", "cosmoshub", "osmosis"].includes(slug) ||
+    typeof path !== "string"
+  )
+    throw Error("Unsupported send network.")
+  const endpoint = slug === "terra2" ? terraRegistry.rpc : balanceEndpoint(slug)
+  if (path === "/" && tx !== undefined)
+    return request(balanceEndpoint(slug), path, tx, true)
+  if (tx !== undefined) throw Error("Invalid send request.")
+  if (/^\/tx\?hash=0x[A-F0-9]{64}$/.test(path))
+    return request(balanceEndpoint(slug), path)
+  if (
+    path === "/status" ||
+    (slug === "pledge-2" && path === "/block?height=" + registry.anchor) ||
+    (path.startsWith("/abci_query?") &&
+      allowed(path, false, slug === "terra2" ? terraSendReads : bankReads))
+  )
+    return request(endpoint, path)
+  throw Error("Invalid send query.")
+}
 export async function swapRelay(slug: string, path: string, tx?: string) {
   if (
     (slug !== "pledge-2" && slug !== "terra2") ||

@@ -1630,3 +1630,19 @@ details[open] > .tallyRow svg {
 .devicePanel select {
   max-width: 100%;
 }
+
+.sendEntry, .sendPanel, .sendCard, .sendBalance { display:grid; min-width:0; gap:10px; overflow-wrap:anywhere }
+.sendEntry { gap:5px }
+.actions[data-panel="home"] .sendEntry button { justify-content:center }
+.sendCard { padding:16px; background:white; border:1px solid var(--line); border-radius:15px; gap:14px; font-variant-numeric:tabular-nums }
+.sendCard > * { min-width:0 }
+.sendCard > h2 + small { margin-top:-12px }
+.sendCard .sendTotal, .sendBalance strong { color:var(--accent); font-size:21px; letter-spacing:-.4px }
+.sendBalance { background:#f0f2ff; padding:12px; border-radius:10px; gap:3px }
+.sendCard code { font-size:12px; line-height:1.55; white-space:pre-wrap }
+.sendCard dl > div:has(code) {display:grid; gap:3px}
+.sendCard dl > div:has(code) dd {text-align:left}
+.sendCard summary { font-size:13px; cursor:pointer; color:var(--accent) }
+.sendCard .swapWarning { font-size:13px }
+.sendCard .row { flex-wrap:wrap }
+.sendCard .sub { min-height:32px }

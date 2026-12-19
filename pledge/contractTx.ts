@@ -5,6 +5,7 @@ import { BinaryWriter } from "cosmjs-types/binary"
 import { sha256 } from "@noble/hashes/sha2.js"
 import { base64, type Account } from "./account.ts"
 import { MsgTransfer } from "cosmjs-types/ibc/applications/transfer/v1/tx"
+import { MsgSend } from "cosmjs-types/cosmos/bank/v1beta1/tx"
 import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
 import { terraChain } from "./networks.ts"
 import type { Chain } from "./publicRegistry.ts"
@@ -76,6 +77,51 @@ export function bridgeTx(
     value: MsgTransfer.encode(msg).finish(),
   })
 }
+export function transferTx(
+  account: Account,
+  options: TxOptions,
+  chainId: string,
+  recipient: string,
+  asset: { kind: "bank" | "cw20"; id: string },
+  amount: string,
+  memo: string,
+) {
+  if (asset.kind === "cw20") {
+    if (chainId !== terraChain) throw Error("CW20 requires Terra.")
+    return singleTx(
+      account,
+      options,
+      chainId,
+      {
+        typeUrl: MsgExecuteContract.typeUrl,
+        value: MsgExecuteContract.encode({
+          sender: account.address,
+          contract: asset.id,
+          funds: [],
+          msg: new TextEncoder().encode(
+            JSON.stringify({ transfer: { recipient, amount } }),
+          ),
+        }).finish(),
+      },
+      memo,
+    )
+  }
+  return singleTx(
+    account,
+    options,
+    chainId,
+    {
+      typeUrl: MsgSend.typeUrl,
+      value: MsgSend.encode({
+        fromAddress: account.address,
+        toAddress: recipient,
+        amount: [{ denom: asset.id, amount }],
+      }).finish(),
+    },
+    memo,
+  )
+}
+
 export function voteTx(
   account: Account,
   options: TxOptions,
@@ -106,12 +152,14 @@ function singleTx(
   { info, timeoutHeight, gas, fee, remaining }: TxOptions,
   chainId: string,
   message: { typeUrl: string; value: Uint8Array },
+  memo = "",
 ) {
   const { sequence, accountNumber } = info
   const bodyBytes = TxBody.encode(
     TxBody.fromPartial({
       timeoutHeight,
       messages: [message],
+      memo,
     }),
   ).finish()
   const publicKey = {

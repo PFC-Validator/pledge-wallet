@@ -198,6 +198,7 @@ test("Vote and history messages only use the wallet window and the selected Pled
     vote,
     { kind: "skip", path: "tx/submit" },
     { kind: "bridge-rpc", path: "/status" },
+    { kind: "send", slug: "terra2", path: "/", tx: "AQID" },
     { kind: "directory" },
     { kind: "terra-governance", path: "/status" },
   ]) {

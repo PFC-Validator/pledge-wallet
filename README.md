@@ -42,6 +42,14 @@ Local entries for this account take priority for names, symbols, decimal places 
 
 The extension ships small thumbnails for known bank coins from the [Cosmos Chain Registry](https://github.com/cosmos/chain-registry/tree/e9e9013ad0a1cc7cd9f1d2c85da9079324c9f4cf). The wallet matches a verified image digest or the imported PNG reference locally. A missing image uses a generic icon. A new image needs a thumbnail update or a local image. To refresh the bundled set, review a JSON array of verified asset listings, then run `node scripts/registry-logos.mjs <listings.json>` from `pledge/` with Playwright Chromium installed. Commit the generated index and image together.
 
+## Send tokens in the extension
+
+Choose the active chain, then **Bank → Send tokens**. This checks the active signing account with the selected RPC even when automatic balance reads are off. Watched balances are excluded. The regular extension supports same-chain bank sends on Pledge-2, Terra, Cosmos Hub and Osmosis, including IBC coins already held on that chain. For cross-chain transfers use **Bridge via Skip**. Custom chains and Keystone sessions keep their existing behavior.
+
+Choose the token and compare its full denomination. The transfer screen uses built-in precision for recognized bank coins and whole base units for others. Local labels and decimals do not control transfers. **Max** reserves the network fee for native sends. Enter the recipient on the same network and any required public memo. Check the full address, amount, base units and fee before choosing **Sign and send**. A valid address alone cannot distinguish Terra from Pledge-2. The rehearsal chain ID is shared with other test networks.
+
+On Terra, select **CW20**, paste a trusted token contract and choose **Load token**. The contract supplies the symbol, decimals and balance. Verify its address independently. A CW20 transfer calls only `transfer` with no attached LUNA. A new review checks token details and spendable fees again. Keep the transaction hash until the result is confirmed. Check it before retrying if confirmation is unavailable.
+
 ## Vote on Pledge-2 or Terra
 
 Check the active chain, open **Governance**, choose a proposal, browse **All proposals** or enter a proposal number. Each tally shows voting power in LUNA and the share of all votes, including abstentions, at the indicated block. Refresh to check a newer block. The countdown follows your device clock. The live estimate compares turnout with quorum, then checks veto power and the Yes share of non-abstaining votes. Expand the estimate to see the thresholds, including expedited rules. The chain determines the final result.
@@ -149,7 +157,7 @@ npm run build
 
 Both builds package a fixed set of extension files. Each build checks the manifest version, extension policy, page script dependencies and output bytes. If the build reports an unexpected file in the output directory, inspect it and rebuild in a clean directory. The build leaves unexpected files untouched.
 
-The regular extension supports Pledge-2 and Terra votes and swaps in the built-in panels. Manual and site-requested Pledge signing stay disabled by default. Enable production Pledge signing only after the chain operator has confirmed a unique production chain ID and the deployment enforces it. Set `PLEDGE_CHAIN_ID` for the build. A string alone cannot establish network uniqueness.
+The regular extension supports Pledge-2 and Terra sends, votes and swaps in the built-in panels. Manual and site-requested Pledge signing stay disabled by default. Enable production Pledge signing only after the chain operator has confirmed a unique production chain ID and the deployment enforces it. Set `PLEDGE_CHAIN_ID` for the build. A string alone cannot establish network uniqueness.
 
 For the shared test network, run `npm run build:rehearsal` in `pledge/`. This creates separate outputs in `dist/rehearsal/`. The rehearsal extension also runs on local HTTP demo pages. Use the rehearsal outputs for the Pledge demo and manual signing walkthrough below.
 
@@ -163,7 +171,7 @@ For the shared test network, run `npm run build:rehearsal` in `pledge/`. This cr
 
 Run `npm run build:firefox`. In Firefox 140 or later, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `pledge/dist/firefox/manifest.json` or the [Firefox test ZIP](https://wallet.pledge.pfc.zone/pledge-wallet-firefox.zip). Check site access under **Manage Extension → Permissions**, then reload the dApp. This build shares approved account details and signatures with requesting sites. Use a clean test profile and disposable accounts. Keep an encrypted file backup before closing Firefox. The temporary add-on is removed at restart, and profile data may remain. Permanent installation needs Mozilla signing.
 
-The separate `npm run build:firefox:rehearsal` command inside `pledge/` outputs `dist/rehearsal/firefox` for local demos with a distinct add-on ID. The regular ZIP supports Pledge-2 and Terra votes and swaps and excludes localhost and site-requested rehearsal signatures.
+The separate `npm run build:firefox:rehearsal` command inside `pledge/` outputs `dist/rehearsal/firefox` for local demos with a distinct add-on ID. The regular ZIP supports Pledge-2 and Terra sends, votes and swaps and excludes localhost and site-requested rehearsal signatures.
 
 From `pledge/`, run `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 FIREFOX_BIN=/path/to/firefox node test/firefox.mjs` to exercise the release build using WebDriver BiDi, Node and OpenSSL. The variable enables temporary add-on installation for the test process. Supply a ZIP path as an argument to test a packaged copy. Set `PLEDGE_TEST_RPC=1` to check governance, the public registry and a disposable account balance.
 

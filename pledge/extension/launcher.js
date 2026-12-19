@@ -9,6 +9,7 @@ import {
   balances,
   relayReason,
   swapRelay,
+  sendRelay,
 } from "../registry-relay.ts"
 import { senderOrigin } from "../sender.ts"
 
@@ -73,6 +74,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       message?.kind === "vote-history" ||
       message?.kind === "registry" ||
       message?.kind === "balances" ||
+      message?.kind === "send" ||
       message?.kind === "swap") &&
     sender.id === chrome.runtime.id &&
     sender.frameId === 0 &&
@@ -95,7 +97,9 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
                     ? balances(message.slug, message.path)
                     : message.kind === "swap"
                       ? swapRelay(message.slug, message.path, message.tx)
-                      : relay(message.path, message.tx, message.slug)
+                      : message.kind === "send"
+                        ? sendRelay(message.slug, message.path, message.tx)
+                        : relay(message.path, message.tx, message.slug)
     response.then(
       (result) => reply({ result }),
       (e) =>

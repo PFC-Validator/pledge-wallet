@@ -1,3 +1,5 @@
+import { sendSource } from "./send.ts"
+import { ArrowUpRight } from "lucide-react"
 import { rpc } from "./registry-rpc.ts"
 import { balanceEndpoint } from "./balance-route.ts"
 import { ProposalList } from "./GovernancePanel"
@@ -137,7 +139,7 @@ export function HomeTabs({
   setSelection: (tab: Tab) => void
   companion?: Account
   account: Account
-  open: (panel: LocalPanel) => void
+  open: (panel: LocalPanel | "send") => void
   panels: LocalPanel[]
   update: (next: LocalPanel[]) => void
   manage: () => void
@@ -289,16 +291,28 @@ export function HomeTabs({
           )}
         </section>
       ) : selected === "bank.v1" ? (
-        <Balances
-          companion={companion}
-          focus={focus}
-          setFocus={setFocus}
-          account={account}
-          manage={manage}
-          session={live?.session}
-          loadingMenu={loading}
-          refreshMenu={() => retry((n) => n + 1)}
-        />
+        <>
+          {active && sendSource(account, focus) && (
+            <div className="sendEntry">
+              <button onClick={() => open("send")}>
+                <ArrowUpRight /> Send tokens
+              </button>
+              <small>
+                Checks this account’s balance with the {active.network.name} RPC.
+              </small>
+            </div>
+          )}
+          <Balances
+            companion={companion}
+            focus={focus}
+            setFocus={setFocus}
+            account={account}
+            manage={manage}
+            session={live?.session}
+            loadingMenu={loading}
+            refreshMenu={() => retry((n) => n + 1)}
+          />
+        </>
       ) : selected === "gov.v1" ? (
         live || focus === "terra2" ? (
           <ProposalList
