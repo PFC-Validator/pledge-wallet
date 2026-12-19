@@ -1,3 +1,5 @@
+import { Coin } from "cosmjs-types/cosmos/base/v1beta1/coin"
+import { deposit } from "./portfolio/model.ts"
 import { AuthInfo, SignDoc, TxBody, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx"
 import { MsgExecuteContract } from "cosmjs-types/cosmwasm/wasm/v1/tx"
 import { SignMode } from "cosmjs-types/cosmos/tx/signing/v1beta1/signing"
@@ -77,6 +79,53 @@ export function bridgeTx(
     value: MsgTransfer.encode(msg).finish(),
   })
 }
+// phoenix.liquidstaking.v1 allows third-party recipients. Wallet actions always
+// return the receipt, queued redemption and claim to the signer.
+export type StakeAction =
+  | { kind: "Bond"; amount: bigint; minimum: bigint; operation: string; height: bigint }
+  | { kind: "Redeem"; amount: bigint }
+  | { kind: "Claim"; batch: bigint }
+
+export function stakingTx(account: Account, options: TxOptions, action: StakeAction) {
+  const sender = account.address
+  if (account.keystone || account.hub || account.custom || !sender.startsWith("terra1"))
+    throw Error("Unsupported staking account.")
+  const writer = BinaryWriter.create().uint32(10).string(sender)
+  let typeUrl: string
+  if (action.kind === "Bond") {
+    const msg = deposit(
+      sender,
+      action.amount,
+      action.minimum,
+      action.height,
+      action.operation,
+    )
+    typeUrl = msg["@type"]
+    writer
+      .uint32(18)
+      .string(sender)
+      .uint32(26)
+      .bytes(Coin.encode(msg.amount).finish())
+      .uint32(34)
+      .string(msg.min_shares)
+      .uint32(40)
+      .int64(BigInt(msg.deadline_height))
+      .uint32(50)
+      .string(msg.operation_id)
+  } else if (
+    action.kind === "Redeem" &&
+    action.amount > 0n &&
+    action.amount < 1n << 256n
+  ) {
+    typeUrl = "/phoenix.liquidstaking.v1.MsgRedeem"
+    writer.uint32(18).string(sender).uint32(26).string(String(action.amount))
+  } else if (action.kind === "Claim" && action.batch > 0n && action.batch < 1n << 64n) {
+    typeUrl = "/phoenix.liquidstaking.v1.MsgClaim"
+    writer.uint32(16).uint64(action.batch).uint32(26).string(sender)
+  } else throw Error("Invalid staking request.")
+  return singleTx(account, options, registry.id, { typeUrl, value: writer.finish() })
+}
+
 export function transferTx(
   account: Account,
   options: TxOptions,

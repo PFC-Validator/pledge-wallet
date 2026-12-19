@@ -50,6 +50,14 @@ Choose the token and compare its full denomination. The transfer screen uses bui
 
 On Terra, select **CW20**, paste a trusted token contract and choose **Load token**. The contract supplies the symbol, decimals and balance. Verify its address independently. A CW20 transfer calls only `transfer` with no attached LUNA. A new review checks token details and spendable fees again. Keep the transaction hash until the result is confirmed. Check it before retrying if confirmation is unavailable.
 
+## Bond LUNA and redeem xLUNA on Pledge-2
+
+Use a test account. Select **Pledge-2 → Bank → Stake xLUNA**. This checks the active software account and liquid staking pool with the Pledge-2 RPC. Each action pays the same account.
+
+- **Bond** exchanges LUNA for xLUNA. Review the estimated receipt, the minimum after 0.5% tolerance and the network fee. When the pool is empty, the screen shows the minimum first bond and how much xLUNA stays locked permanently. **Max** also leaves enough LUNA for one redemption and claim at the displayed fee schedule.
+- **Redeem** places xLUNA into a batch. The LUNA estimate can change with rewards and losses. There is no minimum payout or instant withdrawal.
+- **Check redemptions** shows unpaid requests. When a batch is ready, review and sign a separate claim to receive LUNA. Keep enough LUNA available for fees. Check the hash before repeating any unconfirmed action.
+
 ## Vote on Pledge-2 or Terra
 
 Check the active chain, open **Governance**, choose a proposal, browse **All proposals** or enter a proposal number. Each tally shows voting power in LUNA and the share of all votes, including abstentions, at the indicated block. Refresh to check a newer block. The countdown follows your device clock. The live estimate compares turnout with quorum, then checks veto power and the Yes share of non-abstaining votes. Expand the estimate to see the thresholds, including expedited rules. The chain determines the final result.
@@ -157,7 +165,7 @@ npm run build
 
 Both builds package a fixed set of extension files. Each build checks the manifest version, extension policy, page script dependencies and output bytes. If the build reports an unexpected file in the output directory, inspect it and rebuild in a clean directory. The build leaves unexpected files untouched.
 
-The regular extension supports Pledge-2 and Terra sends, votes and swaps in the built-in panels. Manual and site-requested Pledge signing stay disabled by default. Enable production Pledge signing only after the chain operator has confirmed a unique production chain ID and the deployment enforces it. Set `PLEDGE_CHAIN_ID` for the build. A string alone cannot establish network uniqueness.
+The regular extension supports Pledge-2 staking and sends, votes and swaps on Pledge-2 and Terra in the built-in panels. Manual and site-requested Pledge signing stay disabled by default. Enable production Pledge signing only after the chain operator has confirmed a unique production chain ID and the deployment enforces it. Set `PLEDGE_CHAIN_ID` for the build. A string alone cannot establish network uniqueness.
 
 For the shared test network, run `npm run build:rehearsal` in `pledge/`. This creates separate outputs in `dist/rehearsal/`. The rehearsal extension also runs on local HTTP demo pages. Use the rehearsal outputs for the Pledge demo and manual signing walkthrough below.
 
@@ -171,7 +179,7 @@ For the shared test network, run `npm run build:rehearsal` in `pledge/`. This cr
 
 Run `npm run build:firefox`. In Firefox 140 or later, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `pledge/dist/firefox/manifest.json` or the [Firefox test ZIP](https://wallet.pledge.pfc.zone/pledge-wallet-firefox.zip). Check site access under **Manage Extension → Permissions**, then reload the dApp. This build shares approved account details and signatures with requesting sites. Use a clean test profile and disposable accounts. Keep an encrypted file backup before closing Firefox. The temporary add-on is removed at restart, and profile data may remain. Permanent installation needs Mozilla signing.
 
-The separate `npm run build:firefox:rehearsal` command inside `pledge/` outputs `dist/rehearsal/firefox` for local demos with a distinct add-on ID. The regular ZIP supports Pledge-2 and Terra sends, votes and swaps and excludes localhost and site-requested rehearsal signatures.
+The separate `npm run build:firefox:rehearsal` command inside `pledge/` outputs `dist/rehearsal/firefox` for local demos with a distinct add-on ID. The regular ZIP supports Pledge-2 staking and sends, votes and swaps on Pledge-2 and Terra and excludes localhost and site-requested rehearsal signatures.
 
 From `pledge/`, run `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 FIREFOX_BIN=/path/to/firefox node test/firefox.mjs` to exercise the release build using WebDriver BiDi, Node and OpenSSL. The variable enables temporary add-on installation for the test process. Supply a ZIP path as an argument to test a packaged copy. Set `PLEDGE_TEST_RPC=1` to check governance, the public registry and a disposable account balance.
 
@@ -335,7 +343,7 @@ Open `pledge/dist/portfolio.html` or run `npm run portfolio` from `pledge/` and 
 4. Review the full signer, destination or vote, amount, public memo, account data and fee. Choose **Sign with ML-DSA-65** or **Sign with secp256k1**. The page checks the signature locally.
 5. Copy the Base64 protobuf `TxRaw` or download the REST request JSON containing `tx_bytes` and `mode`. The file is ready for the Cosmos `/cosmos/tx/v1beta1/txs` endpoint. Keep the signed transaction private until ready to submit. Refresh the sequence after a transaction is included.
 
-**Use test funds only.** The rehearsal build signs for `pledgeway-rehearsal-1`, which several networks share. The signing document cannot distinguish those networks. The regular extension only signs for this ID in its built-in Governance and Swap panels. Manual signing, site requests and chain suggestions for this ID stay disabled.
+**Use test funds only.** The rehearsal build signs for `pledgeway-rehearsal-1`, which several networks share. The signing document cannot distinguish those networks. The regular extension only signs for this ID in its built-in Bank, Stake xLUNA, Governance and Swap panels. Manual signing, site requests and chain suggestions for this ID stay disabled.
 
 ## Integration and tests
 

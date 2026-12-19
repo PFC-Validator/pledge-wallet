@@ -1,5 +1,5 @@
 import { sendSource } from "./send.ts"
-import { ArrowUpRight } from "lucide-react"
+import { ArrowUpRight, Layers } from "lucide-react"
 import { rpc } from "./registry-rpc.ts"
 import { balanceEndpoint } from "./balance-route.ts"
 import { ProposalList } from "./GovernancePanel"
@@ -139,7 +139,7 @@ export function HomeTabs({
   setSelection: (tab: Tab) => void
   companion?: Account
   account: Account
-  open: (panel: LocalPanel | "send") => void
+  open: (panel: LocalPanel | "send" | "stake") => void
   panels: LocalPanel[]
   update: (next: LocalPanel[]) => void
   manage: () => void
@@ -294,9 +294,16 @@ export function HomeTabs({
         <>
           {active && sendSource(account, focus) && (
             <div className="sendEntry">
-              <button onClick={() => open("send")}>
-                <ArrowUpRight /> Send tokens
-              </button>
+              <div className="bankActions">
+                <button onClick={() => open("send")}>
+                  <ArrowUpRight /> Send tokens
+                </button>
+                {focus === "pledge-2" && (
+                  <button className="secondary" onClick={() => open("stake")}>
+                    <Layers /> Stake xLUNA
+                  </button>
+                )}
+              </div>
               <small>
                 Checks this account’s balance with the {active.network.name} RPC.
               </small>

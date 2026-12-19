@@ -1646,3 +1646,11 @@ details[open] > .tallyRow svg {
 .sendCard .swapWarning { font-size:13px }
 .sendCard .row { flex-wrap:wrap }
 .sendCard .sub { min-height:32px }
+.bankActions { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr)) }
+.actions[data-panel="home"] .bankActions button:not(.sub) { padding:10px 6px; gap:6px; font-size:14px }
+.actions[data-panel="home"] .bankActions button.secondary { border:1px solid #c5caf4; border-radius:10px; color:var(--accent); background:white }
+.actions[data-panel="home"] .bankActions button.secondary:hover { background:#f0f2ff }
+.sendCard dl > div { flex-wrap:wrap; row-gap:3px }
+.sendCard dt, .sendCard dd { max-width:100% }
+.sendCard dl > div:not(:has(code)) dd { margin-left:auto }
+.sendCard .stakeRecord { display:grid; gap:8px; border-top:1px solid var(--line); padding-top:12px }

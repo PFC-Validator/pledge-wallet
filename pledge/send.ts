@@ -48,7 +48,11 @@ function relay(slug: string, signal: AbortSignal) {
     return reply.result
   }
 }
-async function snapshot(account: Account, slug: string, signal: AbortSignal) {
+export async function bankSnapshot(
+  account: Account,
+  slug: string,
+  signal: AbortSignal,
+) {
   const { profile, signer } = source(account, slug)
   const network = profile.network
   const request = relay(slug, signal)
@@ -110,8 +114,27 @@ const uint128 = (1n << 128n) - 1n
 function validUnits(n: unknown, max: bigint): n is string {
   return typeof n === "string" && /^(0|[1-9]\d{0,77})$/.test(n) && BigInt(n) <= max
 }
+export async function spendableAt(
+  s: Awaited<ReturnType<typeof bankSnapshot>>,
+  denom: string,
+) {
+  const bank = new Bank(s.client.transport)
+
+  const { balance } = await bank.SpendableBalanceByDenom({
+    address: s.signer.address,
+    denom,
+  })
+  if (
+    !balance ||
+    balance.denom !== denom ||
+    !validUnits(balance.amount, (1n << 256n) - 1n)
+  )
+    throw new SendError("Could not verify the spendable balance.")
+  return BigInt(balance.amount)
+}
+
 async function readToken(
-  s: Awaited<ReturnType<typeof snapshot>>,
+  s: Awaited<ReturnType<typeof bankSnapshot>>,
   id: string,
 ): Promise<SendAsset> {
   const [info, response] = await Promise.all([
@@ -139,7 +162,7 @@ export async function cw20Asset(
   signal: AbortSignal,
 ) {
   const id = address(contract, "terra")
-  return readToken(await snapshot(account, "terra2", signal), id)
+  return readToken(await bankSnapshot(account, "terra2", signal), id)
 }
 export function sendUnits(value: string, asset: SendAsset) {
   if (!/^(0|[1-9]\d{0,77})(\.\d{1,30})?$/.test(value))
@@ -206,25 +229,11 @@ export async function prepareSend(
   const amount = sendUnits(value, asset)
   const { gas, fee } = transferCost(slug, cw20)
   const remaining = reviewRemaining(60000)
-  const s = await snapshot(account, slug, signal)
-  const bank = new Bank(s.client.transport)
-  async function funds(denom: string) {
-    const { balance } = await bank.SpendableBalanceByDenom({
-      address: signer.address,
-      denom,
-    })
-    if (
-      !balance ||
-      balance.denom !== denom ||
-      !validUnits(balance.amount, (1n << 256n) - 1n)
-    )
-      throw new SendError("Could not verify the spendable balance.")
-    return BigInt(balance.amount)
-  }
+  const s = await bankSnapshot(account, slug, signal)
   const native = !cw20 && asset.id === network.denom
   const [available, token] = await Promise.all([
-    funds(network.denom),
-    cw20 ? readToken(s, asset.id) : native ? undefined : funds(asset.id),
+    spendableAt(s, network.denom),
+    cw20 ? readToken(s, asset.id) : native ? undefined : spendableAt(s, asset.id),
   ])
   if (available < fee)
     throw new SendError(

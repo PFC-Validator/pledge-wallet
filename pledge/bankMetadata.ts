@@ -61,6 +61,15 @@ export function bankMetadata(
   const { slug, network: n } = chain
   const token = local.find((t) => t.chain === n.id && t.denom === denom)
   const approved = directory?.get(denom)
+  if (slug === "pledge-2" && denom === "uxluna" && !token && !approved)
+    return {
+      symbol: "xLUNA",
+      name: "Liquid staked LUNA",
+      decimals: 6,
+      icon: -1,
+      pixels: undefined,
+      source: "Built-in",
+    }
   const native = denom === n.denom
   const known =
     slug === "pledge-2" || slug === "terra2"
