@@ -3,37 +3,18 @@ import {
   QuerySpendableBalancesResponse,
 } from "cosmjs-types/cosmos/bank/v1beta1/query"
 import { chainAccount } from "./chainAccount.ts"
-import { builtins, terraChain, hubChain, suggestion, type Network } from "./networks.ts"
+import { bankProfiles, suggestion, type Network } from "./networks.ts"
 import type { Account } from "./account.ts"
 import { registry } from "./registry-pin.ts"
 import { rpc, RpcReadError } from "./registry-rpc.ts"
 import { balanceEndpoint } from "./balance-route.ts"
 
 export interface Profile {
+  unlisted?: true
   slug: string
   network: Network
 }
-const terra = builtins.get(terraChain)!
-const osmoCoin = { coinDenom: "OSMO", coinMinimalDenom: "uosmo", coinDecimals: 6 }
-export const defaults: Profile[] = [
-  { slug: "pledge-2", network: { ...terra, id: registry.id, name: "Pledge-2" } },
-  { slug: "terra2", network: terra },
-  { slug: "cosmoshub", network: builtins.get(hubChain)! },
-  {
-    slug: "osmosis",
-    network: {
-      ...builtins.get(hubChain)!,
-      name: "Osmosis",
-      id: "osmosis-1",
-      prefix: "osmo",
-      validatorPrefix: "osmovaloper",
-      denom: "uosmo",
-      fees: ["uosmo"],
-      stakeCurrency: osmoCoin,
-      feeCurrencies: [osmoCoin],
-    },
-  },
-]
+export const defaults: Profile[] = bankProfiles
 
 export interface ChainFields {
   id: string
@@ -46,8 +27,8 @@ export interface ChainFields {
   decimals: number
 }
 
-export function profile(f: ChainFields): Profile {
-  balanceEndpoint(f.slug)
+export function profile(f: ChainFields, allowUnlisted = false): Profile {
+  if (!allowUnlisted || f.slug !== "") balanceEndpoint(f.slug)
   if (defaults.some((p) => p.slug === f.slug || p.network.id === f.id))
     throw Error("Use the built-in chain for this ID or directory name.")
   const stakeCurrency = {
@@ -66,7 +47,10 @@ export function profile(f: ChainFields): Profile {
       bech32PrefixValAddr: f.prefix + "valoper",
     },
   })
-  return { slug: f.slug, network }
+  // An unlisted chain needs a selector key, never an RPC route.
+  return f.slug
+    ? { slug: f.slug, network }
+    : { slug: ":local:" + f.id, network, unlisted: true }
 }
 
 export function balanceAddress(account: Account, p: Profile) {

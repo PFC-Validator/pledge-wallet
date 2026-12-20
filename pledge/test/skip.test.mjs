@@ -325,6 +325,11 @@ test("Skip relay only accepts configured calls and checks source", async () => {
   await assert.rejects(skipRelay("other", {}))
   await assert.rejects(bridgeRead("osmosis", "/"))
   await assert.rejects(bridgeRead("pledge-2", "/status"))
+  await assert.rejects(bridgeRead("xion", "/status"), /Invalid bridge query/)
+  await assert.rejects(
+    skipRelay("tx/submit", { chain_id: "xion-mainnet-1", tx: "AQID" }),
+    /Invalid bridge request/,
+  )
 })
 
 test("Terra requests 50 bps only with a swap and verifies both recipients before signing", async () => {

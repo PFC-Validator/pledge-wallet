@@ -13,7 +13,8 @@ import {
 import { useReviewReady } from "./reviewDecision"
 import { SignerRows, MemoRow } from "./ReviewRows.tsx"
 import { denoms } from "./bankAssets.ts"
-import { defaults, formatAmount } from "./balances.ts"
+import { saveSuggestedChain, suggestedRoute } from "./chainPreferences.ts"
+import { formatAmount } from "./balances.ts"
 import { router, terraEntry, type SiteSwap } from "./siteSwap.ts"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { bech32 } from "bech32"
@@ -33,8 +34,9 @@ import {
 } from "./revocation.ts"
 import type { DirectDraft } from "./transaction.ts"
 import { reviewAmino, reviewMessage, verifyMessage } from "./amino.ts"
-import { chainAccount } from "./chainAccount.ts"
+import { chainAccount, withPrefix } from "./chainAccount.ts"
 import {
+  bankNetwork,
   networkFor,
   canRequestAccount,
   builtins,
@@ -69,6 +71,7 @@ type Prompt = {
   decide: (
     accept: boolean,
     options?: {
+      route?: string
       remember?: boolean
       expired?: boolean
       confirmation?: symbol
@@ -80,13 +83,8 @@ type Prompt = {
 // Read the selected account only. A known prefix changes the representation
 // of its public address, never the key, derivation path or signing rights.
 function publicAccount(account: Signer, id: string, suggested?: Network) {
-  const profile =
-    builtins.get(id) ?? suggested ?? defaults.find((p) => p.network.id === id)?.network
-  if (!profile) return account
-  const { prefix, words } = bech32.decode(account.address)
-  return prefix === profile.prefix
-    ? account
-    : { ...account, address: bech32.encode(profile.prefix, words) }
+  const profile = builtins.get(id) ?? suggested ?? bankNetwork(id)
+  return profile ? withPrefix(account, profile.prefix) : account
 }
 function connectedAccount(account: Signer | undefined, network: SiteNetwork) {
   if (network.readOnly) return account && publicAccount(account, network.id)
@@ -363,9 +361,7 @@ export function useConnections(
             : readOnly
               ? {
                   id,
-                  name:
-                    defaults.find((p) => p.network.id === id)?.network.name ??
-                    "Unregistered chain",
+                  name: bankNetwork(id)?.name ?? "Unregistered chain",
                   readOnly: true,
                 }
               : networkFor(id, suggested.get(id))
@@ -467,6 +463,16 @@ export function useConnections(
               if (adding) {
                 if (network.readOnly || current.current?.keystone)
                   return send(undefined, "Keystone requires a built-in network.")
+                try {
+                  saveSuggestedChain(network, options?.route ?? "")
+                } catch (e) {
+                  const reason =
+                    e instanceof DOMException
+                      ? "Chain storage unavailable."
+                      : (e as Error).message
+                  setPolicyError(reason)
+                  return send(undefined, reason)
+                }
                 suggested.set(id, network)
                 send()
               } else if (approval) {
@@ -541,7 +547,7 @@ export function useConnections(
             reviewLifetime,
           )
           pending.current = next
-          if (req.method === "enable") setPolicyError("")
+          if (req.method === "enable" || adding) setPolicyError("")
           setExpiredOrigin("")
           setPrompt(next)
           window.scrollTo(0, 0)
@@ -679,6 +685,7 @@ export function Approval({
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true })
   }, [prompt])
+  const [lookingUp, setLookingUp] = useState<Prompt>()
   const [scanning, setScanning] = useState<Prompt>()
   const d = prompt.review?.draft
   const hostStart = prompt.origin.indexOf("//") + 2
@@ -751,7 +758,7 @@ export function Approval({
         {message
           ? "Review message"
           : adding
-            ? "Add network for this page?"
+            ? "Add network to wallet?"
             : d
               ? "Review transaction"
               : "Connect to site?"}
@@ -774,21 +781,27 @@ export function Approval({
         </p>
       )}
       {adding && !network.readOnly ? (
-        <dl>
-          {[
-            ["Chain ID", network.id],
-            ["Address prefix", network.prefix],
-            ["Validator prefix", network.validatorPrefix],
-            ["Coin type", String(network.coin)],
-            ["Staking currency", describe(network.stakeCurrency)],
-            ["Fee currencies", network.feeCurrencies.map(describe).join(", ")],
-          ].map(([label, value]) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
+        <>
+          <p>
+            Adding checks Cosmos Directory for this chain ID. New networks appear in
+            Active chain with balances off. Connecting the site needs separate approval.
+          </p>
+          <dl>
+            {[
+              ["Chain ID", network.id],
+              ["Address prefix", network.prefix],
+              ["Validator prefix", network.validatorPrefix],
+              ["Coin type", String(network.coin)],
+              ["Staking currency", describe(network.stakeCurrency)],
+              ["Fee currencies", network.feeCurrencies.map(describe).join(", ")],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </>
       ) : message && signer ? (
         <>
           <dl>
@@ -954,7 +967,7 @@ export function Approval({
         <>
           {terra && (
             <p className="warning">
-              Terra mainnet · phoenix-1 requires a legacy secp256k1 account. Use a
+              Terra mainnet · {terraChain} requires a legacy secp256k1 account. Use a
               disposable account only.
             </p>
           )}
@@ -1042,20 +1055,32 @@ export function Approval({
             Reject
           </button>
           <button
-            disabled={!ready || (!adding && !signer) || needsConfirmation}
-            onClick={() =>
-              prompt.review?.device
-                ? setScanning(prompt)
-                : prompt.decide(true, {
-                    confirmation: confirmed,
-                    remember: canRemember && once !== prompt,
-                  })
+            disabled={
+              !ready ||
+              (!adding && !signer) ||
+              needsConfirmation ||
+              lookingUp === prompt
             }
+            onClick={async () => {
+              if (adding) {
+                setLookingUp(prompt)
+                const route = await suggestedRoute(network.id)
+                // decide checks this prompt is still active, unexpired and approved.
+                prompt.decide(true, { route })
+              } else if (prompt.review?.device) setScanning(prompt)
+              else
+                prompt.decide(true, {
+                  confirmation: confirmed,
+                  remember: canRemember && once !== prompt,
+                })
+            }}
           >
             {message
               ? "Sign message"
               : adding
-                ? "Add network"
+                ? lookingUp === prompt
+                  ? "Checking directory…"
+                  : "Add network"
                 : d
                   ? prompt.review?.device
                     ? "Sign with Keystone"

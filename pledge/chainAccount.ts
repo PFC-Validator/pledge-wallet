@@ -2,6 +2,13 @@ import { bech32 } from "bech32"
 import type { Signer } from "./keystone.ts"
 import { chainId, terraChain, type Network } from "./networks.ts"
 
+export function withPrefix(account: Signer, prefix: string) {
+  const decoded = bech32.decode(account.address)
+  return decoded.prefix === prefix
+    ? account
+    : { ...account, address: bech32.encode(prefix, decoded.words) }
+}
+
 // Only change the human-readable prefix of a compatible, explicitly selected account.
 export function chainAccount(account: Signer | undefined, network: Network) {
   if (!account) return
@@ -19,6 +26,5 @@ export function chainAccount(account: Signer | undefined, network: Network) {
     return account
   }
   if (account.algo !== "secp256k1" || account.coinType !== network.coin) return
-  const address = bech32.encode(network.prefix, bech32.decode(account.address).words)
-  return { ...account, address }
+  return withPrefix(account, network.prefix)
 }

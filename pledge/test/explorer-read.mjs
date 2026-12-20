@@ -79,6 +79,9 @@ try {
   const osmo = await key(app, "osmosis-1")
   assert.match(osmo.address, /^osmo1/)
   assert.deepEqual(osmo.pub, selected.pub)
+  const verona = await key(app, "xion-mainnet-1")
+  assert.match(verona.address, /^xion1/)
+  assert.deepEqual(verona.pub, selected.pub)
   await enable(app, pledge)
   await assert.rejects(
     app.evaluate((id) => window.pledgeWallet.getOfflineSignerAuto(id), pledge),

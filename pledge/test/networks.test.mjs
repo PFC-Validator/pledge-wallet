@@ -71,7 +71,7 @@ test("non-Terra Direct review uses the selected path and exact fee and transfer 
   )
 })
 test("chain registration reserves built-ins and refuses unsupported metadata", () => {
-  for (const chainId of [rehearsalId, "phoenix-1", "cosmoshub-4"])
+  for (const chainId of [rehearsalId, "phoenix-1", "cosmoshub-4", "xion-mainnet-1"])
     assert.throws(() => suggestion(chainId, { ...info, chainId }))
   for (const change of [
     { chainId: "another" },

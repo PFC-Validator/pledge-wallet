@@ -8,13 +8,9 @@ import { Voting } from "./GovernancePanel"
 import { SwapPanel } from "./SwapPanel"
 import type { Tab } from "./walletTabs.ts"
 import { HomeTabs, savedPanels } from "./HomeTabs"
+import { chains, repairSavedRoutes, useChains } from "./chainPreferences.ts"
 import { balanceAddress } from "./balances.ts"
-import {
-  Balances,
-  bankProfiles,
-  SpendableAmount,
-  type BankSelection,
-} from "./BalancePanel"
+import { Balances, SpendableAmount, type BankSelection } from "./BalancePanel"
 import { LocalTokens } from "./LocalTokens"
 import { useReviewReady } from "./reviewDecision"
 import { reviewRemaining } from "./reviewTime"
@@ -24,7 +20,7 @@ import { EasyWallet, SpendingWarning } from "./EasyWallet"
 import { takeFormData } from "./privateForm"
 import { idleMinutes, useIdleLock } from "./idle"
 import { SignerRows, MemoRow } from "./ReviewRows.tsx"
-import { builtins, rehearsalId } from "./networks.ts"
+import { builtins, rehearsalId, hubChain } from "./networks.ts"
 import { useState, useEffect, useRef, type FormEvent, type ReactNode } from "react"
 import { version } from "./package.json"
 import { createRoot } from "react-dom/client"
@@ -168,12 +164,13 @@ function AccountPanel({
 
   const [previous, restore] = useState<Account>()
   const [cosmos, setCosmos] = useState<Account>()
-  const profile = inExtension ? bankProfiles().find((c) => c.slug === focus) : undefined
+  const { profiles } = useChains()
+  const profile = inExtension ? profiles.find((c) => c.slug === focus) : undefined
   const display = account && profile ? balanceAddress(account, profile) : undefined
   const shownAddress = display ?? account?.address ?? ""
   const companion = previous ?? cosmos
   function setFocus(slug: string) {
-    const network = bankProfiles().find((p) => p.slug === slug)?.network
+    const network = chains().profiles.find((p) => p.slug === slug)?.network
     if (!network || !book) return
     setNotice("")
     if (network.coin === 118) {
@@ -1052,7 +1049,20 @@ function Wallet() {
   const [setup, setSetup] = useState<SetupMode>()
   const [session, setSession] = useState(0)
   const [timedOut, setTimedOut] = useState(false)
+  const { profiles } = useChains()
   const [focus, updateFocus] = useState("pledge-2")
+  const checkedRoutes = useRef(false)
+  useEffect(() => {
+    if (!inExtension || !account || checkedRoutes.current) return
+    checkedRoutes.current = true
+    void repairSavedRoutes()
+      .then((renamed) => {
+        if (renamed) updateFocus((slug) => renamed.get(slug) ?? slug)
+      })
+      .catch(() => {
+        // Directory or storage unavailable. Leave preferences alone and retry next open.
+      })
+  }, [account])
   const [panel, setPanel] = useState<Panel>("home")
   const [compose, setCompose] = useState(false)
   const privateScreen =
@@ -1192,7 +1202,7 @@ function Wallet() {
             {hub
               ? account?.custom
                 ? account.pathLabel
-                : "cosmoshub-4"
+                : hubChain
               : (prompt?.chainId ??
                 (chainId || (inExtension ? "Connect a dApp" : "Account management")))}
           </code>
@@ -1248,7 +1258,7 @@ function Wallet() {
         )}
         {panel === "tokens" && account && (
           <LocalTokens
-            profile={bankProfiles().find((c) => c.slug === focus)}
+            profile={profiles.find((c) => c.slug === focus)}
             key={account.address}
             signer={account}
             online={inExtension}

@@ -47,6 +47,7 @@ test("Send signs the selected chain, recipient, fee and memo exactly once", asyn
     ["terra2", "phoenix-1", "terra", "uluna", "LUNA", "12500"],
     ["pledge-2", registry.id, "terra", "uluna", "LUNA", "12500"],
     ["cosmoshub", "cosmoshub-4", "cosmos", "uatom", "ATOM", "12500"],
+    ["xion", "xion-mainnet-1", "xion", "uxion", "VERONA", "500"],
     ["osmosis", "osmosis-1", "osmo", "uosmo", "OSMO", "50000"],
   ]) {
     const pq = slug === "pledge-2"
@@ -197,6 +198,7 @@ test("Send only reaches built-in endpoints and restricts contract reads to Terra
   for (const args of [
     ["custom", "/", "AQID"],
     ["osmosis", q],
+    ["xion", q],
     ["terra2", "/status", "AQID"],
     ["terra2", "/"],
     ["cosmoshub", "https://example.org"],
@@ -204,9 +206,11 @@ test("Send only reaches built-in endpoints and restricts contract reads to Terra
   ])
     await assert.rejects(sendRelay(...args))
   assert.equal(calls.length, 0)
+  await sendRelay("xion", "/status")
   await sendRelay("terra2", q)
   await sendRelay("terra2", "/", "AQID")
   assert.deepEqual(calls, [
+    ["https://rpc.cosmos.directory/xion/status", "GET"],
     ["https://terra-rpc.publicnode.com" + q, "GET"],
     ["https://rpc.cosmos.directory/terra2/", "POST"],
   ])

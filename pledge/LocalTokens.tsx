@@ -1,5 +1,5 @@
 import type { Profile } from "./balances.ts"
-import { registry as pin } from "./registry-pin.ts"
+import { registry as pin, terraRegistry } from "./registry-pin.ts"
 import { PublicRegistry } from "./RegistryPanel"
 import type { Account } from "./account"
 import { useEffect, useRef, useState, type FormEvent } from "react"
@@ -210,7 +210,7 @@ export function LocalTokens({
               <button
                 type="button"
                 className="sub"
-                onClick={() => setChain("phoenix-1")}
+                onClick={() => setChain(terraRegistry.id)}
               >
                 Terra
               </button>

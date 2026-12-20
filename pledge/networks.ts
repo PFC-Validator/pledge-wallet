@@ -1,10 +1,12 @@
+import { registry, terraRegistry } from "./registry-pin.ts"
 import { validCoinType } from "./algorithms.ts"
 
 // Build-time values. Web pages cannot opt a release into rehearsal signing.
 declare const __PLEDGE_ID__: string
 export const chainId = typeof __PLEDGE_ID__ === "string" ? __PLEDGE_ID__ : ""
-export const rehearsalId = "pledgeway-rehearsal-1"
-export const terraChain = "phoenix-1"
+export const rehearsalId = registry.id
+export const terraChain = terraRegistry.id
+export const veronaChain = "xion-mainnet-1"
 export const hubChain = "cosmoshub-4"
 
 interface Currency {
@@ -26,11 +28,16 @@ export interface Network {
   readOnly?: false
 }
 
-function builtin(id: string, name: string, hub = false): Network {
-  const prefix = hub ? "cosmos" : "terra"
-  const denom = hub ? "uatom" : "uluna"
+function builtin<const S extends string>(
+  id: string,
+  name: string,
+  prefix: string,
+  symbol: S,
+  denom: string,
+  coin: number,
+) {
   const stakeCurrency = {
-    coinDenom: hub ? "ATOM" : "LUNA",
+    coinDenom: symbol,
     coinMinimalDenom: denom,
     coinDecimals: 6,
   }
@@ -39,24 +46,60 @@ function builtin(id: string, name: string, hub = false): Network {
     name,
     prefix,
     validatorPrefix: prefix + "valoper",
-    coin: hub ? 118 : 330,
+    coin,
     denom,
     fees: [denom],
     stakeCurrency,
     feeCurrencies: [stakeCurrency],
   }
 }
-// Public display metadata for the wallet's pinned lane. The shared ID
-// alone cannot distinguish lanes. Only the rehearsal build registers it.
-export const rehearsalInfo = builtin(rehearsalId, "Pledge v2 · Core upgrade")
+// Bank supports same-chain sends on these profiles. Keep site signing and
+// bridge routing as explicit subsets of the supported networks.
+const terra = builtin(terraChain, "Terra", "terra", "LUNA", "uluna", 330)
+export const bankNetworks = {
+  [registry.home]: { ...terra, id: rehearsalId, name: "Pledge-2" },
+  [terraRegistry.home]: terra,
+  cosmoshub: builtin(hubChain, "Cosmos Hub", "cosmos", "ATOM", "uatom", 118),
+  osmosis: builtin("osmosis-1", "Osmosis", "osmo", "OSMO", "uosmo", 118),
+  xion: builtin(veronaChain, "Verona", "xion", "VERONA", "uxion", 118),
+}
+export const bankProfiles: { slug: string; network: Network }[] = Object.entries(
+  bankNetworks,
+).map(([slug, network]) => ({ slug, network }))
+export function bankNetwork(id: string) {
+  return bankProfiles.find((p) => p.network.id === id)?.network
+}
+export function bankFee(slug: string, gas: bigint) {
+  return gas / (slug === "osmosis" ? 10n : slug === "xion" ? 1000n : 40n)
+}
+function bridgeSource<S extends string>({
+  id,
+  name,
+  prefix,
+  denom,
+  stakeCurrency,
+}: Network & { stakeCurrency: { coinDenom: S } }) {
+  return { id, name, prefix, denom, symbol: stakeCurrency.coinDenom }
+}
+export const bridgeNetworks = {
+  terra2: bridgeSource(bankNetworks.terra2),
+  cosmoshub: bridgeSource(bankNetworks.cosmoshub),
+  osmosis: bridgeSource(bankNetworks.osmosis),
+}
+
+// The shared ID alone cannot distinguish lanes. Only the rehearsal build registers it.
+export const rehearsalInfo = {
+  ...bankNetworks[registry.home],
+  name: "Pledge v2 · Core upgrade",
+}
 export const builtins = new Map<string, Network>()
 if (chainId)
   builtins.set(
     chainId,
-    chainId === rehearsalId ? rehearsalInfo : builtin(chainId, "Pledge"),
+    chainId === rehearsalId ? rehearsalInfo : { ...terra, id: chainId, name: "Pledge" },
   )
-builtins.set(terraChain, builtin(terraChain, "Terra"))
-builtins.set(hubChain, builtin(hubChain, "Cosmos Hub", true))
+for (const network of [bankNetworks.terra2, bankNetworks.cosmoshub, bankNetworks.xion])
+  builtins.set(network.id, network)
 
 // A chain ID is sufficient to request the current public account. It never
 // supplies signing metadata. The dedicated rehearsal build keeps its demo policy.

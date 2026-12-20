@@ -1,3 +1,4 @@
+import { bankFee } from "./networks.ts"
 import { QueryClientImpl as Auth } from "cosmjs-types/cosmos/auth/v1beta1/query"
 import { QueryClientImpl as Bank } from "cosmjs-types/cosmos/bank/v1beta1/query"
 import type { Account } from "./account.ts"
@@ -36,7 +37,7 @@ function source(account: Account, slug: string) {
 }
 export function transferCost(slug: string, cw20: boolean) {
   const gas = cw20 ? 600000n : 500000n
-  return { gas, fee: gas / (slug === "osmosis" ? 10n : 40n) }
+  return { gas, fee: bankFee(slug, gas) }
 }
 
 function relay(slug: string, signal: AbortSignal) {

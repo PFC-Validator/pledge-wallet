@@ -31,6 +31,9 @@ fields and messages are untrusted inputs.
   The user needs the chain ID, address and validator prefixes, coin type,
   staking currency and fee details to compare with independent records.
   A site cannot establish network identity by supplying a name or endpoint.
+  Approval saves an editable Bank profile with balance reads off. Existing
+  profiles retain their settings. On unlock, a directory correction turns off
+  balance reads for the changed route. Profiles cannot authorize site signing.
 - **Account sharing.** In the regular extension, a connected HTTPS page can
   read the selected public account for any valid chain ID. A site can correlate
   addresses by public key. A known address prefix changes only the encoding.
@@ -94,7 +97,7 @@ covers a subset of methods and transaction types.
 
 | Build | Website access and signing |
 | --- | --- |
-| Release | The extension provides access on top-level HTTPS pages. Terra and Cosmos Hub (`cosmoshub-4`) are built in. Other eligible non-EVM Cosmos networks can be suggested for the current page connection. Supplied endpoints are ignored. |
+| Release | The extension provides access on top-level HTTPS pages. Terra, Cosmos Hub (`cosmoshub-4`) and Verona (`xion-mainnet-1`) are built in. Other eligible non-EVM Cosmos networks can be suggested for the current page connection. Supplied endpoints are ignored. |
 | Rehearsal | The separate rehearsal extension also runs on local HTTP demo pages. Multiple networks share the rehearsal chain ID `pledgeway-rehearsal-1`, so that ID cannot identify a unique destination network. Use test funds only. |
 
 The regular extension permits Pledge-2 signing only in the built-in Bank, Stake xLUNA, Governance and Swap panels.
@@ -179,7 +182,7 @@ Bank shows locally saved labels, decimals and icons only for matching account, c
 
 **Bank → Stake xLUNA** shares the active software account address with the anchored Pledge-2 RPC. Pool data, balances, batch state and account sequence come from that RPC. They are not independently proven. A review signs one self-directed liquid staking message with a 19-block timeout. Bonds set a minimum share count and a unique operation ID. Redemptions have no on-chain minimum and can incur losses. Claims recheck an unpaid recipient record and its batch allocation. The fixed gas limits may be insufficient if chain costs change. A shared rehearsal chain ID permits signature replay on other compatible test networks. Use only test funds.
 
-**Bank → Send tokens** sends the active software account address to the selected built-in RPC. Terra queries use PublicNode. Terra, Cosmos Hub and Osmosis broadcast and look up receipts through Cosmos Directory. Pledge-2 checks its rehearsal anchor and uses the pinned RPC. The relay restricts callers to the extension wallet and never accepts an endpoint from the form. A site cannot initiate this flow. Approval signs one MsgSend or a Terra CW20 transfer with no attached funds. Watched accounts, custom profiles and saved display overrides cannot supply signing parameters.
+**Bank → Send tokens** sends the active software account address to the selected built-in RPC. Terra queries use PublicNode. Terra, Cosmos Hub, Osmosis and Verona broadcast and look up receipts through Cosmos Directory. Pledge-2 checks its rehearsal anchor and uses the pinned RPC. The relay restricts callers to the extension wallet and never accepts an endpoint from the form. A site cannot initiate this flow. Approval signs one MsgSend or a Terra CW20 transfer with no attached funds. Watched accounts, custom profiles and saved display overrides cannot supply signing parameters.
 
 The token contract can misreport its metadata or balances, change its behavior or fail to transfer. Compare the full contract address and exact amount. A successful receipt reports transaction execution, not a guarantee of the token’s value or the recipient’s credit. A fee can be spent on failure. An unconfirmed hash must be checked before another transfer.
 

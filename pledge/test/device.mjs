@@ -141,6 +141,12 @@ try {
   const selected = () => page.locator(".wallet .address").textContent()
   assert.match(await selected(), /^juno1/)
   assert.match(await page.locator(".wallet .path").textContent(), /118'/)
+  await dropdown.selectOption("xion")
+  assert.match(await selected(), /^xion1/)
+  assert.match(
+    await page.locator(".chainContext").innerText(),
+    /xion-mainnet-1.*Mainnet/,
+  )
   for (const [slug, prefix] of [
     ["osmosis", "osmo1"],
     ["cosmoshub", "cosmos1"],

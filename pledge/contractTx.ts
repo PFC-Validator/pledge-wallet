@@ -9,7 +9,8 @@ import { base64, type Account } from "./account.ts"
 import { MsgTransfer } from "cosmjs-types/ibc/applications/transfer/v1/tx"
 import { MsgSend } from "cosmjs-types/cosmos/bank/v1beta1/tx"
 import { MsgVote } from "cosmjs-types/cosmos/gov/v1/tx"
-import { terraChain } from "./networks.ts"
+import { targets, sources, type Source } from "./bridgeNetworks.ts"
+import { bankNetwork, terraChain } from "./networks.ts"
 import type { Chain } from "./publicRegistry.ts"
 import { registry } from "./registry-pin.ts"
 import { algorithms } from "./algorithms.ts"
@@ -52,22 +53,16 @@ export function bridgeTx(
   >,
   chainId: string,
 ) {
-  const allowed =
-    chainId === terraChain &&
-    !account.hub &&
-    !account.custom &&
-    account.address.startsWith("terra1")
-      ? ["channel-0", "channel-1", "channel-253"]
-      : chainId === "osmosis-1" &&
-          account.coinType === 118 &&
-          account.address.startsWith("osmo1")
-        ? ["channel-251", "channel-0", "channel-750"]
-        : chainId === "cosmoshub-4" &&
-            account.coinType === 118 &&
-            account.address.startsWith("cosmos1")
-          ? ["channel-141", "channel-339"]
-          : []
-  if (account.algo !== "secp256k1" || !allowed.includes(transfer.sourceChannel))
+  const source = (Object.keys(sources) as Source[]).find(
+    (key) => sources[key].id === chainId,
+  )
+  if (
+    !source ||
+    account.algo !== "secp256k1" ||
+    !account.address.startsWith(sources[source].prefix + "1") ||
+    (source === "terra2" ? account.hub || account.custom : account.coinType !== 118) ||
+    !targets[source].some((target) => target.channel === transfer.sourceChannel)
+  )
     throw Error("Unsupported bridge.")
   const msg = MsgTransfer.fromPartial({
     ...transfer,
@@ -203,6 +198,8 @@ function singleTx(
   message: { typeUrl: string; value: Uint8Array },
   memo = "",
 ) {
+  const network = bankNetwork(chainId)
+  if (!network) throw Error("Unsupported transaction network.")
   const { sequence, accountNumber } = info
   const bodyBytes = TxBody.encode(
     TxBody.fromPartial({
@@ -228,12 +225,7 @@ function singleTx(
         gasLimit: gas,
         amount: [
           {
-            denom:
-              chainId === "osmosis-1"
-                ? "uosmo"
-                : chainId === "cosmoshub-4"
-                  ? "uatom"
-                  : "uluna",
+            denom: network.denom,
             amount: fee,
           },
         ],

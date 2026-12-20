@@ -9,7 +9,8 @@ import type { Account } from "./account.ts"
 import { registryFor } from "./registry-pin.ts"
 import { chains, openRegistry, type Session } from "./publicRegistry.ts"
 import { bundledTabs, parseTabs, tabLabels, type Tab } from "./walletTabs.ts"
-import { Balances, bankProfiles, type BankSelection } from "./BalancePanel"
+import { useChains } from "./chainPreferences.ts"
+import { Balances, type BankSelection } from "./BalancePanel"
 
 // Only installed wallet components are available here. Local panels cannot
 // be selected or configured by a remote wallet menu.
@@ -189,7 +190,7 @@ export function HomeTabs({
   const { tabs: menu, revision } = live ?? bundledTabs
   const actions = focus === "pledge-2" || focus === "terra2"
   const tabs: Tab[] = actions ? menu : ["bank.v1"]
-  const profiles = bankProfiles()
+  const { profiles } = useChains()
   const active = profiles.find((c) => c.slug === focus)
   useEffect(() => {
     if (!active) setFocus("pledge-2")
@@ -233,7 +234,7 @@ export function HomeTabs({
       </div>
       <small className="chainContext">
         {active?.network.id} ·{" "}
-        {focus === "terra2" || focus === "osmosis" || focus === "cosmoshub"
+        {active && !active.network.custom && focus !== "pledge-2"
           ? "Mainnet · real funds"
           : focus === "pledge-2"
             ? "Rehearsal · test funds"
@@ -353,11 +354,7 @@ export function HomeTabs({
         live || focus === "terra2" ? (
           <ProposalList
             key={focus + attempt}
-            session={
-              focus === "terra2" || focus === "osmosis" || focus === "cosmoshub"
-                ? undefined
-                : live?.session
-            }
+            session={focus === "terra2" ? undefined : live?.session}
             open={viewProposal}
           />
         ) : (
@@ -376,7 +373,7 @@ export function HomeTabs({
         </button>
       )}
       <div className="row panelLinks">
-        {active && (
+        {active && !active.unlisted && (
           <NetworkStatus
             key={JSON.stringify([focus, active.network.id, attempt])}
             slug={focus}
