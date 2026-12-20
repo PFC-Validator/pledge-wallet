@@ -1,6 +1,8 @@
+import { Nfts } from "./Nfts.tsx"
 import type { Read } from "./rpc.ts"
 import { useState, useRef, type ComponentType } from "react"
 import {
+  Images,
   Layers,
   Wallet,
   RefreshCw,
@@ -19,14 +21,17 @@ import { snapshot, profiles, sample } from "./data.ts"
 import { Creda, Liquid } from "./positions.tsx"
 import { address, decimal, vault, type Chain, type Kind } from "./model.ts"
 import { Amount, Info, Load, message, type Context } from "./shared.tsx"
+type Page = Kind | "nfts"
 const pages = {
+  nfts: ["NFTs", "NFTs", Images],
   "bank.v1": ["Overview", "Portfolio", Wallet],
   "creda.v1": ["Positions", "Creda", FolderOpen],
   "xluna.v1": ["xLUNA", "Liquid staking", Droplets],
   "tla.v1": ["Rewards", "TLA rewards", Coins],
   "gov.v1": ["Governance", "Governance", Landmark],
 } as const
-const walletLabels: Record<Kind, string> = {
+const walletLabels: Record<Page, string> = {
+  nfts: "NFTs",
   "bank.v1": "Overview",
   "creda.v1": "Creda",
   "tla.v1": "TLA",
@@ -253,7 +258,7 @@ export function Dashboard({
   const [a, watch] = useState(c.demo ? vault : initialAddress),
     [input, set] = useState(""),
     [error, fail] = useState("")
-  const [selected, select] = useState<Kind | undefined>(initialTab),
+  const [selected, select] = useState<Page | undefined>(initialTab),
     [tick, update] = useState(0),
     [copied, copy] = useState(false)
   const editor = useRef<HTMLDetailsElement>(null)
@@ -281,7 +286,7 @@ export function Dashboard({
       fail(message(e))
     }
   }
-  function choose(k: Kind) {
+  function choose(k: Page) {
     if (k !== selected) {
       select(k)
       refresh()
@@ -364,12 +369,16 @@ export function Dashboard({
       <Load key={tick} retry={refresh} read={(s) => snapshot(c, s, read)}>
         {(api) => {
           const { height, tabs } = api
-          const k = selected && tabs.includes(selected) ? selected : tabs[0]
+          // The registry controls the five top-level readers. NFTs are a
+          // read-only Bank subview, never an extra action or manifest opcode.
+          const visible: Page[] = [...tabs]
+          if (api.nfts) visible.push("nfts")
+          const k = selected && visible.includes(selected) ? selected : tabs[0]
           const ctx = { a, c, api, refresh }
           return (
             <>
               <nav aria-label="Portfolio pages">
-                {tabs.map((t) => {
+                {visible.map((t) => {
                   const [label, , Icon] = pages[t]
                   return (
                     <button
@@ -392,7 +401,9 @@ export function Dashboard({
                     <RefreshCw />
                   </button>
                 </div>
-                {k === "bank.v1" ? (
+                {k === "nfts" && api.nfts ? (
+                  <Nfts reader={api.nfts} a={a} refresh={refresh} />
+                ) : k === "bank.v1" ? (
                   WalletOverview && a ? (
                     <WalletOverview {...ctx} choose={choose} />
                   ) : (

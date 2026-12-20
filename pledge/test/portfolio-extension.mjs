@@ -1,8 +1,9 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { chromium } from "playwright"
 import { profiles } from "../portfolio/data.ts"
-import { portfolioFixture } from "./portfolio-fixture.mjs"
+import { portfolioFixture, collectionListing } from "./portfolio-fixture.mjs"
 import { recoverTestWallet } from "./setup.mjs"
 
 const dir = fileURLToPath(new URL("../dist/extension", import.meta.url))
@@ -90,6 +91,7 @@ try {
     "TLA",
     "xLUNA",
     "Votes",
+    "NFTs",
   ])
   await panel.getByText("xLUNA balances and pool").waitFor()
   await panel
@@ -98,6 +100,44 @@ try {
   await panel.getByText("3 xLUNA held").waitFor()
   await panel.getByText("1 LUNA supplied · 0 borrowed").waitFor()
   await inspect("wallet")
+  assert.equal(fixture.nftReads.length, 0)
+  fixture.collections = [collectionListing(pledge)]
+  await button("NFTs").press("Enter")
+  await panel.getByText("7 in collection").waitFor()
+  assert(!fixture.nftReads.some((x) => x.q.tokens))
+  const source = panel.getByLabel("Collection source")
+  assert.ok(
+    await source.evaluate((el) => el.offsetWidth >= el.parentElement.offsetWidth - 2),
+  )
+  await inspect("nft-collections")
+  await panel.getByText("Lunar Atlas").click()
+  await panel.getByText("Moon #1", { exact: true }).waitFor()
+  await inspect("nft-gallery")
+  fixture.nftImage =
+    "data:image/png;base64," + readFileSync(dir + "/icon128.png").toString("base64")
+  await button("Next").click()
+  await panel.getByText("Moon #7", { exact: true }).waitFor()
+  await panel.locator(".nftGrid canvas:not([hidden])").waitFor()
+  fixture.nftImage = "https://example.invalid/never.png"
+  await button("Collections").click()
+  await button("My NFTs").click()
+  await panel.getByText("1 held").waitFor()
+  await panel.getByText("Lunar Atlas").click()
+  await panel.getByText("Moon #42").click()
+  await panel.getByText("Polar").waitFor()
+  assert.equal(await panel.locator(".nftView img,.nftView a").count(), 0)
+  await page.setViewportSize({ width: 320, height: 780 })
+  await inspect("nft-detail")
+  await panel.getByText("Change address").click()
+  await button("Watch PF Vault").click()
+  await button("My NFTs").click()
+  await panel.getByText(/No direct holdings/).waitFor()
+  assert.equal(await panel.getByText("Moon #42").count(), 0)
+  await panel.getByText("Change address").click()
+  await button("Use wallet address").click()
+  await button("Overview").click()
+  await page.setViewportSize({ width: 375, height: 810 })
+  await panel.getByText("Wallet balance").waitFor()
   const validReceipt = fixture.receipt
   fixture.receipt = "mismatch"
   await button("Refresh chain data").click()
@@ -184,6 +224,15 @@ try {
   await panel.getByText("Wallet balance").waitFor()
   assert.equal(await panel.getByText(/xLUNA held/).count(), 0)
   await inspect("terra-overview")
+  await button("NFTs").click()
+  fixture.nftSupply = -1
+  await button("Browse unverified Station list").click()
+  await panel.getByText("Galactic Punks").waitFor()
+  await panel.getByLabel("Search this page").fill("galactic")
+  assert.equal(await panel.locator(".nftRow").count(), 1)
+  await panel.getByText("Count unavailable").waitFor()
+  await inspect("nfts-terra")
+  await button("Overview").click()
   await panel.getByText("Change address").click()
   await button("Watch PF Vault").click()
   await button("Creda").click()

@@ -20,6 +20,14 @@ Choose **Terra** for mainnet or **Pledge-2** for the rehearsal network. The sele
 
 Neither view requests a recovery phrase, signs or broadcasts. It does not save addresses. **Overview** shows total bank LUNA and, where supported, xLUNA. A total balance can include coins unavailable for spending.
 
+## Browse NFTs
+
+On Terra or Pledge-2, choose **NFTs → Explore**. Search the current page by name or contract and open a collection to see its full address, token IDs and available traits. **My NFTs** asks the network RPC which tokens the watched address holds in the selected collections. A count of **6+** means the first page filled up. Open the collection to page through the rest. Collections held in escrow or staking contracts may be missing.
+
+**Verified on chain** uses the selected registry’s approved CW721 profiles. The separate **Station list · Unverified** option checks a bundled shortlist against that network. It excludes contracts with any listing history, including revoked or blocked entries. Neither list covers every collection. A failed lookup is different from a zero balance.
+
+The portfolio displays bounded inline PNGs. Patterned placeholders stand in for missing or external art. It never opens metadata links or contacts image hosts. The NFT view has no signing, sending or approval controls.
+
 ## Read a snapshot
 
 - **Positions** on Terra and Pledge-2 shows Creda supply, debt, liquid vcaluna receipts and market liquidity. The estimated withdrawal limit is the smallest of supply, receipt value and contract cash. Debt or disabled withdrawals block review. For PF Vault, **Maximum** followed by **Review LUNA withdrawal** previews the unsigned CosmosMsg and DAO DAO custom action. Check liquidity and contract details independently before proposing anything to the DAO.
