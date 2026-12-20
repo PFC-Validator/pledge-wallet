@@ -1,3 +1,4 @@
+import { nftReader } from "./nfts.ts"
 import { parseMenu } from "../walletTabs.ts"
 import { rpc, liquidState, type Read } from "./rpc.ts"
 import {
@@ -151,6 +152,7 @@ export async function snapshot(c: Chain, signal: AbortSignal, read?: Read) {
   return {
     height,
     tabs,
+    nfts: !c.demo && tabs.includes("bank.v1") ? nftReader(c, smart) : undefined,
     revision: menu.revision,
     canReview: (tab: Kind) => tabs.includes(tab) && menu.actions.has(tab),
     liquid,

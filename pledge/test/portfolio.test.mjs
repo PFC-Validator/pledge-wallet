@@ -1,8 +1,14 @@
+import { ipfsImage, pixelArt } from "../portfolio/artwork.ts"
 import { test } from "node:test"
 import { portfolioRelay } from "../registry-relay.ts"
 import assert from "node:assert/strict"
 import { bech32 } from "bech32"
-import { moduleResponses, portfolioFixture } from "./portfolio-fixture.mjs"
+import { png, nftReader } from "../portfolio/nfts.ts"
+import {
+  moduleResponses,
+  portfolioFixture,
+  collectionListing,
+} from "./portfolio-fixture.mjs"
 import { snapshot, profiles, sample } from "../portfolio/data.ts"
 import {
   deposit,
@@ -201,3 +207,134 @@ for (const c of profiles) {
     },
   )
 }
+
+for (const chain of profiles) {
+  test(
+    chain.home +
+      " NFT reads require Bank and use only the pinned registry and CW721 queries",
+    async (t) => {
+      const state = mockRpc(t, chain)
+      const listing = collectionListing(chain)
+      state.collections = [listing]
+      const open = () => snapshot(chain, new AbortController().signal)
+      const { nfts } = await open()
+      assert.equal(state.nftReads.length, 0)
+      const { rows, next } = await nfts.collections()
+      assert.equal(next, null)
+      assert.equal(rows.length, 1)
+      const [{ id, verified }] = rows
+      assert.equal(verified, true)
+      assert.equal(await nfts.supply(id), 7)
+      assert.deepEqual(await nfts.tokens(id, "", "6"), ["7"])
+      assert.deepEqual(state.nftReads.at(-1), {
+        address: id,
+        q: { all_tokens: { start_after: "6", limit: 6 } },
+      })
+      assert.deepEqual(await nfts.tokens(id, vault), [])
+      assert.deepEqual(state.nftReads.at(-1), {
+        address: id,
+        q: { tokens: { owner: vault, limit: 6 } },
+      })
+      const info = await nfts.info(id, "7")
+      assert.equal(info.image, undefined)
+      assert.deepEqual(info.attributes, [{ trait_type: "Orbit", value: "Polar" }])
+      state.wrongHeight = true
+      await assert.rejects(nfts.supply(id), /Could not read/)
+      state.wrongHeight = false
+      state.menu.tabs = [{ query: "gov.v1" }]
+      assert.equal((await open()).nfts, undefined)
+    },
+  )
+}
+test("Collection approval binds the document, publisher, chain and revision", async (t) => {
+  const state = mockRpc(t, lane)
+  const good = collectionListing(lane)
+  state.collections = [
+    good,
+    ...[
+      (x) => (x.trust = "basic"),
+      (x) => (x.entry.subject.chain_name = "terra2"),
+      (x) => (x.entry.subject.kind = "asset"),
+      (x) => (x.approval.revision = 1),
+      (x) => (x.approval.publisher = creda),
+      (x) => (x.entry.subject.id = creda),
+      (x) => (x.entry.document = "invalid"),
+      (x) =>
+        (x.entry.document = btoa(
+          JSON.stringify({ id: x.entry.subject.id, name: "wrong", standard: "cw20" }),
+        )),
+    ].map((change) => {
+      const other = structuredClone(good)
+      change(other)
+      return other
+    }),
+  ]
+  const { nfts } = await snapshot(lane, new AbortController().signal)
+  for (const bad of state.collections.slice(1)) {
+    state.collections = [bad]
+    const page = await nfts.collections()
+    assert.equal(page.skipped, 1)
+    assert.deepEqual(page.rows, [])
+  }
+  assert.deepEqual(state.nftReads, [])
+})
+test("Unverified suggestions exclude registry history, blocked subjects and failed checks", async () => {
+  let i = 0
+  const api = nftReader(lane, async (contract, { listing_status }) => {
+    assert.equal(contract, lane.address)
+    assert.equal(listing_status.subject.chain_name, lane.home)
+    const index = i++
+    if (index === 2) throw Error("unavailable")
+    return { state: { blocked: index === 0, sequence: index === 1 ? 5 : 0 } }
+  })
+  const result = await api.candidates(new AbortController().signal)
+  assert.equal(result.skipped, 1)
+  assert.equal(result.rows.length, i - 3)
+  assert(result.rows.every((item) => !item.verified))
+})
+test("Invalid cursors, token pages, supply and unsafe artwork are never displayed", async () => {
+  let response
+  const reader = nftReader(lane, async () => response)
+  response = { listings: [], next: "AA==" }
+  await assert.rejects(reader.collections("AA=="))
+  response = { tokens: ["x", "x"] }
+  await assert.rejects(reader.tokens(creda, ""))
+  response = { tokens: ["bad\u202e"] }
+  await assert.rejects(reader.tokens(creda, ""))
+  response = { count: -1 }
+  await assert.rejects(reader.supply(creda))
+  for (const image of [
+    "ipfs://foo",
+    "data:image/svg+xml,<svg/>",
+    "data:image/png;base64,bm90IHBuZw==",
+  ])
+    assert.equal(png(image), undefined)
+})
+
+test("NFT artwork accepts only bounded IPFS references or inert pixel rectangles", () => {
+  const cid = "bafybeigadlgz6pc4powb7mlxnjgpoyimudw4xfkwb6vi4puazw7puajhvm/toad_1.png"
+  assert.equal(ipfsImage("https://ipfs.filebase.io/ipfs/" + cid), "ipfs://" + cid)
+  for (const ref of [
+    "https://other.invalid/ipfs/" + cid,
+    "ipfs://" + cid + "/%2e",
+    "ipfs://" + cid + "/../bad",
+    "ipfs://" + cid + "?a=1",
+  ])
+    assert.equal(ipfsImage(ref), undefined)
+  const rect =
+    "<rect width='1' height='1' x='13' y='18' fill='rgb(0, 0, 0)' fill-opacity='1' />"
+  const svg = (x) =>
+    "data:image/svg+xml;base64," +
+    btoa("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>" + x + "</svg>")
+  assert.deepEqual(pixelArt(svg(rect)), [
+    { x: 13, y: 18, w: 1, h: 1, color: "rgba(0,0,0,1)" },
+  ])
+  for (const invalid of [
+    rect + "<image/>",
+    rect.replace("13", "24"),
+    rect.replace("rgb", "url"),
+    rect + "<script/>",
+    rect.repeat(1025),
+  ])
+    assert.equal(pixelArt(svg(invalid)), undefined)
+})

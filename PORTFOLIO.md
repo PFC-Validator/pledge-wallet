@@ -12,13 +12,23 @@ Changing the watched address leaves the active wallet unchanged. Choose **Change
 
 Run `npm run build` from `pledge/` and open `dist/portfolio.html`. To use a local web server, run `npm run portfolio` and open [the portfolio](http://127.0.0.1:4174/). Port 4174 keeps the dashboard on a separate origin from the standalone wallet on port 4173.
 
-**Offline** opens first. The PF Vault figures illustrate the available views. No RPC calls or transaction exports are available in this mode.
+**Offline** opens first. Choose **Explore NFTs** on the overview, then **Terra mainnet** or **Pledge-2 rehearsal** to go straight to the live gallery. The PF Vault figures illustrate the available views. No RPC calls or transaction exports are available in this mode.
 
 ## Watch a public address
 
 Choose **Terra** for mainnet or **Pledge-2** for the rehearsal network. The selected RPC sees your IP address. **Choose address** accepts a public `terra1…` address and shares it with that RPC for account queries. **Watch PF Vault** selects the public vault on the chosen network. **Change address** lets you replace or clear the address. Switching networks discards the selection and any open reviews.
 
 Neither view requests a recovery phrase, signs or broadcasts. It does not save addresses. **Overview** shows total bank LUNA and, where supported, xLUNA. A total balance can include coins unavailable for spending.
+
+## Browse NFTs
+
+On Terra or Pledge-2, choose **NFTs → Explore**. Search the current page by name or contract and open a collection to see its full address, token IDs and available traits. **My NFTs** asks the network RPC which tokens the watched address holds in the selected collections. A count of **6+** means the first page filled up. Open the collection to page through the rest. Collections held in escrow or staking contracts may be missing.
+
+**Verified on chain** uses the selected registry’s approved CW721 profiles. The separate **Station list · Unverified** option checks a bundled shortlist against that network. It excludes contracts with any listing history, including revoked or blocked entries. Neither list covers every collection. A failed lookup is different from a zero balance.
+
+Turn on **Show artwork** to load IPFS PNGs for this visit. The collection list uses the first available token as a preview when a cover is missing. Open a collection and select a tile for a larger view. **Retry images** retries failed downloads. Leaving the NFT tab resets the switch.
+
+Filebase sees your IP and requested image paths, which could reveal holdings. Browser requests omit cookies and referrers. Only local PNGs and supported on-chain pixel art appear automatically in the gallery. Unsupported or unavailable artwork uses a pattern. The NFT view has no signing, sending or approval controls.
 
 ## Read a snapshot
 

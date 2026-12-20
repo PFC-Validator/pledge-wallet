@@ -48,6 +48,10 @@ export function portfolioFixture(c, watched = vault) {
     checksum: c.checksum,
     hasPool: false,
     emptyGauge: false,
+    nftReads: [],
+    collections: [],
+    nftSupply: 7,
+    nftImage: "https://example.invalid/do-not-load.png",
     menu: {
       chain_id: c.id,
       lane: c.lane,
@@ -118,7 +122,37 @@ export function portfolioFixture(c, watched = vault) {
         const asset = { native: "uluna" }
         let data
         if (q.wallet && address === c.address) data = state.menu
-        else if (q.portfolio && address === creda)
+        else if (q.listings && address === c.address) {
+          assert.deepEqual(q.listings, {
+            chain_name: c.home,
+            kind: "collection",
+            trust_all: false,
+            limit: 12,
+          })
+          data = { listings: state.collections, next: null }
+        } else if (q.listing_status && address === c.address) {
+          assert.equal(q.listing_status.subject.chain_name, c.home)
+          data = { state: { blocked: false, sequence: 0 } }
+        } else if (q.tokens || q.all_tokens || q.nft_info || q.num_tokens) {
+          state.nftReads.push({ address, q })
+          if (q.num_tokens) data = { count: state.nftSupply }
+          else if (q.nft_info)
+            data = {
+              token_uri: "https://example.invalid/metadata",
+              extension: {
+                name: "Moon #" + q.nft_info.token_id,
+                image: state.nftImage,
+                attributes: [{ trait_type: "Orbit", value: "Polar" }],
+              },
+            }
+          else if (q.tokens) {
+            assert.ok([watched, vault].includes(q.tokens.owner))
+            data = { tokens: q.tokens.owner === vault ? [] : ["42"] }
+          } else
+            data = {
+              tokens: q.all_tokens.start_after ? ["7"] : ["1", "2", "3", "4", "5", "6"],
+            }
+        } else if (q.portfolio && address === creda)
           data = {
             address: q.portfolio.address,
             supplied: [{ info: asset, amount: "1000000" }],
@@ -198,4 +232,19 @@ export function portfolioFixture(c, watched = vault) {
     })
   }
   return state
+}
+
+export function collectionListing(chain, id = receipt) {
+  const doc = { id, name: "Lunar Atlas", standard: "cw721" }
+  const publisher = vault
+  return {
+    trust: "verified",
+    entry: {
+      subject: { kind: "collection", chain_name: chain.home, id },
+      revision: 2,
+      publisher,
+      document: Buffer.from(JSON.stringify(doc)).toString("base64"),
+    },
+    approval: { publisher, revision: 2, verified_by: creda },
+  }
 }

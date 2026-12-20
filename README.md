@@ -148,7 +148,7 @@ These are display preferences in My tokens. They do not create a token, fetch ba
 
 ## Public registries
 
-Open **My tokens → Public registry**, select **Pledge-2** or **Terra**, then **Load listings**. The extension reads the [Pledge-2 deployment](registry/deployments/pledge-2.json) through `https://rpc.pledge-v2.pfc.zone` and the [Terra deployment](registry/deployments/phoenix-1.json) through `https://terra-rpc.publicnode.com`. The RPC can see your IP address. Browsing does not transmit your wallet address. Each page uses the same block until you change filters or refresh. Open a row to inspect the publisher, revision, reviewer and any submitted image reference. The wallet does not fetch remote images.
+Open **My tokens → Public registry**, select **Pledge-2** or **Terra**, then **Load listings**. The extension reads the [Pledge-2 deployment](registry/deployments/pledge-2.json) through `https://rpc.pledge-v2.pfc.zone` and the [Terra deployment](registry/deployments/phoenix-1.json) through `https://terra-rpc.publicnode.com`. The RPC can see your IP address. Browsing does not transmit your wallet address. Each page uses the same block until you change filters or refresh. Open a row to inspect the publisher, revision, reviewer and any submitted image reference. The public token registry view does not fetch remote images.
 
 Only verified entries appear by default. **Trust All** includes basic contributions for this visit. The same symbol or denomination can appear under different publishers. Metadata review makes no guarantees about an asset's value or issuer. Registry names and decimals never replace signing details.
 
@@ -341,6 +341,8 @@ ADR-36 signs the address and message in a fixed envelope with an empty chain ID.
 Open `pledge/dist/pledge-wallet.html` directly in a modern browser. You can copy that one file to an offline machine. If the browser restricts local files, run `npm start` in the same directory and visit [localhost](http://127.0.0.1:4173/).
 
 ### Watch-only portfolio
+
+Choose **Open portfolio → NFTs** on Terra or Pledge-2 to browse verified collections or check direct holdings with **My NFTs**. Choose **Show artwork** for optional IPFS previews through Filebase. The [NFT guide](PORTFOLIO.md#browse-nfts) covers the separate unverified Station list, artwork and coverage limits.
 
 In the Chrome or Firefox extension, select **Terra** or **Pledge-2** and choose **Open portfolio**. On networks that publish them, **Creda**, **TLA** and **xLUNA** also open their portfolio pages directly. The overview chart compares wallet LUNA and LUNA supplied to Creda at one block. Borrowed LUNA and xLUNA are separate. The dashboard starts with your current public address when compatible. Account queries share that address with the network’s RPC. **Change address** affects only the watch view. Choose **Wallet** to return. The network’s wallet registry sets the available pages and unsigned reviews.
 

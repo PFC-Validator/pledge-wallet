@@ -1,6 +1,9 @@
+import { fetchArtwork, type ReadArt } from "./artwork.ts"
+import { Nfts } from "./Nfts.tsx"
 import type { Read } from "./rpc.ts"
 import { useState, useRef, type ComponentType } from "react"
 import {
+  Images,
   Layers,
   Wallet,
   RefreshCw,
@@ -19,14 +22,17 @@ import { snapshot, profiles, sample } from "./data.ts"
 import { Creda, Liquid } from "./positions.tsx"
 import { address, decimal, vault, type Chain, type Kind } from "./model.ts"
 import { Amount, Info, Load, message, type Context } from "./shared.tsx"
+type Page = Kind | "nfts"
 const pages = {
+  nfts: ["NFTs", "NFTs", Images],
   "bank.v1": ["Overview", "Portfolio", Wallet],
   "creda.v1": ["Positions", "Creda", FolderOpen],
   "xluna.v1": ["xLUNA", "Liquid staking", Droplets],
   "tla.v1": ["Rewards", "TLA rewards", Coins],
   "gov.v1": ["Governance", "Governance", Landmark],
 } as const
-const walletLabels: Record<Kind, string> = {
+const walletLabels: Record<Page, string> = {
+  nfts: "NFTs",
   "bank.v1": "Overview",
   "creda.v1": "Creda",
   "tla.v1": "TLA",
@@ -39,9 +45,10 @@ const short = (s: string) => (s.length > 21 ? s.slice(0, 11) + "…" + s.slice(-
 function Overview({
   api,
   a,
+  c,
   refresh,
   choose,
-}: Context & { choose: (k: Kind) => void }) {
+}: Context & { choose: (k: Page) => void }) {
   const has = (id: Kind) => api.tabs.includes(id)
   return (
     <>
@@ -60,6 +67,11 @@ function Overview({
         <p>Enter a public address to view balances. No recovery phrase is needed.</p>
       )}
       <div className="links">
+        {(c.demo || api.nfts) && (
+          <button onClick={() => choose("nfts")}>
+            <Images /> Explore NFTs <ChevronRight />
+          </button>
+        )}
         {api.tabs.map((tab) => {
           if (tab === "bank.v1") return null
           const Icon = pages[tab][2]
@@ -241,19 +253,23 @@ export function Dashboard({
   c,
   initialAddress = "",
   initialTab,
+  exploreNetwork,
+  readArt,
   walletOverview: WalletOverview,
   read,
 }: {
   c: Chain
   initialAddress?: string
-  initialTab?: Kind
+  initialTab?: Page
+  readArt: ReadArt
+  exploreNetwork?: (chain: Chain) => void
   walletOverview?: ComponentType<Context & { choose: (k: Kind) => void }>
   read?: Read
 }) {
   const [a, watch] = useState(c.demo ? vault : initialAddress),
     [input, set] = useState(""),
     [error, fail] = useState("")
-  const [selected, select] = useState<Kind | undefined>(initialTab),
+  const [selected, select] = useState<Page | undefined>(initialTab),
     [tick, update] = useState(0),
     [copied, copy] = useState(false)
   const editor = useRef<HTMLDetailsElement>(null)
@@ -281,7 +297,7 @@ export function Dashboard({
       fail(message(e))
     }
   }
-  function choose(k: Kind) {
+  function choose(k: Page) {
     if (k !== selected) {
       select(k)
       refresh()
@@ -364,12 +380,16 @@ export function Dashboard({
       <Load key={tick} retry={refresh} read={(s) => snapshot(c, s, read)}>
         {(api) => {
           const { height, tabs } = api
-          const k = selected && tabs.includes(selected) ? selected : tabs[0]
+          // The registry controls the five top-level readers. NFTs are a
+          // read-only Bank subview, never an extra action or manifest opcode.
+          const visible: Page[] = [...tabs]
+          if (api.nfts || (c.demo && exploreNetwork)) visible.push("nfts")
+          const k = selected && visible.includes(selected) ? selected : tabs[0]
           const ctx = { a, c, api, refresh }
           return (
             <>
               <nav aria-label="Portfolio pages">
-                {tabs.map((t) => {
+                {visible.map((t) => {
                   const [label, , Icon] = pages[t]
                   return (
                     <button
@@ -388,11 +408,34 @@ export function Dashboard({
                   <h1 tabIndex={-1} ref={title}>
                     {pages[k][1]}
                   </h1>
-                  <button aria-label="Refresh chain data" onClick={refresh}>
-                    <RefreshCw />
-                  </button>
+                  {!(c.demo && k === "nfts") && (
+                    <button aria-label="Refresh chain data" onClick={refresh}>
+                      <RefreshCw />
+                    </button>
+                  )}
                 </div>
-                {k === "bank.v1" ? (
+                {k === "nfts" && c.demo && exploreNetwork ? (
+                  <>
+                    <h3>Explore NFTs</h3>
+                    <p>
+                      Choose a network to browse live collections. Its RPC will see your
+                      IP address. No wallet address is needed.
+                    </p>
+                    <div className="links">
+                      {profiles.map((chain) => (
+                        <button key={chain.home} onClick={() => exploreNetwork(chain)}>
+                          <Images />
+                          {chain.home === "terra2"
+                            ? "Terra mainnet"
+                            : "Pledge-2 rehearsal"}
+                          <ChevronRight />
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : k === "nfts" && api.nfts ? (
+                  <Nfts readArt={readArt} reader={api.nfts} a={a} refresh={refresh} />
+                ) : k === "bank.v1" ? (
                   WalletOverview && a ? (
                     <WalletOverview {...ctx} choose={choose} />
                   ) : (
@@ -426,6 +469,7 @@ export function Dashboard({
 }
 export function App() {
   const [c, pick] = useState(choices[0]),
+    [initialTab, start] = useState<Page>(),
     [dark, setDark] = useState(matchMedia("(prefers-color-scheme: dark)").matches)
   return (
     <div className={dark ? "app dark" : "app"}>
@@ -438,7 +482,10 @@ export function App() {
           <select
             aria-label="Network"
             value={c.name}
-            onChange={(e) => pick(choices[e.target.selectedIndex])}
+            onChange={(e) => {
+              start(undefined)
+              pick(choices[e.target.selectedIndex])
+            }}
           >
             {choices.map((chain) => (
               <option key={chain.name}>{chain.name}</option>
@@ -459,7 +506,17 @@ export function App() {
             " · Watch only · No signing"}
       </div>
       <main>
-        <Dashboard key={c.name} c={c} />
+        <Dashboard
+          key={c.name}
+          c={c}
+          initialTab={initialTab}
+          readArt={fetchArtwork}
+          exploreNetwork={(chain) => {
+            start("nfts")
+            pick(chain)
+            window.scrollTo(0, 0)
+          }}
+        />
       </main>
     </div>
   )

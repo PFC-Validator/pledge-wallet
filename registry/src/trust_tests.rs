@@ -285,3 +285,27 @@ fn community_profiles_cannot_publish_menus() {
         1
     );
 }
+
+#[test]
+fn cw721_collection_profile_obeys_approval_and_revocation_without_changing_the_menu() {
+    let mut d = mock_dependencies();
+    start(d.as_mut());
+    let contract = "terra16ds898j530kn4nnlc7xlj6hcxzqpcxxk4mj8gkcl3vswksu6s3zszs8kp2";
+    let key = json!({"chain_name":"pledge-2","kind":"collection","id":contract});
+    let profile = bin(json!({"id":contract,"standard":"cw721","name":"Galactic Punks"}));
+    let browse = json!({"listings":{"chain_name":"pledge-2","kind":"collection","trust_all":false,"limit":12}});
+    let initial = get(d.as_ref(), json!({"wallet":{}})).unwrap();
+    let draft = json!({"submit_listing":{"subject":key,"expected_revision":0,"expected_decision":0,"document":profile}});
+    send(d.as_mut(), "pfc", draft.clone()).unwrap();
+    assert!(send(d.as_mut(), "pfc", draft).is_err());
+    let page = get(d.as_ref(), browse.clone()).unwrap();
+    let row = &page["listings"][0];
+    assert_eq!(row["entry"]["subject"], key);
+    assert_eq!(row["entry"]["document"], json!(profile));
+    assert_eq!(row["trust"], "verified");
+    assert_eq!(row["approval"]["revision"], row["entry"]["revision"]);
+    let revoke = json!({"moderate_listing":{"subject":key,"action":{"revoke":{}},"expected_decision":1,"reason":"Incorrect profile"}});
+    send(d.as_mut(), "pfc", revoke).unwrap();
+    assert_eq!(get(d.as_ref(), browse).unwrap()["listings"], json!([]));
+    assert_eq!(initial, get(d.as_ref(), json!({"wallet":{}})).unwrap());
+}

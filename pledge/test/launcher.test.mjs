@@ -244,6 +244,10 @@ test("Vote and history messages only use the wallet window and the selected Pled
     { kind: "bridge-rpc", path: "/status" },
     { kind: "send", slug: "terra2", path: "/", tx: "AQID" },
     { kind: "portfolio", slug: "terra2", path: "/status" },
+    {
+      kind: "nft-art",
+      reference: "ipfs://QmbMPJVEoRqbtAoSz3Ldg5PZrse7KTZ7ZtDNZLyCCcUEeN",
+    },
     { kind: "directory" },
     { kind: "terra-governance", path: "/status" },
   ]) {
@@ -343,4 +347,54 @@ test("portfolio accepts only pinned public reads from the top-level wallet", asy
     ["https://rpc.pledge-v2.pfc.zone", "GET"],
     ["https://rpc.pledge-v2.pfc.zone", "GET"],
   ])
+})
+
+test("Art relay restricts the destination, credentials, payload and media", async (t) => {
+  const { message } = await launcher(t)
+  const internal = { ...sender, url: "chrome-extension://wallet/wallet.html" }
+  const dispatch = (reference) =>
+    new Promise((resolve) =>
+      assert.equal(message({ kind: "nft-art", reference }, internal, resolve), true),
+    )
+  const cid = "QmbMPJVEoRqbtAoSz3Ldg5PZrse7KTZ7ZtDNZLyCCcUEeN"
+  const ref = "ipfs://" + cid
+  const { readFileSync } = await import("node:fs")
+  const png = readFileSync(new URL("../extension/icon128.png", import.meta.url))
+  let response = () => new Response(png, { headers: { "content-type": "image/png" } })
+  const mock = t.mock.method(globalThis, "fetch", async (url, opts) => {
+    assert.equal(url, "https://ipfs.filebase.io/ipfs/" + cid)
+    assert.equal(opts.credentials, "omit")
+    assert.equal(opts.referrerPolicy, "no-referrer")
+    assert.equal(opts.redirect, "error")
+    assert.equal(opts.cache, "no-store")
+    return response()
+  })
+  for (const invalid of [
+    "https://example.org/a.png",
+    "data:image/png;base64,AA==",
+    "ipfs://bad",
+    ref + "/../x",
+    ref + "?x",
+    ref + "/%2f",
+    ref + "#x",
+    ref + "//x",
+    {},
+    null,
+  ]) {
+    assert.deepEqual(await dispatch(invalid), { error: true })
+  }
+  assert.equal(mock.mock.callCount(), 0)
+  assert.deepEqual(await dispatch(ref), {
+    result: "data:image/png;base64," + png.toString("base64"),
+  })
+  for (const bytes of [
+    Buffer.from("<svg></svg>"),
+    Buffer.alloc(3 * 1024 * 1024 + 1),
+    Buffer.concat([png.subarray(0, 16), Buffer.alloc(32, 255)]),
+  ]) {
+    response = () => new Response(bytes, { headers: { "content-type": "image/png" } })
+    assert.deepEqual(await dispatch(ref), { error: true })
+  }
+  response = () => new Response(png, { headers: { "content-type": "text/html" } })
+  assert.deepEqual(await dispatch(ref), { error: true })
 })

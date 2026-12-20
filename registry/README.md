@@ -216,3 +216,30 @@ REGISTRY_CHECKOUT="$REGISTRY_CHECKOUT" REGISTRY_MESSAGES="$PWD/terra2.jsonl" \
 ```
 
 The regular Rust suite checks permissions, nonpayable operations, revision boundaries, update isolation, pagination and record handling. These are functional checks. The deployment's governance configuration, RPC trust and behavior under production load require review on the intended chain.
+
+## CW721 collection profiles
+
+The deployed 0.3.0 contracts support the existing `collection` kind. Use the network’s home name (`terra2` or `pledge-2`) and the CW721 contract address as the subject ID. The same address on two networks represents independent listings. Store a base64 UTF-8 JSON document with these fields.
+
+```json
+{
+  "id": "terra16ds898j530kn4nnlc7xlj6hcxzqpcxxk4mj8gkcl3vswksu6s3zszs8kp2",
+  "standard": "cw721",
+  "name": "Galactic Punks"
+}
+```
+
+An optional `cover` field can hold a PNG data URL within the existing 24 KiB document limit. The contract checks identity, name and document size. The client checks the standard, addresses, approval and PNG dimensions. The registry never executes the collection or verifies its provenance. Review the exact contract and issuer independently.
+
+From the repository root, generate unsigned initial submissions for the current registry owner. Replace `--station` with one or more collection addresses to check individual collections.
+
+```sh
+node pledge/registry-collections.mjs terra2 --station > terra-collections.json
+node pledge/registry-collections.mjs pledge-2 --station > pledge-collections.json
+```
+
+The command pins the chain and registry, checks listing history, then reads contract info, supply and a token page. It skips existing subjects. Each draft includes the readable profile and a single `msg` for the selected registry. Counts are a snapshot for review and are never stored in the listing. No transaction is signed or broadcast. Regenerate before publication. Follow the normal submission and moderation process for updates.
+
+The [Station directory](https://assets.terra.money/cw721/contracts.json) provided the candidate addresses. On Terra block 24,277,153 and Pledge-2 block 24,273,701, 12 of the 14 mainnet candidates answered the collection and sample token queries on both networks. This checks compatibility only.
+
+Wallet clients derive the NFT view from `bank.v1` after validating the live menu. Publishing a sixth tab would require a new manifest contract and compatible clients. No new query opcode, registry migration, signing permission or change to asset listings is required for this view.
