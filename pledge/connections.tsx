@@ -18,7 +18,7 @@ import { formatAmount } from "./balances.ts"
 import { router, terraEntry, type SiteSwap } from "./siteSwap.ts"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { bech32 } from "bech32"
-import { base64 } from "./account.ts"
+import { base64, type Collection, type Account } from "./account.ts"
 import { reviewDirect, type DirectRequest } from "./direct.ts"
 import { validatorRows } from "./validatorEdit"
 import { reviewLifetime, reviewRemaining } from "./reviewTime"
@@ -34,12 +34,13 @@ import {
 } from "./revocation.ts"
 import type { DirectDraft } from "./transaction.ts"
 import { reviewAmino, reviewMessage, verifyMessage } from "./amino.ts"
-import { chainAccount, withPrefix } from "./chainAccount.ts"
+import { chainAccount, connectionChoices, withPrefix } from "./chainAccount.ts"
 import {
   bankNetwork,
   networkFor,
   canRequestAccount,
   builtins,
+  chainId,
   type SiteNetwork,
   rehearsalId,
   terraChain,
@@ -116,6 +117,7 @@ export function useConnections(
   }, [availability])
   const [limits] = useState(() => promptLimits())
   const current = useRef(account)
+  const switching = useRef<{ request: Prompt; target: Account } | undefined>(undefined)
   const pending = useRef<Prompt | undefined>(undefined)
   const grants = useRef<Grants>(new Map())
   const [prompt, setPrompt] = useState<Prompt>()
@@ -167,6 +169,26 @@ export function useConnections(
       schedule()
     }
     refresh()
+  }
+  function switchForConnection(request: Prompt, choose: () => Collection) {
+    if (
+      pending.current !== request ||
+      request.method !== "enable" ||
+      request.network.readOnly ||
+      !current.current ||
+      current.current.keystone ||
+      connectedAccount(current.current, request.network)
+    )
+      return
+    if (request.remaining() <= 0 || expireIfIdle?.() || expireGrants()) {
+      request.decide(false)
+      return
+    }
+    const next = choose()
+    if (!connectedAccount(next.active, request.network))
+      throw Error("Choose a compatible account.")
+    switching.current = { request, target: next.active }
+    return next
   }
   function clearConnections() {
     revokeAll(grants.current, pending.current)
@@ -254,8 +276,19 @@ export function useConnections(
       showMode(policy.current.mode)
     }
     load()
-    if (previous && previous !== account) clearConnections()
-    else refresh()
+    // Keep only the connection request that initiated this switch.
+    // Old grants still end, and the new signer needs a separate Connect click.
+    const transition = switching.current
+    switching.current = undefined
+    if (previous && previous !== account) {
+      const keep =
+        transition &&
+        transition.target === account &&
+        transition.request === pending.current &&
+        !blocked.current.has(account.address)
+      revokeAll(grants.current, keep ? undefined : pending.current)
+    }
+    refresh()
     // A page may have requested enable while the wallet was locked.
     // Resume only that live request after the matching account unlocks.
     const waiting = pending.current
@@ -583,6 +616,7 @@ export function useConnections(
     return () => clearTimeout(timer)
   }, [expiredOrigin])
   return {
+    switchForConnection,
     prompt,
     sites,
     disconnect,
@@ -650,12 +684,86 @@ function SwapDetails({ swap }: { swap: SiteSwap }) {
   )
 }
 
+function ConnectionAccount({
+  network,
+  choices,
+  choice,
+  select,
+}: {
+  network: SiteNetwork
+  choices: ReturnType<typeof connectionChoices>
+  choice: number
+  select: (index: number) => void
+}) {
+  const selected = choices[choice]
+  if (!selected)
+    return (
+      <p role="alert">
+        No compatible account is available. Open a wallet with the required key or path.
+      </p>
+    )
+  return (
+    <>
+      <p role="alert">
+        {network.id === chainId
+          ? "Choose a Pledge account."
+          : "Choose a secp256k1 account for coin type " + network.coin + "."}
+      </p>
+      {choices.length > 1 && (
+        <label>
+          Switch to
+          <select value={choice} onChange={(e) => select(Number(e.target.value))}>
+            {choices.map((c, i) => (
+              <option key={i} value={i}>
+                {c.name} · {c.path}{" "}
+                {c.address
+                  ? c.address.slice(0, 8) + "…" + c.address.slice(-5)
+                  : "(new)"}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <dl>
+        <div>
+          <dt>Wallet</dt>
+          <dd>{selected.name}</dd>
+        </div>
+        {selected.path && (
+          <div>
+            <dt>Derivation path</dt>
+            <dd>
+              <code>{selected.path}</code>
+            </dd>
+          </div>
+        )}
+        {selected.address && (
+          <div>
+            <dt>Address</dt>
+            <dd>
+              <code className="address">{selected.address}</code>
+            </dd>
+          </div>
+        )}
+      </dl>
+      <p>
+        {!selected.address && "Switching adds this account to your wallet. "}Active
+        sites will disconnect. Review the address before you connect.
+      </p>
+    </>
+  )
+}
+
 export function Approval({
+  book,
+  switchAccount,
   prompt,
   account,
   mode,
   until,
 }: {
+  book?: Collection
+  switchAccount: (choose: () => Collection) => void
   prompt: Prompt
   account?: Signer
   mode: Mode
@@ -707,8 +815,19 @@ export function Approval({
   const needsConfirmation = !!confirmation && confirmed !== confirmation
   const adding = prompt.method === "suggest"
   const signer = connectedAccount(account, network)
+  const [choice, setChoice] = useState(0)
+  const [switchError, setSwitchError] = useState("")
+  const choices =
+    prompt.method === "enable" &&
+    book &&
+    !account?.keystone &&
+    !network.readOnly &&
+    !signer
+      ? connectionChoices(book, network)
+      : []
+  const selected = choices[choice]
   if ((d || message) && !signer) return null
-  const incompatible = account && !signer
+  const incompatible = !!account && !signer
   const target =
     d?.action === "Send" || d?.action === "Astroport swap"
       ? "Recipient"
@@ -972,29 +1091,37 @@ export function Approval({
             </p>
           )}
           {incompatible && (
-            <p role="alert">
-              Reject this request and switch to a compatible secp256k1 account (coin
-              type {network.coin}).
+            <ConnectionAccount
+              network={network}
+              choices={choices}
+              choice={choice}
+              select={(index) => {
+                setChoice(index)
+                setSwitchError("")
+              }}
+            />
+          )}
+          {switchError && <p role="alert">{switchError}</p>}
+          {!incompatible && (
+            <p>
+              {canRequestAccount(prompt.origin, network.id)
+                ? "This site can read this account’s address and public key for any chain. "
+                : "Share your address and public key with this page. "}
+              {network.readOnly
+                ? "Read-only access. This connection cannot sign transactions or messages. For unknown chains the wallet shares the address as shown. "
+                : "Signing requires a connection for that network and separate approval. "}
+              {!canRemember &&
+                mode !== "cold" &&
+                signer &&
+                "Access ends when this page closes or the wallet locks."}
+              {mode === "cold" &&
+                (until
+                  ? "All sites disconnect at " +
+                    new Date(until).toLocaleTimeString() +
+                    "."
+                  : "All sites disconnect in 30 minutes.")}
             </p>
           )}
-          <p>
-            {canRequestAccount(prompt.origin, network.id)
-              ? "This site can read this account’s address and public key for any chain. "
-              : "Share your address and public key with this page. "}
-            {network.readOnly
-              ? "Read-only access. This connection cannot sign transactions or messages. For unknown chains the wallet shares the address as shown. "
-              : "Signing requires a connection for that network and separate approval. "}
-            {!canRemember &&
-              mode !== "cold" &&
-              signer &&
-              "Access ends when this page closes or the wallet locks."}
-            {mode === "cold" &&
-              (until
-                ? "All sites disconnect at " +
-                  new Date(until).toLocaleTimeString() +
-                  "."
-                : "All sites disconnect in 30 minutes.")}
-          </p>
           {canRemember && signer && (
             <fieldset className="siteChoice">
               <legend>Connection duration</legend>
@@ -1054,39 +1181,54 @@ export function Approval({
           <button className="secondary" onClick={() => prompt.decide(false)}>
             Reject
           </button>
-          <button
-            disabled={
-              !ready ||
-              (!adding && !signer) ||
-              needsConfirmation ||
-              lookingUp === prompt
-            }
-            onClick={async () => {
-              if (adding) {
-                setLookingUp(prompt)
-                const route = await suggestedRoute(network.id)
-                // decide checks this prompt is still active, unexpired and approved.
-                prompt.decide(true, { route })
-              } else if (prompt.review?.device) setScanning(prompt)
-              else
-                prompt.decide(true, {
-                  confirmation: confirmed,
-                  remember: canRemember && once !== prompt,
-                })
-            }}
-          >
-            {message
-              ? "Sign message"
-              : adding
-                ? lookingUp === prompt
-                  ? "Checking directory…"
-                  : "Add network"
-                : d
-                  ? prompt.review?.device
-                    ? "Sign with Keystone"
-                    : "Approve & sign"
-                  : "Connect"}
-          </button>
+          {selected ? (
+            <button
+              disabled={!ready}
+              onClick={() => {
+                try {
+                  switchAccount(selected.select)
+                } catch (e) {
+                  setSwitchError((e as Error).message)
+                }
+              }}
+            >
+              Switch account
+            </button>
+          ) : (
+            <button
+              disabled={
+                !ready ||
+                (!adding && !signer) ||
+                needsConfirmation ||
+                lookingUp === prompt
+              }
+              onClick={async () => {
+                if (adding) {
+                  setLookingUp(prompt)
+                  const route = await suggestedRoute(network.id)
+                  // decide checks this prompt is still active, unexpired and approved.
+                  prompt.decide(true, { route })
+                } else if (prompt.review?.device) setScanning(prompt)
+                else
+                  prompt.decide(true, {
+                    confirmation: confirmed,
+                    remember: canRemember && once !== prompt,
+                  })
+              }}
+            >
+              {message
+                ? "Sign message"
+                : adding
+                  ? lookingUp === prompt
+                    ? "Checking directory…"
+                    : "Add network"
+                  : d
+                    ? prompt.review?.device
+                      ? "Sign with Keystone"
+                      : "Approve & sign"
+                    : "Connect"}
+            </button>
+          )}
         </div>
       )}
       {(d || message) && (

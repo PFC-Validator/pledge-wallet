@@ -515,15 +515,30 @@ export async function decryptCollection(
 export function selectCosmos118(book: Collection): Collection {
   const a = book.active
   if (a.algo === "secp256k1" && a.coinType === 118) return book
-  const group = book.groups.find((g) => g.accounts.includes(a))
-  if (!group?.root || !a.path)
+  const sibling = siblingAccount(book, 118)
+  if (!sibling)
     throw Error(
       "This account file has no wallet seed. Select a Cosmos 118 account in Wallets.",
     )
-  const { index } = parsePath(a.path)
-  const path = derivationPath(118, index)
-  const found = group.accounts.find((v) => v.hub && v.path === path)
-  if (found) return { ...book, active: found }
-  const next = group.root.derive(index, { algo: "secp256k1", coin: 118, hub: true })
-  return addAccount(book, next, group.root)
+  return sibling.select()
+}
+
+// Describe a matching path without deriving a key until the user selects it.
+export function siblingAccount(book: Collection, coin: number) {
+  const group = book.groups.find((g) => g.accounts.includes(book.active))
+  const root = group?.root
+  if (!root || !book.active.path) return
+  const { index } = parsePath(book.active.path)
+  const path = derivationPath(coin, index)
+  const hub = coin === 118
+  const found = group.accounts.find((a) => a.path === path && a.algo === "secp256k1")
+  return {
+    name: group.name,
+    path,
+    found,
+    select: () =>
+      found
+        ? { ...book, active: found }
+        : addAccount(book, root.derive(index, { algo: "secp256k1", coin, hub }), root),
+  }
 }

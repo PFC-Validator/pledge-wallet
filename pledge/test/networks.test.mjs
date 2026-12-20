@@ -83,3 +83,36 @@ test("chain registration reserves built-ins and refuses unsupported metadata", (
     assert.throws(() => suggestion(info.chainId, { ...info, ...change }))
   assert.equal(networkFor("phoenix-1").denom, "uluna")
 })
+
+import { connectionChoices } from "../chainAccount.ts"
+import { addAccount, generatePhrase, lockAll, rootFromPhrase } from "../account.ts"
+
+test("Connection switches stay at the same wallet index and reuse compatible keys", async (t) => {
+  const root = await rootFromPhrase(generatePhrase(12))
+  const original = root.derive(7, { algo: "ml_dsa_65", coin: 330 })
+  let book = addAccount(undefined, original, root)
+  t.after(() => lockAll(book))
+  const custom = suggestion(info.chainId, { ...info, bip44: { coinType: 529 } })
+  const verona = networkFor("xion-mainnet-1")
+  assert.deepEqual(connectionChoices(addAccount(undefined, original), verona), [])
+  for (const network of [verona, networkFor("phoenix-1"), custom]) {
+    const [choice] = connectionChoices(book, network)
+    assert.equal(choice.path, "m/44'/" + network.coin + "'/0'/0/7")
+    assert.equal(choice.address, undefined)
+    const before = book.groups[0].accounts.length
+    book = choice.select()
+    assert.equal(book.groups[0].accounts.length, before + 1)
+    assert.equal(book.active.algo, "secp256k1")
+    assert.ok(
+      chainAccount(book.active, network).address.startsWith(network.prefix + "1"),
+    )
+  }
+  const hub = book.groups[0].accounts[1]
+  const [reuse] = connectionChoices(book, verona)
+  assert.match(reuse.address, /^xion1/)
+  assert.equal(reuse.select().active, hub)
+  const other = addAccount(addAccount(undefined, original), hub)
+  assert.equal(connectionChoices(other, verona)[0].select().active, hub)
+  const [pledge] = connectionChoices(book, networkFor(rehearsalId))
+  assert.ok(chainAccount(pledge.select().active, networkFor(rehearsalId)))
+})

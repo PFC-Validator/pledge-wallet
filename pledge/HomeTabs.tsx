@@ -1,5 +1,13 @@
 import { sendSource } from "./send.ts"
-import { ArrowUpRight, ChartPie, ChevronRight } from "lucide-react"
+import {
+  ArrowUpRight,
+  ChartPie,
+  Landmark,
+  Vote,
+  ArrowLeftRight,
+  Waypoints,
+  Coins,
+} from "lucide-react"
 import { rpc } from "./registry-rpc.ts"
 import { balanceEndpoint } from "./balance-route.ts"
 import { ProposalList } from "./GovernancePanel"
@@ -148,7 +156,8 @@ export function HomeTabs({
   manage: () => void
 }) {
   const activeLabels = useRef<BankSelection>(undefined)
-  const [editing, setEditing] = useState(false)
+  const [drawer, setDrawer] = useState<"portfolio" | "panels">()
+  const editing = drawer === "panels"
   const [storageError, setStorageError] = useState(false)
   function change(key: LocalPanel) {
     const next = panels.includes(key)
@@ -158,7 +167,7 @@ export function HomeTabs({
       localStorage.setItem(panelKey, JSON.stringify(next))
       update(next)
       setStorageError(false)
-      setEditing(false)
+      setDrawer(undefined)
     } catch {
       setStorageError(true)
     }
@@ -204,7 +213,7 @@ export function HomeTabs({
           aria-label="Active chain"
           value={focus}
           onChange={(e) => {
-            setEditing(false)
+            setDrawer(undefined)
             if (e.target.value === ":bridge") open("bridge")
             else setFocus(e.target.value)
           }}
@@ -241,60 +250,82 @@ export function HomeTabs({
             : "Balances only"}
       </small>
       <div className="tabs" role="group" aria-label="Wallet tabs">
-        {tabs.map((tab) => (
+        {tabs
+          .filter((tab) => tab === "bank.v1" || tab === "gov.v1")
+          .map((tab) => (
+            <button
+              key={tab}
+              aria-pressed={!drawer && tab === selected}
+              onClick={() => {
+                setSelection(tab)
+                setDrawer(undefined)
+              }}
+            >
+              {tab === "bank.v1" ? <Landmark /> : <Vote />}
+              {tab === "bank.v1" ? "Bank" : "Vote"}
+            </button>
+          ))}
+        {actions && (
           <button
-            key={tab}
-            aria-pressed={tab === selected}
-            aria-describedby={
-              tab === "bank.v1" || tab === "gov.v1" ? undefined : "portfolio-sharing"
-            }
-            onClick={() => {
-              if (tab !== "bank.v1" && tab !== "gov.v1") {
-                openPortfolio(tab)
-                return
-              }
-              setSelection(tab)
-              setEditing(false)
-            }}
+            aria-pressed={drawer === "portfolio"}
+            onClick={() => setDrawer(drawer === "portfolio" ? undefined : "portfolio")}
           >
-            {tabLabels[tab]}
+            <ChartPie />
+            Portfolio
           </button>
-        ))}
+        )}
         {installed
           .filter((key) => panels.includes(key) && (actions || key !== "swap"))
           .map((key) => (
-            <button
-              key={key}
-              onClick={() => open(key)}
-              aria-label={options[key].label}
-              title={key === "bridge" ? options[key].label : undefined}
-            >
-              {key === "bridge" ? "Bridge" : options[key].label}
+            <button key={key} onClick={() => open(key)} aria-label={options[key].label}>
+              {key === "bridge" ? (
+                <Waypoints />
+              ) : key === "swap" ? (
+                <ArrowLeftRight />
+              ) : (
+                <Coins />
+              )}
+              {key === "bridge"
+                ? "Bridge"
+                : key === "tokens"
+                  ? "Tokens"
+                  : options[key].label}
             </button>
           ))}
       </div>
-      {actions && (
-        <button
-          className="secondary portfolioEntry"
-          aria-label="Open portfolio"
-          aria-describedby="portfolio-sharing"
-          onClick={() => openPortfolio("bank.v1")}
-        >
-          <ChartPie aria-hidden="true" />
-          <span>
-            Open portfolio
-            <small id="portfolio-sharing">
-              Shares address with {chains[host].name} RPC
-            </small>
-          </span>
-          <ChevronRight aria-hidden="true" className="next" />
-        </button>
-      )}
-      {editing ? (
+      {actions && drawer === "portfolio" ? (
+        <section className="panelPicker">
+          <strong>Balances, positions and NFTs</strong>
+          <small id="portfolio-sharing">
+            Read only. Opening a view shares your address with the {chains[host].name}{" "}
+            RPC, even if Bank balances are off.
+          </small>
+          <button
+            aria-describedby="portfolio-sharing"
+            onClick={() => openPortfolio("bank.v1")}
+          >
+            Overview
+          </button>
+          <div className="row">
+            {tabs
+              .filter((tab) => tab !== "bank.v1" && tab !== "gov.v1")
+              .map((tab) => (
+                <button
+                  key={tab}
+                  className="secondary"
+                  aria-describedby="portfolio-sharing"
+                  onClick={() => openPortfolio(tab)}
+                >
+                  {tabLabels[tab]}
+                </button>
+              ))}
+          </div>
+        </section>
+      ) : editing ? (
         <section className="panelPicker">
           <div className="row">
             <strong>Home panels</strong>
-            <button className="sub" onClick={() => setEditing(false)}>
+            <button className="sub" onClick={() => setDrawer(undefined)}>
               Done
             </button>
           </div>
@@ -384,7 +415,7 @@ export function HomeTabs({
           />
         )}
         {!editing && (
-          <button className="sub" onClick={() => setEditing(true)}>
+          <button className="sub" onClick={() => setDrawer("panels")}>
             {panels.length ? (
               <>
                 <SlidersHorizontal />

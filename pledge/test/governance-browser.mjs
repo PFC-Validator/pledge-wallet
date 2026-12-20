@@ -305,7 +305,7 @@ try {
   address = await page.locator(".wallet .address").textContent()
 
   if (terra) await page.getByLabel("Active chain").selectOption("terra2")
-  await click("Governance")
+  await click("Vote")
   await page
     .locator(".proposalRow")
     .filter({ hasText: /h .*m left/ })

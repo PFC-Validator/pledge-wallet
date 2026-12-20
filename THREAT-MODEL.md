@@ -43,6 +43,10 @@ fields and messages are untrusted inputs.
   read the public account while another connection remains. Navigation ends
   that page’s connections. Account
   changes, locking and wallet closure end live connections and pending approvals.
+  An explicit **Switch account** in a connection review preserves only that
+  pending enable request and its original deadline. The wallet loads the new
+  account’s permissions and requires a fresh **Connect** decision. No signing
+  review or message approval can move to another account.
   **Just this page** and the session-only policy require approval on each new
   page. Cold mode and Keystone also revoke all grants 30 minutes after the
   first grant. The timer uses wall and monotonic clocks and is checked before

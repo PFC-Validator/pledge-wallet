@@ -2,7 +2,7 @@
 
 ## Open in the wallet
 
-In the unlocked Chrome or Firefox extension, select **Terra** or **Pledge-2**, then choose **Open portfolio**. The overview starts with your current public address when compatible. Opening a portfolio page shares that address with the selected RPC for account queries, even if Bank balance lookups are off.
+In the unlocked Chrome or Firefox extension, select **Terra** or **Pledge-2**, then choose **Portfolio → Overview**. The overview starts with your current public address when compatible. Opening a portfolio page shares that address with the selected RPC for account queries, even if Bank balance lookups are off.
 
 On networks that publish them, **Creda**, **TLA** and **xLUNA** in the wallet open those portfolio views directly. The chart compares bank LUNA with LUNA supplied to Creda at one block. It excludes debt, receipt tokens and xLUNA. If the Creda lookup fails, you can still view bank LUNA without an allocation chart.
 
@@ -34,7 +34,7 @@ Filebase sees your IP and requested image paths, which could reveal holdings. Br
 
 - **Positions** on Terra and Pledge-2 shows Creda supply, debt, liquid vcaluna receipts and market liquidity. The estimated withdrawal limit is the smallest of supply, receipt value and contract cash. Debt or disabled withdrawals block review. For PF Vault, **Maximum** followed by **Review LUNA withdrawal** previews the unsigned CosmosMsg and DAO DAO custom action. Check liquidity and contract details independently before proposing anything to the DAO.
 - **Rewards** on Terra and Pledge-2 shows TLA gauge allocations. Watching an address adds pending rewards as reported by the staking contracts. A failed lookup appears as unavailable.
-- **Governance** shows up to twelve recent proposals. Expand one to inspect the vote shares, message types and affected contracts. The shares include abstentions. The Terra view also shows the Phoenix treasury’s native balance.
+- **Vote** shows up to twelve recent proposals. Expand one to inspect the vote shares, message types and affected contracts. The shares include abstentions. The Terra view also shows the Phoenix treasury’s native balance.
 - **xLUNA** appears after a compatible pool and its parameters respond. A missing or failed probe hides this view. A paused or disabled pool prevents review. Watch an address, enter LUNA and choose **Review deposit**. The unsigned message uses that address for both signer and recipient. Its minimum rounds up after a 0.5% tolerance, and its deadline is 20 blocks after the displayed snapshot. Check current rates, spendable funds and fees independently.
 
 Reviews expire after one minute. Refresh to read a new block. The page does not track changes between reads.
