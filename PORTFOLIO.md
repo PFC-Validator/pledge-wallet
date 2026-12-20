@@ -12,7 +12,7 @@ Changing the watched address leaves the active wallet unchanged. Choose **Change
 
 Run `npm run build` from `pledge/` and open `dist/portfolio.html`. To use a local web server, run `npm run portfolio` and open [the portfolio](http://127.0.0.1:4174/). Port 4174 keeps the dashboard on a separate origin from the standalone wallet on port 4173.
 
-**Offline** opens first. The PF Vault figures illustrate the available views. No RPC calls or transaction exports are available in this mode.
+**Offline** opens first. Choose **Explore NFTs** on the overview, then **Terra mainnet** or **Pledge-2 rehearsal** to go straight to the live gallery. The PF Vault figures illustrate the available views. No RPC calls or transaction exports are available in this mode.
 
 ## Watch a public address
 
