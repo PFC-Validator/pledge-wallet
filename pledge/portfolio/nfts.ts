@@ -1,3 +1,4 @@
+import { ipfsImage, pixelArt, validPNG } from "./artwork.ts"
 import { address, type Chain } from "./model.ts"
 import type { rpc } from "./rpc.ts"
 import { stationCollections } from "./stationCollections.ts"
@@ -50,7 +51,7 @@ function profile(row: Listing, chain: string): Collection {
   return { ...collectionProfile(doc.id, doc.name, png(doc.cover)), verified: true }
 }
 
-// Only bounded, inline PNGs can become bitmaps. Never resolve a URI from a contract.
+// Inline PNGs require no gateway access.
 export function png(value: unknown) {
   const prefix = "data:image/png;base64,"
   if (typeof value !== "string" || !value.startsWith(prefix) || value.length > 180000)
@@ -59,16 +60,7 @@ export function png(value: unknown) {
     const data = Uint8Array.from(atob(value.slice(prefix.length)), (s) =>
       s.charCodeAt(0),
     )
-    const view = new DataView(data.buffer)
-    if (
-      view.getUint32(0) !== 0x89504e47 ||
-      view.getUint32(4) !== 0x0d0a1a0a ||
-      view.getUint32(8) !== 13 ||
-      view.getUint32(12) !== 0x49484452
-    )
-      return
-    if ([view.getUint32(16), view.getUint32(20)].every((n) => n > 0 && n <= 1024))
-      return value
+    if (validPNG(data, 1024)) return value
   } catch {
     return
   }
@@ -175,10 +167,11 @@ export function nftReader(c: Chain, smart: Smart) {
       extension?: {
         name?: string
         image?: string
+        image_data?: string
         attributes?: { trait_type: string; value: string }[]
       }
     }>(address(id), { nft_info: { token_id } })
-    const image = png(extension?.image)
+    const image = png(extension?.image) ?? png(extension?.image_data)
     const attributes = Array.isArray(extension?.attributes)
       ? extension.attributes
           .slice(0, 24)
@@ -187,6 +180,8 @@ export function nftReader(c: Chain, smart: Smart) {
     return {
       name: label(extension?.name) ? extension.name : undefined,
       image,
+      pixels: image ? undefined : pixelArt(extension?.image_data),
+      reference: ipfsImage(extension?.image),
       attributes,
     }
   }

@@ -56,7 +56,7 @@ export function checkManifest(manifest, rehearsal, firefox = false) {
           }),
       content_security_policy: {
         extension_pages:
-          "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src https://rpc.pledge-v2.pfc.zone https://terra-rpc.publicnode.com https://rpc.cosmos.directory https://chains.cosmos.directory https://api.skip.build; frame-ancestors 'none'",
+          "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src https://rpc.pledge-v2.pfc.zone https://terra-rpc.publicnode.com https://rpc.cosmos.directory https://chains.cosmos.directory https://api.skip.build https://ipfs.filebase.io/ipfs/; frame-ancestors 'none'",
       },
     },
     "Extension manifest or version differs from the approved package policy.",
@@ -82,6 +82,7 @@ export function checkPublicBundles({ inputs, outputs }) {
     "networks.ts",
     "sender.ts",
     "registry-relay.ts",
+    "portfolio/artwork.ts",
     "balance-route.ts",
     "registry-pin.ts",
     "package.json",

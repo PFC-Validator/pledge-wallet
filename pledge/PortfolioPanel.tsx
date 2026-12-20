@@ -8,6 +8,14 @@ import type { Kind, Chain } from "./portfolio/model.ts"
 
 declare const __PORTFOLIO_CSS__: string
 
+async function readArt(reference: string, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const response = await chrome.runtime.sendMessage({ kind: "nft-art", reference })
+  signal.throwIfAborted()
+  if (typeof response?.result !== "string") throw Error("Artwork unavailable.")
+  return response.result
+}
+
 // Isolate the dashboard's responsive layout from wallet form styles.
 // Only a public address and a read-only transport enter the dashboard.
 export function PortfolioPanel({
@@ -57,6 +65,7 @@ export function PortfolioPanel({
           <div className="app embedded">
             <Dashboard
               walletOverview={WalletOverview}
+              readArt={readArt}
               c={chain}
               initialAddress={address}
               initialTab={tab}

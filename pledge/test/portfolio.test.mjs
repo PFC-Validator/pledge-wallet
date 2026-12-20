@@ -1,3 +1,4 @@
+import { ipfsImage, pixelArt } from "../portfolio/artwork.ts"
 import { test } from "node:test"
 import { portfolioRelay } from "../registry-relay.ts"
 import assert from "node:assert/strict"
@@ -308,4 +309,32 @@ test("Invalid cursors, token pages, supply and unsafe artwork are never displaye
     "data:image/png;base64,bm90IHBuZw==",
   ])
     assert.equal(png(image), undefined)
+})
+
+test("NFT artwork accepts only bounded IPFS references or inert pixel rectangles", () => {
+  const cid = "bafybeigadlgz6pc4powb7mlxnjgpoyimudw4xfkwb6vi4puazw7puajhvm/toad_1.png"
+  assert.equal(ipfsImage("https://ipfs.filebase.io/ipfs/" + cid), "ipfs://" + cid)
+  for (const ref of [
+    "https://other.invalid/ipfs/" + cid,
+    "ipfs://" + cid + "/%2e",
+    "ipfs://" + cid + "/../bad",
+    "ipfs://" + cid + "?a=1",
+  ])
+    assert.equal(ipfsImage(ref), undefined)
+  const rect =
+    "<rect width='1' height='1' x='13' y='18' fill='rgb(0, 0, 0)' fill-opacity='1' />"
+  const svg = (x) =>
+    "data:image/svg+xml;base64," +
+    btoa("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>" + x + "</svg>")
+  assert.deepEqual(pixelArt(svg(rect)), [
+    { x: 13, y: 18, w: 1, h: 1, color: "rgba(0,0,0,1)" },
+  ])
+  for (const invalid of [
+    rect + "<image/>",
+    rect.replace("13", "24"),
+    rect.replace("rgb", "url"),
+    rect + "<script/>",
+    rect.repeat(1025),
+  ])
+    assert.equal(pixelArt(svg(invalid)), undefined)
 })

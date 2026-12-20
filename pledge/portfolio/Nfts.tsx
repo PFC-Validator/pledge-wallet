@@ -1,37 +1,116 @@
-import { useState, useRef, useEffect } from "react"
+import { validPNG, type ReadArt } from "./artwork.ts"
+import { useState, useRef, useEffect, type ReactNode } from "react"
 import { BadgeCheck, ChevronLeft, ChevronRight } from "lucide-react"
 import { boundedMap, type Collection, type nftReader } from "./nfts.ts"
 import { Load, Info } from "./shared.tsx"
 
 type Reader = ReturnType<typeof nftReader>
 type Props = { reader: Reader; a: string; refresh: () => void }
-function Art({ src, id }: { src?: string; id: string }) {
+type TokenArt = Partial<
+  Pick<Awaited<ReturnType<Reader["info"]>>, "image" | "reference" | "pixels">
+>
+
+// Keep slow gateway downloads independent of the text and balance queries.
+const pending: Array<() => Promise<void>> = []
+let active = 0
+function queue(work: () => Promise<void>) {
+  pending.push(work)
+  function run() {
+    if (!pending.length || active >= 3) return
+    active++
+    pending.shift()!().finally(() => {
+      active--
+      run()
+    })
+  }
+  run()
+}
+
+function Art({
+  id,
+  attempt,
+  data,
+  reader,
+  owner = "",
+  load,
+}: {
+  id: string
+  attempt: number
+  data?: TokenArt
+  reader?: Reader
+  owner?: string
+  load?: ReadArt
+}) {
   const canvas = useRef<HTMLCanvasElement>(null)
+  const [status, set] = useState("")
+  const [retry, reload] = useState(0)
+  useEffect(() => {
+    if (status === "Unavailable") reload((n) => n + 1)
+  }, [attempt])
+  const { image, reference, pixels } = data ?? {}
   useEffect(() => {
     const node = canvas.current
-    if (!node || !src) return
-    let active = true
-    const data = Uint8Array.from(atob(src.split(",")[1]), (x) => x.charCodeAt(0))
-    createImageBitmap(new Blob([data], { type: "image/png" }))
-      .then((bitmap) => {
-        if (active) {
-          const ctx = node.getContext("2d")
-          if (ctx) {
-            const scale = 160 / Math.max(bitmap.width, bitmap.height)
-            const w = scale * bitmap.width,
-              h = scale * bitmap.height
-            ctx.drawImage(bitmap, (160 - w) / 2, (160 - h) / 2, w, h)
-            node.hidden = false
+    if (!node) return
+    const ctl = new AbortController()
+    const { signal } = ctl
+    const ctx = node.getContext("2d")
+    if (!ctx) return
+    node.hidden = true
+    set("")
+    if (!image && !pixels && !(load && (reader || reference))) return
+    set("Loading")
+    queue(async () => {
+      try {
+        signal.throwIfAborted()
+        let source: TokenArt = { image, reference, pixels }
+        if (reader && !image) {
+          const [first] = await reader.tokens(id, owner)
+          signal.throwIfAborted()
+          if (!first) throw Error()
+          source = await reader.info(id, first)
+        }
+        signal.throwIfAborted()
+        ctx.clearRect(0, 0, node.width, node.height)
+        if (source.pixels) {
+          for (const { x, y, w, h, color } of source.pixels) {
+            ctx.fillStyle = color
+            ctx.fillRect(x * 16, y * 16, w * 16, h * 16)
+          }
+        } else {
+          const src =
+            source.image ??
+            (source.reference && load
+              ? await load(source.reference, signal)
+              : undefined)
+          signal.throwIfAborted()
+          if (!src?.startsWith("data:image/png;base64,") || src.length > 4200000)
+            throw Error()
+          const bytes = Uint8Array.from(atob(src.split(",")[1]), (x) => x.charCodeAt(0))
+          if (!validPNG(bytes, 3072)) throw Error()
+          const bitmap = await createImageBitmap(
+            new Blob([bytes], { type: "image/png" }),
+          )
+          try {
+            signal.throwIfAborted()
+            const scale = node.width / Math.max(bitmap.width, bitmap.height)
+            const w = bitmap.width * scale,
+              h = bitmap.height * scale
+            ctx.drawImage(bitmap, (node.width - w) / 2, (node.height - h) / 2, w, h)
+          } finally {
+            bitmap.close()
           }
         }
-        bitmap.close()
-      })
-      .catch(() => {})
+        node.hidden = false
+        set("Loaded")
+      } catch {
+        if (!signal.aborted) set("Unavailable")
+      }
+    })
     return () => {
-      active = false
+      ctl.abort()
       node.hidden = true
     }
-  }, [src])
+  }, [id, image, pixels, reference, owner, reader, load, retry])
   // A local identicon distinguishes missing artwork without resolving external URIs.
   const seed =
     Array.from(id).reduce(
@@ -40,7 +119,17 @@ function Art({ src, id }: { src?: string; id: string }) {
     ) >>> 0
   const shade = seed % 4
   return (
-    <span className={"nftArt shade" + shade} aria-hidden="true">
+    <span
+      className={"nftArt shade" + shade}
+      role="img"
+      aria-label={
+        status === "Loaded"
+          ? "NFT artwork"
+          : status === "Loading"
+            ? "Loading artwork"
+            : "Artwork unavailable"
+      }
+    >
       <svg viewBox="0 0 7 7" fill="currentColor" stroke="none">
         {Array.from({ length: 49 }, (_, i) => {
           const x = i % 7,
@@ -50,7 +139,8 @@ function Art({ src, id }: { src?: string; id: string }) {
           ) : null
         })}
       </svg>
-      {src && <canvas hidden width={160} height={160} ref={canvas} />}
+      <canvas hidden width={384} height={384} ref={canvas} />
+      {status === "Loading" && <span className="artLoading">Loading…</span>}
     </span>
   )
 }
@@ -59,9 +149,19 @@ function Gallery({
   reader,
   collection,
   owner,
+  control,
+  load,
+  attempt,
   back,
   refresh,
-}: Omit<Props, "a"> & { owner: string; collection: Collection; back: () => void }) {
+}: Omit<Props, "a"> & {
+  owner: string
+  collection: Collection
+  back: () => void
+  control: ReactNode
+  load?: ReadArt
+  attempt: number
+}) {
   const [history, set] = useState<string[]>([])
   const cursor = history.at(-1)
   return (
@@ -76,7 +176,7 @@ function Gallery({
         {owner ? "Held by this address" : "All tokens"}
       </small>
       <code dir="ltr">{collection.id}</code>
-      <small>Patterned tiles stand in for missing or external artwork.</small>
+      {control}
       <Load
         key={JSON.stringify(history)}
         retry={refresh}
@@ -97,7 +197,12 @@ function Gallery({
               {items.map(({ id, data }) => (
                 <details key={id}>
                   <summary>
-                    <Art src={data?.image} id={collection.id + "/" + id} />
+                    <Art
+                      attempt={attempt}
+                      data={data}
+                      load={load}
+                      id={collection.id + "/" + id}
+                    />
                     <b>{data?.name || "Token #" + id}</b>
                     <small>Details</small>
                   </summary>
@@ -153,7 +258,30 @@ function Pager({
   )
 }
 
-export function Nfts({ a, reader, refresh }: Props) {
+export function Nfts({ a, reader, refresh, readArt }: Props & { readArt: ReadArt }) {
+  const [showArt, toggle] = useState(false)
+  const [attempt, retry] = useState(0)
+  const load = showArt ? readArt : undefined
+  const control = (
+    <div className="artControl">
+      <div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={showArt}
+          onClick={() => toggle(!showArt)}
+        >
+          Show artwork
+        </button>
+        {showArt && <button onClick={() => retry((n) => n + 1)}>Retry images</button>}
+      </div>
+      <small>
+        {showArt
+          ? "Filebase can see your IP and image requests. Missing images use patterns."
+          : "Load IPFS images for this visit. Filebase can see your IP and image requests."}
+      </small>
+    </div>
+  )
   const [mine, own] = useState(false)
   const [station, source] = useState(false)
   const [history, set] = useState<string[]>([])
@@ -169,6 +297,9 @@ export function Nfts({ a, reader, refresh }: Props) {
       <Gallery
         reader={reader}
         collection={selected}
+        control={control}
+        load={load}
+        attempt={attempt}
         owner={owner}
         back={() => open(undefined)}
         refresh={refresh}
@@ -204,6 +335,7 @@ export function Nfts({ a, reader, refresh }: Props) {
             ? "Browse collections on this network."
             : "Choose an address to check holdings."}
       </p>
+      {control}
       <label>
         Collection source
         <select
@@ -289,7 +421,14 @@ export function Nfts({ a, reader, refresh }: Props) {
               )}
               {visible.map(({ item, count }) => (
                 <button key={item.id} className="nftRow" onClick={() => open(item)}>
-                  <Art src={item.cover} id={item.id} />
+                  <Art
+                    attempt={attempt}
+                    data={{ image: item.cover }}
+                    id={item.id}
+                    owner={owner}
+                    reader={reader}
+                    load={load}
+                  />
                   <span>
                     <b>
                       {item.name}{" "}

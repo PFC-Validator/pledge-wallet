@@ -653,3 +653,12 @@ article section + b {
   .embedded nav:has(> :nth-child(6)) button {flex-direction:row;font-size:12px;letter-spacing:normal;gap:3px}
   .embedded nav:has(> :nth-child(6)) svg {width:16px}
 }
+.artControl {display:grid;gap:5px}
+.artControl > div {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.artControl button {padding:6px 0; border:0; font-size:13px}
+.artControl [role="switch"] {color:var(--text);gap:7px}
+.artControl [role="switch"]::before {content:"";width:36px;height:22px;border-radius:14px;background:radial-gradient(circle at 11px 50%,white 7px,transparent 8px),var(--muted)}
+.artControl [aria-checked=true]::before {background:radial-gradient(circle at 25px 50%,white 7px,transparent 8px),#3545d7}
+.artControl small {font-size:12px}
+.nftGrid details[open] .nftArt {max-width:384px}
+.artLoading {position:absolute;inset:0;display:grid;place-items:center;font-size:11px;color:white;background:#1f2452db}

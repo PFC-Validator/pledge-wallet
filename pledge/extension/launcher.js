@@ -12,6 +12,7 @@ import {
   portfolioRelay,
   sendRelay,
 } from "../registry-relay.ts"
+import { fetchArtwork } from "../portfolio/artwork.ts"
 import { senderOrigin } from "../sender.ts"
 
 // Keep the signer alive in a small independent window when focus moves back to a dApp.
@@ -76,6 +77,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       message?.kind === "registry" ||
       message?.kind === "balances" ||
       message?.kind === "portfolio" ||
+      message?.kind === "nft-art" ||
       message?.kind === "send" ||
       message?.kind === "swap") &&
     sender.id === chrome.runtime.id &&
@@ -103,7 +105,9 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
                         ? sendRelay(message.slug, message.path, message.tx)
                         : message.kind === "portfolio"
                           ? portfolioRelay(message.slug, message.path)
-                          : relay(message.path, message.tx, message.slug)
+                          : message.kind === "nft-art"
+                            ? fetchArtwork(message.reference)
+                            : relay(message.path, message.tx, message.slug)
     response.then(
       (result) => reply({ result }),
       (e) =>

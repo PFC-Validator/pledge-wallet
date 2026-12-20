@@ -38,7 +38,7 @@ export async function buildPortfolio({ out, define, hash, notices }) {
   }
   const js = result.outputFiles[0].text.replace(/<\/script/gi, "<\\/script")
   const css = await readFile("portfolio/style.css", "utf8")
-  const policy = `default-src 'none'; script-src ${hash(js)}; style-src ${hash(css)}; connect-src ${allowed}; base-uri 'none'; form-action 'none'`
+  const policy = `default-src 'none'; script-src ${hash(js)}; style-src ${hash(css)}; connect-src ${allowed} https://ipfs.filebase.io/ipfs/; base-uri 'none'; form-action 'none'`
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${policy}">

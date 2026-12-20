@@ -47,6 +47,18 @@ try {
   )
   fixture.emptyGauge = true
   const served = []
+  const reference = "ipfs://QmbMPJVEoRqbtAoSz3Ldg5PZrse7KTZ7ZtDNZLyCCcUEeN"
+  let artReads = 0
+  await page.exposeFunction("artRead", async (m) => {
+    assert.deepEqual(m, { kind: "nft-art", reference })
+    artReads++
+    if (artReads === 1) return { error: true }
+    return {
+      result:
+        "data:image/png;base64," +
+        readFileSync(dir + "/icon128.png").toString("base64"),
+    }
+  })
   await page.exposeFunction("portfolioRead", async ({ slug, path, tx }) => {
     assert.equal(slug, c.home)
     assert.equal(tx, undefined)
@@ -70,11 +82,13 @@ try {
   await page.evaluate(() => {
     const send = chrome.runtime.sendMessage.bind(chrome.runtime)
     chrome.runtime.sendMessage = (m) =>
-      m.kind === "portfolio"
-        ? window.portfolioRead(m)
-        : m.kind === "registry"
-          ? window.menuRead(m)
-          : send(m)
+      m.kind === "nft-art"
+        ? window.artRead(m)
+        : m.kind === "portfolio"
+          ? window.portfolioRead(m)
+          : m.kind === "registry"
+            ? window.menuRead(m)
+            : send(m)
   })
   const select = page.getByLabel("Active chain")
   await select.selectOption(c.home)
@@ -110,9 +124,31 @@ try {
     await source.evaluate((el) => el.offsetWidth >= el.parentElement.offsetWidth - 2),
   )
   await inspect("nft-collections")
+  fixture.nftImage = reference
   await panel.getByText("Lunar Atlas").click()
   await panel.getByText("Moon #1", { exact: true }).waitFor()
   await inspect("nft-gallery")
+  const artwork = panel.getByRole("switch", { name: "Show artwork" })
+  assert.equal(artReads, 0)
+  assert.equal(await artwork.getAttribute("aria-checked"), "false")
+  await artwork.click()
+  await panel.locator(".nftGrid canvas:not([hidden])").nth(4).waitFor()
+  assert.equal(artReads, 6)
+  await button("Retry images").click()
+  await panel.locator(".nftGrid canvas:not([hidden])").nth(5).waitFor()
+  assert.equal(artReads, 7)
+  await artwork.click()
+  await panel
+    .locator(".nftGrid canvas:not([hidden])")
+    .first()
+    .waitFor({ state: "detached" })
+  await button("Collections").click()
+  await artwork.click()
+  await panel.locator(".nftRow canvas:not([hidden])").waitFor()
+  assert.equal(artReads, 8)
+  await artwork.click()
+  await panel.getByText("Lunar Atlas").click()
+  await panel.getByText("Moon #1", { exact: true }).waitFor()
   fixture.nftImage =
     "data:image/png;base64," + readFileSync(dir + "/icon128.png").toString("base64")
   await button("Next").click()

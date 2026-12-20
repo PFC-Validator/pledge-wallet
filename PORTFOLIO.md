@@ -26,7 +26,9 @@ On Terra or Pledge-2, choose **NFTs → Explore**. Search the current page by na
 
 **Verified on chain** uses the selected registry’s approved CW721 profiles. The separate **Station list · Unverified** option checks a bundled shortlist against that network. It excludes contracts with any listing history, including revoked or blocked entries. Neither list covers every collection. A failed lookup is different from a zero balance.
 
-The portfolio displays bounded inline PNGs. Patterned placeholders stand in for missing or external art. It never opens metadata links or contacts image hosts. The NFT view has no signing, sending or approval controls.
+Turn on **Show artwork** to load IPFS PNGs for this visit. The collection list uses the first available token as a preview when a cover is missing. Open a collection and select a tile for a larger view. **Retry images** retries failed downloads. Leaving the NFT tab resets the switch.
+
+Filebase sees your IP and requested image paths, which could reveal holdings. Browser requests omit cookies and referrers. Only local PNGs and supported on-chain pixel art appear automatically in the gallery. Unsupported or unavailable artwork uses a pattern. The NFT view has no signing, sending or approval controls.
 
 ## Read a snapshot
 

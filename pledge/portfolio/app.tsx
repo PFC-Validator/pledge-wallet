@@ -1,3 +1,4 @@
+import { fetchArtwork, type ReadArt } from "./artwork.ts"
 import { Nfts } from "./Nfts.tsx"
 import type { Read } from "./rpc.ts"
 import { useState, useRef, type ComponentType } from "react"
@@ -253,12 +254,14 @@ export function Dashboard({
   initialAddress = "",
   initialTab,
   exploreNetwork,
+  readArt,
   walletOverview: WalletOverview,
   read,
 }: {
   c: Chain
   initialAddress?: string
   initialTab?: Page
+  readArt: ReadArt
   exploreNetwork?: (chain: Chain) => void
   walletOverview?: ComponentType<Context & { choose: (k: Kind) => void }>
   read?: Read
@@ -431,7 +434,7 @@ export function Dashboard({
                     </div>
                   </>
                 ) : k === "nfts" && api.nfts ? (
-                  <Nfts reader={api.nfts} a={a} refresh={refresh} />
+                  <Nfts readArt={readArt} reader={api.nfts} a={a} refresh={refresh} />
                 ) : k === "bank.v1" ? (
                   WalletOverview && a ? (
                     <WalletOverview {...ctx} choose={choose} />
@@ -507,6 +510,7 @@ export function App() {
           key={c.name}
           c={c}
           initialTab={initialTab}
+          readArt={fetchArtwork}
           exploreNetwork={(chain) => {
             start("nfts")
             pick(chain)
