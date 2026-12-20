@@ -79,7 +79,17 @@ export function policyFor(account: Account): Policy {
     const { mode, remembered }: Policy = JSON.parse(data)
     if (mode === "cold" || mode === "session") return { mode, remembered: [] }
     if (mode === "hot" && Array.isArray(remembered) && remembered.length <= 64) {
-      const rows = remembered.map(validated)
+      // Discard obsolete suggestions and read-only grants when a network
+      // becomes built in. Never promote them to signing permissions.
+      const rows = remembered
+        .filter(
+          (row) =>
+            !(
+              builtins.has(row.chainId) &&
+              (row.readOnly === true || row.network?.custom === true)
+            ),
+        )
+        .map(validated)
       if (
         !rows.some((row, i) => rows.slice(0, i).some((other) => sameSite(row, other)))
       )

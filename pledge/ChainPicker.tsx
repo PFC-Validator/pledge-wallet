@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { ChevronRight, Search } from "lucide-react"
-import { directoryProfiles } from "./chainDirectory.ts"
+import { loadDirectory } from "./chainDirectory.ts"
 import type { ChainFields } from "./balances.ts"
 
 export function ChainPicker({
@@ -18,8 +18,8 @@ export function ChainPicker({
     setRows(undefined)
     async function load() {
       try {
-        const response = await chrome.runtime.sendMessage({ kind: "directory" })
-        if (active) setRows(directoryProfiles(response?.result))
+        const rows = await loadDirectory()
+        if (active) setRows(rows)
       } catch {
         if (active) setRows([])
       }

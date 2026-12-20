@@ -1,3 +1,9 @@
+import {
+  chainStore,
+  useChains,
+  saveChains,
+  type Preferences,
+} from "./chainPreferences.ts"
 import { contactsFor, contactsKey, type Contact } from "./savedAddresses.ts"
 import {
   useState,
@@ -13,7 +19,6 @@ import {
   breakdown,
   formatAmount,
   defaults,
-  profile,
   spendable,
   relayFailure,
   type ChainFields,
@@ -154,49 +159,6 @@ function BankCoin({
   )
 }
 
-const store = "pledge-wallet.balance-chains.v1"
-type Preferences = { enabled: string[]; custom: ChainFields[] }
-function checked(p: Preferences) {
-  if (!Array.isArray(p.custom) || p.custom.length > 16 || !Array.isArray(p.enabled))
-    throw Error("Keep up to 16 custom chains.")
-  const all = [...defaults, ...p.custom.map(profile)]
-  const names = new Set(all.map((c) => c.slug))
-  if (
-    names.size !== all.length ||
-    new Set(all.map((c) => c.network.id)).size !== all.length ||
-    p.enabled.some((s) => !names.has(s))
-  )
-    throw Error("Each chain needs a unique ID and directory name.")
-  return p
-}
-function read() {
-  try {
-    const saved: Preferences = JSON.parse(
-      localStorage.getItem(store) ?? '{"enabled":[],"custom":[]}',
-    )
-    // Preserve an opt-in only when a previously custom Osmosis profile matches the built-in network.
-    saved.custom = saved.custom.filter((c) => {
-      if (c.slug !== "osmosis" && c.id !== "osmosis-1") return true
-      if (
-        c.id !== "osmosis-1" ||
-        c.slug !== "osmosis" ||
-        c.prefix !== "osmo" ||
-        c.coin !== 118 ||
-        c.denom !== "uosmo" ||
-        c.decimals !== 6
-      )
-        saved.enabled = saved.enabled.filter((slug) => slug !== c.slug)
-      return false
-    })
-    return checked(saved)
-  } catch {
-    return null
-  }
-}
-
-export function bankProfiles() {
-  return [...defaults, ...(read()?.custom ?? []).map(profile)]
-}
 function useBankBalance(chain: Profile, address: string, watch?: Contact[]) {
   const slug = chain.slug
   const [result, setResult] = useState<Awaited<ReturnType<typeof spendable>>>()
@@ -314,18 +276,12 @@ export function SpendableAmount({
 type AmountProps = { chain: Profile; address: string; asset: DisplayAsset }
 function BalanceChoice(props: AmountProps) {
   const { chain } = props
-  const [enabled, setEnabled] = useState(() => !!read()?.enabled.includes(chain.slug))
-  useEffect(() => {
-    const sync = (e: StorageEvent) => {
-      if (!e.key || e.key === store) setEnabled(!!read()?.enabled.includes(chain.slug))
-    }
-    window.addEventListener("storage", sync)
-    return () => window.removeEventListener("storage", sync)
-  }, [chain.slug])
+  const [once, setOnce] = useState(false)
+  const enabled = useChains().prefs?.enabled.includes(chain.slug) || once
   if (!enabled)
     return (
       <span className="balanceOptIn">
-        <button type="button" className="sub" onClick={() => setEnabled(true)}>
+        <button type="button" className="sub" onClick={() => setOnce(true)}>
           Check balance
         </button>
         <small>Shares your address with {chain.network.name} RPC</small>
@@ -605,7 +561,7 @@ export function Balances({
   editing?: boolean
   manage: () => void
 }) {
-  const [prefs, setPrefs] = useState(read)
+  const { prefs, profiles: all } = useChains()
   const [error, setError] = useState("")
   const [refresh, setRefresh] = useState(0)
   const [local, setLocal] = useState<Token[]>([])
@@ -668,11 +624,10 @@ export function Balances({
     const sync = (e: StorageEvent) => {
       if (
         !e.key ||
-        e.key === store ||
+        e.key === chainStore ||
         e.key === contactsKey(account) ||
         (companion && e.key === contactsKey(companion))
       ) {
-        setPrefs(read())
         setEdit(undefined)
         setRefresh((n) => n + 1)
       }
@@ -682,10 +637,8 @@ export function Balances({
   }, [account, companion])
   function save(next: Preferences) {
     try {
-      localStorage.setItem(store, JSON.stringify(checked(next)))
-      setPrefs(next)
-      if (![...defaults, ...next.custom].some((c) => c.slug === focus))
-        setFocus("pledge-2")
+      const profiles = saveChains(next)
+      if (!profiles.some((c) => c.slug === focus)) setFocus("pledge-2")
       setEdit(undefined)
       setError("")
       return true
@@ -706,7 +659,6 @@ export function Balances({
       </div>
     )
   const { enabled, custom } = prefs
-  const all = [...defaults, ...custom.map(profile)]
   const shown = all
     .filter((c) => c.slug === focus || enabled.includes(c.slug) || c.network.custom)
     .sort((a, b) => Number(b.slug === focus) - Number(a.slug === focus))
@@ -757,13 +709,15 @@ export function Balances({
                 <div className="inactiveChain" key={c.slug}>
                   <b>{c.network.name}</b>
                   <small>
-                    {!on
-                      ? "Off · Enable in Manage chains"
-                      : c.slug === "pledge-2"
-                        ? "Select a Pledge account."
-                        : "Select a secp256k1 account with coin type " +
-                          c.network.coin +
-                          "."}
+                    {c.unlisted
+                      ? "Off · Set a directory name in Manage chains"
+                      : !on
+                        ? "Off · Enable in Manage chains"
+                        : c.slug === "pledge-2"
+                          ? "Select a Pledge account."
+                          : "Select a secp256k1 account with coin type " +
+                            c.network.coin +
+                            "."}
                   </small>
                 </div>
               )
@@ -919,6 +873,7 @@ export function Balances({
                 <label>
                   <input
                     type="checkbox"
+                    disabled={c.unlisted}
                     checked={on}
                     onChange={() => {
                       const saved = save({
@@ -935,7 +890,14 @@ export function Balances({
                 <small>
                   {c.network.id} · {c.network.stakeCurrency.coinDenom}
                 </small>
-                <code>{balanceEndpoint(c.slug)}</code>
+                {c.unlisted ? (
+                  <small>
+                    No confirmed directory match. Edit the chain to enter a directory
+                    name.
+                  </small>
+                ) : (
+                  <code>{balanceEndpoint(c.slug)}</code>
+                )}
                 {address ? (
                   <code>{address}</code>
                 ) : (

@@ -1,3 +1,4 @@
+import { bankNetwork, rehearsalId } from "./networks.ts"
 import { buildPortfolio } from "./portfolio/build.mjs"
 import { build } from "esbuild"
 import { createHash } from "node:crypto"
@@ -7,13 +8,13 @@ import { checkPublicBundles, staticAssets, writeExtension } from "./packaging.mj
 
 const firefox = process.argv.includes("--firefox")
 const rehearsal = process.argv.includes("--rehearsal")
-const id = rehearsal ? "pledgeway-rehearsal-1" : (process.env.PLEDGE_CHAIN_ID ?? "")
+const id = rehearsal ? rehearsalId : (process.env.PLEDGE_CHAIN_ID ?? "")
 if (
   id &&
   !rehearsal &&
   (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(id) ||
     /rehe(a)?rsal/i.test(id) ||
-    ["phoenix-1", "cosmoshub-4"].includes(id))
+    bankNetwork(id))
 )
   throw Error("Set a unique production Pledge chain ID or leave it unset.")
 const define = {

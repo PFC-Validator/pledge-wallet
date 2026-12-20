@@ -558,7 +558,7 @@ test("Bank drops basic, stale and wrong-chain rows, and rejects repeated cursors
   assert.equal((await withImage("0".repeat(64))).icon, -1)
 })
 
-import { directoryProfiles } from "../chainDirectory.ts"
+import { directoryProfiles, directorySlug } from "../chainDirectory.ts"
 test("Directory prefills only supported live networks, ignoring RPC URLs and duplicate profiles", () => {
   const row = {
     chain_name: "juno",
@@ -604,6 +604,46 @@ test("Directory prefills only supported live networks, ignoring RPC URLs and dup
     { decimals: 99 },
   ])
     assert.deepEqual(directoryProfiles([{ ...row, ...change }]), [])
+})
+
+test("Automatic directory lookup uses only unambiguous live chain IDs", async (t) => {
+  const original = globalThis.chrome
+  t.after(() => {
+    if (original) globalThis.chrome = original
+    else delete globalThis.chrome
+  })
+  const row = {
+    chain_name: "sample-directory",
+    chain_id: "sample-7",
+    pretty_name: "Sample",
+    bech32_prefix: "sample",
+    slip44: 118,
+    denom: "usample",
+    decimals: 6,
+    symbol: "SAMPLE",
+    network_type: "mainnet",
+    status: "live",
+    proxy_status: { rpc: true },
+  }
+  let result = [row]
+  globalThis.chrome = { runtime: { sendMessage: async () => ({ result }) } }
+  assert.equal(await directorySlug("sample-7"), "sample-directory")
+  assert.equal(await directorySlug("sample-8"), "")
+  for (const rows of [
+    null,
+    [],
+    [{ ...row, status: "killed" }],
+    [{ ...row, chain_name: "https://untrusted.invalid" }],
+    [row, { ...row, chain_name: "other" }],
+    [row, { ...row, chain_id: "other-1" }],
+  ]) {
+    result = rows
+    assert.equal(await directorySlug("sample-7"), "")
+  }
+  globalThis.chrome.runtime.sendMessage = async () => {
+    throw Error("offline")
+  }
+  assert.equal(await directorySlug("sample-7"), "")
 })
 
 test("Astroport pool cache is bounded by chain, factory, age and valid public pairs", () => {
@@ -934,6 +974,14 @@ test("remembered permissions match account, HTTPS origin and network details", (
       assert.ok(!remembers(policy, site, terra))
     for (const change of [{ coin: 330 }, { prefix: "other" }, { denom: "other" }])
       assert.ok(!remembers(policy, origin, { ...network, ...change }))
+    const verona = networkFor("xion-mainnet-1")
+    for (const old of [{ readOnly: true }, { network: { ...verona, custom: true } }]) {
+      savePolicy(account, {
+        mode: "hot",
+        remembered: [row, { origin, chainId: verona.id, ...old }],
+      })
+      assert.deepEqual(policyFor(account), { mode: "hot", remembered: [row] })
+    }
     for (const invalid of [
       row,
       { ...row, origin: "http://site.invalid" },
@@ -1002,4 +1050,140 @@ test("Only the verified Pledge-2 xLUNA record can supply the pinned inline PNG",
     assert.equal(row.inlineIcon, undefined)
     assert.equal(row.symbol, "xLUNA")
   }
+})
+
+import {
+  chains,
+  chainStore,
+  saveSuggestedChain,
+  repairSavedRoutes,
+} from "../chainPreferences.ts"
+
+test("Approved profiles persist once without changing existing balance opt-ins", (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
+  let saved
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key) => (key === chainStore ? saved : null),
+      setItem: (key, data) => {
+        assert.equal(key, chainStore)
+        saved = data
+      },
+    },
+  })
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "localStorage", original)
+    else delete globalThis.localStorage
+  })
+  const old = {
+    slug: "xion",
+    id: "xion-mainnet-1",
+    prefix: "xion",
+    coin: 118,
+    denom: "uxion",
+    symbol: "XION",
+    decimals: 6,
+    name: "Xion",
+  }
+  for (const prefix of ["xion", "other"]) {
+    saved = JSON.stringify({
+      enabled: ["terra2", "xion"],
+      custom: [{ ...old, prefix }],
+    })
+    const sample = suggestion("sample-7", {
+      ...suggestionInfo(networkFor(old.id)),
+      chainName: "Sample",
+      chainId: "sample-7",
+    })
+    saveSuggestedChain(sample, "xion")
+    assert.equal(chains().profiles.at(-1).unlisted, true)
+    saveSuggestedChain(sample, "sample-directory")
+    saveSuggestedChain({ ...sample, name: "Replacement" }, "other")
+    const { custom, enabled } = JSON.parse(saved)
+    assert.deepEqual(enabled, prefix === "xion" ? ["terra2", "xion"] : ["terra2"])
+    assert.equal(custom.length, 1)
+    assert.equal(custom[0].name, "Sample")
+    assert.equal(custom[0].slug, "sample-directory")
+    assert.equal(chains().profiles.filter((p) => p.network.id === old.id).length, 1)
+    assert.equal(chains().profiles.at(-1).network.id, sample.id)
+  }
+  saved = "broken"
+  assert.throws(() => saveSuggestedChain(networkFor(old.id), "xion"), /Cannot read/)
+  assert.equal(saved, "broken")
+})
+
+test("One directory read repairs swapped and missing routes without moving consent or overwriting edits", async (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
+  const chromeBefore = globalThis.chrome
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "localStorage", original)
+    else delete globalThis.localStorage
+    if (chromeBefore) globalThis.chrome = chromeBefore
+    else delete globalThis.chrome
+  })
+  const custom = ["two", "one", "", "four", "held", "wrong", "edited"].map(
+    (slug, i) => ({
+      id: "chain-" + i,
+      name: "My chain " + i,
+      slug,
+      prefix: "test",
+      coin: 118,
+      denom: "utest",
+      symbol: "TEST",
+      decimals: 6,
+    }),
+  )
+  let saved = JSON.stringify({ custom, enabled: ["two", "four", "terra2", "held"] })
+  let writes = 0,
+    reads = 0
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: () => saved,
+      setItem: (key, value) => {
+        assert.equal(key, chainStore)
+        writes++
+        saved = value
+      },
+    },
+  })
+  const result = ["one", "two", "three", "four", null, "held", "seven"].map(
+    (slug, i) => ({
+      chain_id: "chain-" + i,
+      chain_name: slug,
+      pretty_name: "Test",
+      bech32_prefix: "test",
+      slip44: 118,
+      denom: "utest",
+      symbol: "TEST",
+      decimals: 6,
+      network_type: "mainnet",
+      status: "live",
+      proxy_status: { rpc: true },
+    }),
+  )
+  globalThis.chrome = {
+    runtime: {
+      sendMessage: async (msg) => {
+        assert.deepEqual(msg, { kind: "directory" })
+        reads++
+        return { result }
+      },
+    },
+  }
+  const pending = repairSavedRoutes()
+  saved = saved.replace('"edited"', '"manual"')
+  const change = await pending
+  assert.equal(reads, 1)
+  assert.equal(writes, 1)
+  assert.equal(change.get("two"), "one")
+  assert.deepEqual(
+    JSON.parse(saved).custom.map((c) => c.slug),
+    ["one", "two", "three", "four", "held", "wrong", "manual"],
+  )
+  assert.deepEqual(JSON.parse(saved).enabled, ["four", "terra2", "held"])
+  result.pop()
+  await repairSavedRoutes()
+  assert.equal(writes, 1)
 })

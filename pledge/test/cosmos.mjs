@@ -23,7 +23,78 @@ try {
   await wallet.clock.install()
   await wallet.setViewportSize({ width: 375, height: 720 })
   await wallet.emulateMedia({ reducedMotion: "reduce" })
+  await wallet.evaluate(() => {
+    localStorage.setItem(
+      "pledge-wallet.balance-chains.v1",
+      JSON.stringify({
+        enabled: ["oldprefix"],
+        custom: [
+          {
+            name: "Saved chain",
+            id: "old-4",
+            slug: "oldprefix",
+            prefix: "oldprefix",
+            coin: 118,
+            denom: "uold",
+            symbol: "OLD",
+            decimals: 6,
+          },
+        ],
+      }),
+    )
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime)
+    window.directoryRequests = 0
+    chrome.runtime.sendMessage = async (message) => {
+      if (message.kind !== "directory") return send(message)
+      window.directoryRequests++
+      return {
+        result: [
+          {
+            chain_name: "correctname",
+            chain_id: "old-4",
+            pretty_name: "Old",
+            bech32_prefix: "oldprefix",
+            slip44: 118,
+            denom: "uold",
+            symbol: "OLD",
+            decimals: 6,
+            network_type: "mainnet",
+            status: "live",
+            proxy_status: { rpc: true },
+          },
+          {
+            chain_name: "sample-directory",
+            chain_id: "sample-7",
+            pretty_name: "Sample",
+            bech32_prefix: "sample",
+            slip44: 118,
+            denom: "usample",
+            symbol: "SAMPLE",
+            decimals: 6,
+            network_type: "mainnet",
+            status: "live",
+            proxy_status: { rpc: true },
+          },
+        ],
+      }
+    }
+  })
   await recoverTestWallet(wallet)
+  const selector = wallet.getByLabel("Active chain")
+  assert.equal(
+    await selector.locator('option[value="correctname"]').innerText(),
+    "Saved chain",
+  )
+  assert.deepEqual(
+    await wallet.evaluate(
+      () => JSON.parse(localStorage.getItem("pledge-wallet.balance-chains.v1")).enabled,
+    ),
+    [],
+  )
+  await wallet.evaluate(() => {
+    window.directoryRequests = 0
+  })
+  assert.equal(await selector.locator('option[value="xion"]').innerText(), "Verona")
   const page = await context.newPage()
   await page.route("**/*", (route) =>
     route.fulfill({
@@ -33,24 +104,35 @@ try {
   )
   await page.goto("https://example.invalid/")
   const id = "sample-7"
-  const proposed = page.evaluate((chainId) => {
-    const currency = {
-      coinDenom: "SAMPLE",
-      coinMinimalDenom: "usample",
-      coinDecimals: 6,
-    }
-    return window.keplr.experimentalSuggestChain({
-      chainId,
-      chainName: "Sample",
-      bip44: { coinType: 118 },
-      stakeCurrency: currency,
-      feeCurrencies: [currency],
-      bech32Config: {
-        bech32PrefixAccAddr: "sample",
-        bech32PrefixValAddr: "samplevaloper",
-      },
-    })
-  }, id)
+  const propose = (id) =>
+    page.evaluate((chainId) => {
+      const currency = {
+        coinDenom: "SAMPLE",
+        coinMinimalDenom: "usample",
+        coinDecimals: 6,
+      }
+      return window.keplr.experimentalSuggestChain({
+        chainId,
+        chainName: "Sample",
+        bip44: { coinType: 118 },
+        stakeCurrency: currency,
+        feeCurrencies: [currency],
+        bech32Config: {
+          bech32PrefixAccAddr: "sample",
+          bech32PrefixValAddr: "samplevaloper",
+        },
+      })
+    }, id)
+  const deniedNetwork = assert.rejects(propose("rejected-1"), /rejected/)
+  await click("Reject")
+  await deniedNetwork
+  assert.equal(await wallet.evaluate(() => window.directoryRequests), 0)
+  assert.equal(
+    await selector.locator("option").filter({ hasText: "Sample" }).count(),
+    0,
+  )
+  await wallet.clock.fastForward(30_001)
+  const proposed = propose(id)
   await wallet.getByText("https://example.invalid", { exact: true }).waitFor()
   const countdown = wallet.getByRole("timer", { name: /Request expires in/ })
   assert.match(await countdown.innerText(), /^Expires in (2:00|1:5[0-9])$/)
@@ -67,6 +149,16 @@ try {
   )
   await click("Add network")
   await proposed
+  assert.equal(
+    await selector.locator('option[value="sample-directory"]').innerText(),
+    "Sample",
+  )
+  await click("Manage chains")
+  await wallet
+    .getByText("https://rpc.cosmos.directory/sample-directory", { exact: true })
+    .waitFor()
+  assert.equal(await wallet.getByLabel("Sample", { exact: true }).isChecked(), false)
+  await click("Done")
   await assert.rejects(
     page.evaluate((id) => window.keplr.getKey(id), id),
     /enable/,
@@ -431,6 +523,20 @@ try {
     page.evaluate((id) => window.keplr.getKey(id), id),
     /enable/,
   )
+  const repeated = propose(id)
+  await click("Add network")
+  await repeated
+  assert.equal(await selector.locator('option[value="sample-directory"]').count(), 1)
+  assert.equal(await wallet.evaluate(() => window.directoryRequests), 1)
+  const unlisted = propose("unlisted-1")
+  await click("Add network")
+  await unlisted
+  await selector.selectOption(":local:unlisted-1")
+  await click("Manage chains")
+  const row = wallet.locator(".chainRow").filter({ hasText: "unlisted-1" })
+  assert.ok(await row.getByRole("checkbox").isDisabled())
+  await row.getByRole("button", { name: "Edit chain" }).click()
+  assert.equal(await wallet.locator('input[name="slug"]').inputValue(), "")
   console.log(
     "Release extension approved a custom chain, connected separately and verified the Amino vote and ADR-36 messages locally. Switching accounts disconnected both sites.",
   )

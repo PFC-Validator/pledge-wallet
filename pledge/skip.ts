@@ -1,3 +1,4 @@
+import { bankFee } from "./networks.ts"
 import { QueryClientImpl as Auth } from "cosmjs-types/cosmos/auth/v1beta1/query"
 import { QueryClientImpl as Bank } from "cosmjs-types/cosmos/bank/v1beta1/query"
 import type { Account } from "./account.ts"
@@ -111,15 +112,15 @@ export function bridgePlan(source: Source, coin: Coin, d: Destination) {
   const origin = originAssets[source][coin]
   const cctp = d.domain !== undefined
   const forward = source === "cosmoshub" && (cctp || d.id === "noble-1")
-  const remote = forward || (d.id === "osmosis-1" && coin !== "OSMO")
+  const remote = forward || (d.id === sources.osmosis.id && coin !== "OSMO")
   const via =
     source === "terra2"
       ? channelDenom[d.channel]
       : source === "cosmoshub"
-        ? "uatom"
-        : d.id === "phoenix-1"
+        ? sources.cosmoshub.denom
+        : d.id === sources.terra2.id
           ? osmoLuna
-          : d.id === "cosmoshub-4"
+          : d.id === sources.cosmoshub.id
             ? terraAssets.ATOM
             : osmoUsdc
   const swap = remote || origin !== via
@@ -303,7 +304,7 @@ export function parseBridge(
       }
     : undefined
   const gas = swap && !remote ? 4000000n : 1000000n
-  const fee = gas / (source === "osmosis" ? 10n : 40n)
+  const fee = bankFee(source, gas)
   return {
     network,
     source,

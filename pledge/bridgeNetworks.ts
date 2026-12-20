@@ -1,3 +1,4 @@
+import { bridgeNetworks as sources } from "./networks.ts"
 import { bech32 } from "bech32"
 import { base58 } from "@scure/base"
 import { keccak_256 } from "@noble/hashes/sha3.js"
@@ -5,8 +6,9 @@ import { sha256 } from "@noble/hashes/sha2.js"
 import { ed25519 } from "@noble/curves/ed25519.js"
 import { denoms } from "./bankAssets.ts"
 
+export { sources }
 export const terraAssets = {
-  LUNA: "uluna",
+  LUNA: sources.terra2.denom,
   "USDC.n": denoms["USDC.n"],
   "USDC.inj": denoms["USDC.inj"],
   ATOM: "ibc/27394FB092D2ECCD56123C74F36E4C1F926001CEADA9CA97EA622B25F41E5EB2",
@@ -38,22 +40,8 @@ const usdc = (
 })
 // Each entry binds a reviewed ICS-20 channel or CCTP domain and destination mint.
 export const destinations: Destination[] = [
-  {
-    id: "osmosis-1",
-    name: "Osmosis",
-    prefix: "osmo",
-    symbol: "OSMO",
-    denom: "uosmo",
-    channel: "channel-1",
-  },
-  {
-    id: "cosmoshub-4",
-    name: "Cosmos Hub",
-    prefix: "cosmos",
-    symbol: "ATOM",
-    denom: "uatom",
-    channel: "channel-0",
-  },
+  { ...sources.osmosis, channel: "channel-1" },
+  { ...sources.cosmoshub, channel: "channel-0" },
   {
     id: "noble-1",
     name: "Noble",
@@ -66,29 +54,6 @@ export const destinations: Destination[] = [
   usdc("1", "Ethereum", "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", 0),
   usdc("solana", "Solana", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", 5),
 ]
-export const sources = {
-  terra2: {
-    id: "phoenix-1",
-    name: "Terra",
-    prefix: "terra",
-    symbol: "LUNA",
-    denom: "uluna",
-  },
-  cosmoshub: {
-    id: "cosmoshub-4",
-    name: "Cosmos Hub",
-    prefix: "cosmos",
-    symbol: "ATOM",
-    denom: "uatom",
-  },
-  osmosis: {
-    id: "osmosis-1",
-    name: "Osmosis",
-    prefix: "osmo",
-    symbol: "OSMO",
-    denom: "uosmo",
-  },
-} as const
 export type Source = keyof typeof sources
 export const isSource = (slug: string): slug is Source => Object.hasOwn(sources, slug)
 export const osmoLuna =
@@ -97,9 +62,9 @@ export const osmoUsdc =
   "ibc/498A0751C798A0D9A389AA3691123DADA57DAA4FE165D5C75894505B876BA6E4"
 export const originAssets: Record<Source, Partial<Record<Coin, string>>> = {
   terra2: terraAssets,
-  cosmoshub: { ATOM: "uatom" },
+  cosmoshub: { ATOM: sources.cosmoshub.denom },
   osmosis: {
-    OSMO: "uosmo",
+    OSMO: sources.osmosis.denom,
     ATOM: terraAssets.ATOM,
     LUNA: osmoLuna,
     "USDC.n": osmoUsdc,
@@ -121,7 +86,7 @@ export const targets: Record<Source, Destination[]> = {
     { ...sources.terra2, channel: "channel-251" },
     ...destinations.slice(1).map((d) => ({
       ...d,
-      channel: d.id === "cosmoshub-4" ? "channel-0" : "channel-750",
+      channel: d.id === sources.cosmoshub.id ? "channel-0" : "channel-750",
     })),
   ],
 }
@@ -130,11 +95,15 @@ export function coinsFor(source: Source, d: Destination): Coin[] {
   if (source === "osmosis")
     return [
       "OSMO",
-      d.id === "phoenix-1" ? "LUNA" : d.id === "cosmoshub-4" ? "ATOM" : "USDC.n",
+      d.id === sources.terra2.id
+        ? "LUNA"
+        : d.id === sources.cosmoshub.id
+          ? "ATOM"
+          : "USDC.n",
     ]
-  return d.id === "cosmoshub-4"
+  return d.id === sources.cosmoshub.id
     ? ["ATOM"]
-    : d.id === "osmosis-1"
+    : d.id === sources.osmosis.id
       ? ["LUNA", "OSMO"]
       : ["LUNA", "USDC.n", "USDC.inj"]
 }

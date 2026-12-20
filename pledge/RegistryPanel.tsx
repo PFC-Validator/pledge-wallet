@@ -137,6 +137,10 @@ export function PublicRegistry({ account, profile, tokens, back, download }: Pro
     await run(async () => {
       const s =
         existing ?? (await openRegistry(abort.current.signal, name ?? "pledge-2"))
+      if (!name && extra?.unlisted) {
+        setAbsent(true)
+        return
+      }
       const slug = name ?? extra!.slug
       if (!(await s.directory(slug, name ? chains[name].id : extra!.network.id))) {
         setAbsent(true)

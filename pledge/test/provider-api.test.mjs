@@ -28,7 +28,11 @@ function page(existing = {}, origin = dashboard, script = source) {
   }
   window.postMessage = (request, target) => {
     assert.equal(target, origin)
-    assert.ok([chain, terra, "cosmoshub-4", "sample-7"].includes(request.chainId))
+    assert.ok(
+      [chain, terra, "cosmoshub-4", "xion-mainnet-1", "sample-7"].includes(
+        request.chainId,
+      ),
+    )
     assert.equal(request.channel, "pledge-request")
     requests.push(structuredClone(request))
     let result
@@ -147,6 +151,7 @@ test("per-chain approvals, keys and signatures remain scoped to explicit network
       ["disable", chain],
       ["disable", terra],
       ["disable", "cosmoshub-4"],
+      ["disable", "xion-mainnet-1"],
     ],
   )
 })
@@ -313,8 +318,14 @@ test("release discovery excludes the shared rehearsal ID", async () => {
   const { window, requests } = page({}, "https://example.org", release)
   assert.deepEqual(
     Array.from(await window.keplr.getChainInfosWithoutEndpoints(), (x) => x.chainId),
-    [terra, "cosmoshub-4"],
+    [terra, "cosmoshub-4", "xion-mainnet-1"],
   )
+  await window.keplr.experimentalSuggestChain({ chainId: "xion-mainnet-1" })
+  const verona = await window.keplr.getChainInfoWithoutEndpoints("xion-mainnet-1")
+  assert.equal(verona.chainName, "Verona")
+  assert.equal(verona.bip44.coinType, 118)
+  assert.equal(verona.bech32Config.bech32PrefixAccAddr, "xion")
+  assert.equal(verona.stakeCurrency.coinMinimalDenom, "uxion")
   await assert.rejects(window.keplr.getOfflineSignerAuto(chain))
   await assert.rejects(
     window.keplr.experimentalSuggestChain({ ...info, chainId: chain }),

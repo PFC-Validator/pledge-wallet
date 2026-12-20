@@ -1,6 +1,6 @@
 import { balanceEndpoint } from "./balance-route.ts"
 import { registry, registryFor, terraRegistry } from "./registry-pin.ts"
-import { chainId, rehearsalId } from "./networks.ts"
+import { bankNetworks, bridgeNetworks, chainId, rehearsalId } from "./networks.ts"
 
 // Called only by the extension worker after checking the requesting document.
 const reads = new Set([
@@ -173,7 +173,8 @@ const terraSendReads = new Set([
 // Only the top-level wallet can call this relay. Custom Bank profiles are read-only.
 export async function sendRelay(slug: string, path: string, tx?: string) {
   if (
-    !["terra2", "pledge-2", "cosmoshub", "osmosis"].includes(slug) ||
+    typeof slug !== "string" ||
+    !Object.hasOwn(bankNetworks, slug) ||
     typeof path !== "string"
   )
     throw Error("Unsupported send network.")
@@ -316,7 +317,8 @@ async function responseJSON(response: Response, limit: number) {
 
 export async function bridgeRead(slug: string, path: string) {
   if (
-    (slug !== "terra2" && slug !== "osmosis" && slug !== "cosmoshub") ||
+    typeof slug !== "string" ||
+    !Object.hasOwn(bridgeNetworks, slug) ||
     typeof path !== "string" ||
     (path !== "/status" &&
       (!path.startsWith("/abci_query?") || !allowed(path, false, swapReads)))
@@ -326,12 +328,10 @@ export async function bridgeRead(slug: string, path: string) {
 }
 export async function skipRelay(path: string, data?: Record<string, unknown>) {
   if (typeof path !== "string") throw Error("Invalid bridge request.")
-  const status =
-    /^tx\/status\?chain_id=(?:phoenix-1|osmosis-1|cosmoshub-4)&tx_hash=[A-F0-9]{64}$/.test(
-      path,
-    )
   const supported = (id: unknown) =>
-    id === "phoenix-1" || id === "osmosis-1" || id === "cosmoshub-4"
+    Object.values(bridgeNetworks).some((n) => n.id === id)
+  const match = /^tx\/status\?chain_id=([a-z0-9-]+)&tx_hash=[A-F0-9]{64}$/.exec(path)
+  const status = match && supported(match[1])
   const body = JSON.stringify(data)
   if (
     status
