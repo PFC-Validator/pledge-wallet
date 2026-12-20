@@ -199,7 +199,8 @@ try {
     browser.runtime.sendMessage = m => m.kind === "portfolio"
       ? Promise.resolve({error:true})
       : window.savedSend.call(browser.runtime,m)`)
-  await click("Open portfolio")
+  await click("Portfolio")
+  await click("Overview")
   await wait(
     () =>
       ui(
@@ -215,7 +216,7 @@ try {
       () => ui("document.querySelector('.homeTabs').innerText.includes('On-chain')"),
       "live tabs",
     )
-    await click("Governance")
+    await click("Vote")
     await wait(() => ui("!!document.querySelector('.proposalList')"), "governance")
     await click("All proposals")
     await wait(

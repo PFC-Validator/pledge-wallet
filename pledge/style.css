@@ -38,8 +38,23 @@ main.compact .layout {
   color: var(--ink);
 }
 header {
-  background: white;
-  border-bottom: 1px solid var(--line);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: white;
+  background: linear-gradient(112deg, #121943 10%, #2936ad 70%, #5268f4);
+}
+header .art {
+  top: -110px;
+  right: max(-55px, 50% - 460px);
+  opacity: .85;
+  color: #bbcaff;
+}
+header .signing-mode {
+  background: #13194dd9;
+  color: white;
+  padding: 5px 8px;
+  border-radius: 8px;
 }
 main,
 header > div {
@@ -1298,8 +1313,11 @@ input[type="checkbox"] {
 .chainRow input {width:18px;min-height:18px;height:18px;accent-color:var(--accent)}
 .settings form {min-width:0}
 .homeTabs {display:grid;gap:9px;min-width:0}
-.homeTabs .tabs {flex-wrap:wrap;gap:4px}
+.homeTabs .tabs {gap: 0; padding: 3px;}
 .homeTabs .row .sub {width:auto}
+.homeTabs > .row:first-child {display:grid; grid-template-columns: minmax(0,1fr) auto;}
+.homeTabs > .row:first-child .activeChain {max-width:100%; width:100%;}
+.homeTabs > .row:first-child .sub {font-size:12px; padding-inline:2px;}
 .homeTabs>small {font-size:11px;color:var(--muted)}
 .proposalList {display:grid;gap:9px;overflow-wrap:anywhere;padding:12px;background:white;border-radius:12px}
 
@@ -1343,10 +1361,17 @@ input[type="checkbox"] {
 }
 .panelPicker .row { flex-wrap: wrap; font-size: 13px; }
 .actions[data-panel="home"] .homeTabs .tabs button {
-  padding: 6px 3px;
-  justify-content: center;
-  min-height: 38px;
-  font-size: 14px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 7px 0;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+@media (max-width: 390px) {
+  .actions[data-panel="home"] .homeTabs .tabs:has(:nth-child(6)) button {font-size: 11px;}
+  .homeTabs .tabs:has(:nth-child(6)) button:has(.lucide-chart-pie) {flex-grow: 1.35;}
+
 }
 .actions[data-panel="home"] .panelPicker small { text-align: left; }
 .swapPanel, .swapTerms, .swapPair { display: grid; gap: 9px; min-width: 0; }
@@ -1390,16 +1415,6 @@ input[type="checkbox"] {
 .swapConsent input { flex: none; width: 18px; min-height: 18px; height: 18px; accent-color: var(--accent); }
 .panelPicker .row span { flex: 1 1 120px; }
 .panelPicker .row + .row { border-top: 1px solid var(--line); padding-top: 8px; }
-.actions[data-panel="home"] .homeTabs .tabs button { flex: 1 0 auto; }
-.actions[data-panel="home"] .homeTabs .tabs:has(> :nth-child(5)) button {
-  flex: 1 0 calc(25% - 4px);
-  min-width: max-content;
-  font-size: 13px;
-}
-.actions[data-panel="home"] .homeTabs .tabs:has(> :nth-child(5)):not(:has(> :nth-child(7))) button {
-  flex-basis: calc(33.33% - 4px);
-}
-
 .proposalList, .govPanel, .govCard, .tally {display:grid;gap:10px;min-width:0}
 .proposalList .proposalRow {text-align:left;border-top:1px solid var(--line);border-radius:0;justify-content:space-between;gap:10px;padding-block:10px;line-height:1.45;font-size:14px}
 .proposalRow span {display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
@@ -1682,19 +1697,6 @@ details[open] > .tallyRow svg {
 .stakeHeading { display:flex; align-items:center; gap:9px }
 .stakeHeading img, .bankActions img { flex:none }
 
-.homeTabs .portfolioEntry span {text-align:left}
-.actions[data-panel="home"] .portfolioEntry small {text-align:left;display:block;color:var(--muted);font-size:12px;font-weight:400}
 .walletPortfolio {display:grid;min-width:0;grid-template-columns:minmax(0,1fr)}
 .walletPortfolio .row .sub {width:auto}
-.actions[data-panel="home"] .homeTabs button.portfolioEntry {
-  background:linear-gradient(105deg,#eef0ff,#e4edff);
-  color:#20265a;
-  padding:12px;
-  border:1px solid #d4dbf4;
-  border-radius:12px;
-  gap:10px;
-}
-.actions[data-panel="home"] .portfolioEntry > svg:first-child {
-  width:36px;height:36px;padding:7px;background:#fff;border-radius:10px;
-}
 .actions[data-panel="portfolio"] { gap: 4px }

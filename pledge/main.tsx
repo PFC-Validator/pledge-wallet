@@ -129,6 +129,26 @@ type Panel =
   | "saved"
   | "qr"
 
+function WalletArt() {
+  return (
+    <svg className="art" viewBox="-145 -145 290 290" aria-hidden="true">
+      {Array.from({ length: 60 }, (_, i) => (
+        <ellipse
+          key={i}
+          cx={20}
+          cy={0}
+          rx={115}
+          ry={54}
+          transform={`rotate(${i * 6})`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={0.9}
+        />
+      ))}
+    </svg>
+  )
+}
+
 function AccountPanel({
   permissions,
   pair,
@@ -272,21 +292,7 @@ function AccountPanel({
         hidden={panel.startsWith("easy-")}
         className={account ? "wallet" : "wallet locked"}
       >
-        <svg className="art" viewBox="-145 -145 290 290" aria-hidden="true">
-          {Array.from({ length: 60 }, (_, i) => (
-            <ellipse
-              key={i}
-              cx={20}
-              cy={0}
-              rx={115}
-              ry={54}
-              transform={`rotate(${i * 6})`}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={0.9}
-            />
-          ))}
-        </svg>
+        <WalletArt />
         {account ? (
           <details
             className="accountDetails"
@@ -1075,6 +1081,7 @@ function Wallet() {
     },
   )
   const {
+    switchForConnection,
     prompt,
     sites,
     disconnect,
@@ -1145,6 +1152,7 @@ function Wallet() {
   return (
     <>
       <header>
+        <WalletArt />
         <div>
           <h1>
             <svg aria-hidden="true" viewBox="0 0 64 64">
@@ -1160,18 +1168,16 @@ function Wallet() {
             </svg>
             Pledge Wallet
           </h1>
-          <span className="signing-mode">
-            {panel === "portfolio" ? (
-              <Eye aria-hidden="true" />
-            ) : (
-              <HardDrive aria-hidden="true" />
-            )}
-            {panel === "portfolio"
-              ? "Read only"
-              : hardware || pairing
-                ? "Keystone"
-                : "Local signing"}
-          </span>
+          {(panel === "portfolio" || hardware || pairing) && (
+            <span className="signing-mode">
+              {panel === "portfolio" ? (
+                <Eye aria-hidden="true" />
+              ) : (
+                <HardDrive aria-hidden="true" />
+              )}
+              {panel === "portfolio" ? "Read only" : "Keystone"}
+            </span>
+          )}
         </div>
       </header>
       <main className={inExtension || !manual ? "compact" : undefined}>
@@ -1279,6 +1285,15 @@ function Wallet() {
         {!pairing && !setup && !manage && prompt && (
           <>
             <Approval
+              key={session}
+              book={book}
+              switchAccount={(choose) => {
+                const next = switchForConnection(prompt, choose)
+                if (!next) return
+                change(next)
+                const profile = profiles.find((p) => p.network.id === prompt.chainId)
+                if (profile) updateFocus(profile.slug)
+              }}
               mode={settings.mode}
               until={until}
               prompt={prompt}
@@ -1286,7 +1301,9 @@ function Wallet() {
             />
             {account && !hardware && (
               <button className="sub wide" onClick={showWallets}>
-                Reject and switch account
+                {prompt.method === "enable"
+                  ? "Reject and open Wallets"
+                  : "Reject and switch account"}
               </button>
             )}
           </>

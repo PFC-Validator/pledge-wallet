@@ -108,9 +108,10 @@ try {
       site.evaluate(() => window.keplr.enable("phoenix-1")),
       /rejected/,
     )
-    await wallet.getByText(/Reject this request and switch/).waitFor()
-    assert.ok(
-      await wallet.getByRole("button", { name: "Connect", exact: true }).isDisabled(),
+    await wallet.getByRole("button", { name: "Switch account", exact: true }).waitFor()
+    assert.equal(
+      await wallet.getByRole("button", { name: "Connect", exact: true }).count(),
+      0,
     )
     await approve("Reject")
     await blocked

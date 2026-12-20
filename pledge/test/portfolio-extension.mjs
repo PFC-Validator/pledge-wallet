@@ -93,10 +93,20 @@ try {
   const select = page.getByLabel("Active chain")
   await select.selectOption(c.home)
   await button("Refresh wallet tabs").click()
+  await page.setViewportSize({ width: 320, height: 760 })
+  await button("Portfolio").click()
   await button("Creda").waitFor()
+  const tabs = page.getByRole("group", { name: "Wallet tabs" }).getByRole("button")
+  assert.equal(
+    await tabs.evaluateAll(
+      (items) => new Set(items.map((item) => item.offsetTop)).size,
+    ),
+    1,
+  )
+  await page.getByText(/even if Bank balances are off/).waitFor()
   await inspect("wallet-home")
   assert.equal(served.length, 0)
-  await button("Open portfolio").press("Enter")
+  await button("Overview").press("Enter")
   await panel.getByText("Wallet balance").waitFor()
   assert.equal(await panel.getByTitle(address).count(), 1)
   assert.deepEqual(await panel.locator("nav button").allTextContents(), [
@@ -194,12 +204,15 @@ try {
   await panel.getByTitle(address).waitFor()
   await button("Wallet").click()
   assert.equal(await select.inputValue(), "pledge-2")
+  await button("Portfolio").click()
   await button("xLUNA").click()
   await panel.getByText(/Deposits unavailable/).waitFor()
   await button("Wallet").click()
+  await button("Portfolio").click()
   await button("TLA").click()
   await panel.getByText("1 gauge · Epoch 1").waitFor()
   await button("Wallet").click()
+  await button("Portfolio").click()
   await button("Creda").press("Enter")
   await panel.getByText("Supplied to Creda").waitFor()
   assert.equal(await panel.locator("nav [aria-current]").innerText(), "Creda")
@@ -251,12 +264,13 @@ try {
   await panel.getByText("Test proposal").waitFor()
   await button("Wallet").click()
   await select.selectOption("osmosis")
-  assert.equal(await button("Open portfolio").count(), 0)
+  assert.equal(await button("Portfolio").count(), 0)
   c = terra
   fixture = portfolioFixture(c, address)
   await select.selectOption(c.home)
   await page.setViewportSize({ width: 1100, height: 880 })
-  await button("Open portfolio").click()
+  await button("Portfolio").click()
+  await button("Overview").click()
   await panel.getByText("Wallet balance").waitFor()
   assert.equal(await panel.getByText(/xLUNA held/).count(), 0)
   await inspect("terra-overview")

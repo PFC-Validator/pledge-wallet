@@ -82,7 +82,8 @@ try {
     const tabs = page.getByRole("group", { name: "Wallet tabs" }).getByRole("button")
     assert.deepEqual(await tabs.allTextContents(), [
       "Bank",
-      "Governance",
+      "Vote",
+      "Portfolio",
       "Swap",
       "Bridge",
     ])
@@ -97,7 +98,7 @@ try {
     )
     await page.setViewportSize({ width: 360, height: 760 })
   }
-  await click("Governance")
+  await click("Vote")
   if (live) await page.getByText("Open for voting").waitFor()
   else await page.getByText(/Refresh the wallet tabs/).waitFor()
   await click("Bank")
