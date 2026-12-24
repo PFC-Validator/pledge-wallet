@@ -34,6 +34,7 @@ await build({
     "test/skip.test.mjs",
     "test/send.test.mjs",
     "test/stake.test.mjs",
+    "test/convert.test.mjs",
     "test/portfolio.test.mjs",
   ],
   define: { __PLEDGE_ID__: JSON.stringify("pledgeway-rehearsal-1") },

@@ -139,6 +139,7 @@ const emptyLiquidReads = ["Pool", "Params", "Allocation"].map(
 )
 const pledgeSendReads = new Set([
   ...bankReads,
+  ...wasmReads,
   ...emptyLiquidReads,
   liquidQuery + "Redemptions",
   liquidQuery + "Batch",

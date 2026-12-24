@@ -1,5 +1,6 @@
 import { PortfolioPanel } from "./PortfolioPanel"
 import { StakePanel } from "./StakePanel"
+import { ConvertPanel } from "./ConvertPanel"
 import { PairKeystone, DeviceExchange } from "./KeystonePanel"
 import type { KeystoneAccount, Signer } from "./keystone.ts"
 import { SendPanel } from "./SendPanel"
@@ -115,6 +116,7 @@ type Panel =
   | "send"
   | "portfolio"
   | "stake"
+  | "convert"
   | "bridge"
   | "swap"
   | "swap-review"
@@ -598,6 +600,13 @@ function AccountPanel({
           account &&
           inExtension &&
           visible && <StakePanel key={account.address} account={account} back={home} />}
+        {panel === "convert" &&
+          focus === "pledge-2" &&
+          account &&
+          inExtension &&
+          visible && (
+            <ConvertPanel key={account.address} account={account} back={home} />
+          )}
         {panel === "send" && account && inExtension && visible && (
           <SendPanel
             key={account.address + focus}

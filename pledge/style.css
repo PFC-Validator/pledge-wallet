@@ -1686,7 +1686,8 @@ details[open] > .tallyRow svg {
 .sendCard .swapWarning { font-size:13px }
 .sendCard .row { flex-wrap:wrap }
 .sendCard .sub { min-height:32px }
-.bankActions { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr)) }
+.bankActions { display:grid; gap:8px; grid-template-columns:repeat(2,minmax(0,1fr)) }
+.bankActions > :last-child:nth-child(odd) { grid-column:1/-1 }
 .actions[data-panel="home"] .bankActions button:not(.sub) { padding:10px 6px; gap:6px; font-size:14px }
 .actions[data-panel="home"] .bankActions button.secondary { border:1px solid #c5caf4; border-radius:10px; color:var(--accent); background:white }
 .actions[data-panel="home"] .bankActions button.secondary:hover { background:#f0f2ff }

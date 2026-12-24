@@ -65,6 +65,12 @@ Use a test account. Select **Pledge-2 → Bank → Stake xLUNA**. This checks th
 - **Redeem** places xLUNA into a batch. The LUNA estimate can change with rewards and losses. There is no minimum payout or instant withdrawal.
 - **Check redemptions** shows unpaid requests. When a batch is ready, review and sign a separate claim to receive LUNA. Keep enough LUNA available for fees. Check the hash before repeating any unconfirmed action.
 
+## Convert ampLUNA or bLUNA to xLUNA on Pledge-2
+
+Select **Pledge-2 → Bank → Convert to xLUNA**, choose a token, enter an amount and choose **Get quote**. The [converter](https://github.com/PFC-developer/steak-contracts/tree/main/contracts/lst-to-xluna) sells the token for LUNA on Astroport and stakes the proceeds as xLUNA in one transaction. It keeps 0.5% of the input and 0.5% of the sale. The network fee is separate.
+
+The review compares the sale with the token's redemption value and shows the minimum xLUNA you can receive. If the price moves too far, the transaction fails and only the network fee is spent. The converter refuses sales more than 5% below redemption value. bLUNA is often below that limit. Redemption through the token's issuer is not available here. Use a test account.
+
 ## Vote on Pledge-2 or Terra
 
 Check the active chain, open **Vote**, choose a proposal, browse **All proposals** or enter a proposal number. Each tally shows voting power in LUNA and the share of all votes, including abstentions, at the indicated block. Refresh to check a newer block. The countdown follows your device clock. The live estimate compares turnout with quorum, then checks veto power and the Yes share of non-abstaining votes. Expand the estimate to see the thresholds, including expedited rules. The chain determines the final result.
