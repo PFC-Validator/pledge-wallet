@@ -14,7 +14,7 @@ export const terraRegistry = {
   lane: "phoenix-1",
   id: "phoenix-1",
   rpc: "https://terra-rpc.publicnode.com",
-  address: "terra1zymz4ys6wnmhwa2939hfjd73qfsr8ccv9z50wrmpj8n2q02z397sjylq8f",
+  address: "terra1vxyya59h9les99rvqujvu0yhkl9qx7uf4lr32z5ylppe75ym5mrqyfevu2",
   code: "4122",
   checksum: registry.checksum,
 } as const

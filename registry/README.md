@@ -2,11 +2,13 @@
 
 This CosmWasm contract has one owner and three independently versioned sets of data. Use a smart query over CometBFT RPC to read them. The contract holds no wallet keys. The owner can enable a submission fee for basic listings. The [original Pledge-2 deployment record](deployments/pledge-2.json) contains the contract address, Wasm checksum, six confirmed transaction hashes, fees and verification block for v0.3.0. Code ID 4111 holds Pledge-2 and Terra records on the Pledge-2 rehearsal lane.
 
-## Pledge-1 and Pledge-2 after r7
+## Current registries
 
 The r7 rebuild removed the earlier Pledge-2 contract. On 2026-12-24 both networks received a new registry at the same address, `terra1vxyya59h9les99rvqujvu0yhkl9qx7uf4lr32z5ylppe75ym5mrqyfevu2`. See the [Pledge-1](deployments/pledge-1.json) and [Pledge-2](deployments/pledge-2-r7.json) records. PFC created both with `instantiate2`, salt `pledge.registry.v1` and `fix_msg=false`. They use code 4122, which both networks inherited from Terra. PFC is the owner and admin.
 
-The same creator, Wasm checksum and salt give the same address after another rebuild or on Terra. The governance deployment described below uses a different creator and therefore a different address. Pledge-1 has no liquid staking module, so its menu and assets omit xLUNA. The records were copied from the Terra registry at revision 16. The Pledge-2 notes that follow describe the earlier contract.
+[Terra](deployments/phoenix-1-instantiate2.json) received the same address at block 24,347,263 with every record from its earlier registry, `terra1zymz4ys6wnmhwa2939hfjd73qfsr8ccv9z50wrmpj8n2q02z397sjylq8f`. Released wallets up to 0.9.25 read the earlier contract. Publish Terra changes to both until those versions are retired.
+
+The same creator, Wasm checksum and salt give the same address after another rebuild from a fork point before that block. A later fork already contains the Terra instance at this address. It cannot be instantiated again with this salt, and its lane and home name have no execute message to change them. Use another salt or migrate it. The governance deployment described below uses a different creator and therefore a different address. Pledge-1 has no liquid staking module, so its menu and assets omit xLUNA. The records were copied from the Terra registry at revision 16. The Pledge-2 notes that follow describe the earlier contract.
 
 At block 24,202,577, the [Pledge-2 asset publication](deployments/pledge-2-assets.json) advanced the directory from revision 4 to 7 in one transaction. Pledge-2 kept its native LUNA record and gained copies of 62 verified Terra assets. Both networks then had 63 verified asset entries. Metadata alone does not establish a working IBC route, a deployed CW20 contract or available liquidity. Later changes to the two lists are independent.
 
@@ -14,7 +16,7 @@ At block 24,203,773, [STRD and axlUSDC](deployments/pledge-2-ibc.json) brought P
 
 At block 24,257,188, [xLUNA](deployments/pledge-2-xluna.json) became a verified Pledge-2 asset at directory revision 10. Its [asset document](assets/pledge-2/README.md) embeds the PNG in `logo_URIs.png`. The base denomination is `uxluna` with six decimals.
 
-The [Terra mainnet deployment](deployments/phoenix-1.json) uses code ID 4122 and the same v0.3.0 Wasm checksum. PFC is the owner and migration admin. At block 24,214,106 the contract started with Bank and Governance tabs, home name `terra2`, and an empty metadata directory at revision 0. At block 24,214,184, [one transaction](deployments/phoenix-1-assets.json) published the Terra chain record, 63 Cosmos Directory tokens, STRD, axlUSDC and 15 release records. These three batches advanced the mainnet directory to revision 3. Starting with 0.9.6 the extension uses the Terra contract for Terra tabs, token metadata and registry browsing.
+The [original Terra mainnet deployment](deployments/phoenix-1.json) uses code ID 4122 and the same v0.3.0 Wasm checksum. PFC is the owner and migration admin. At block 24,214,106 the contract started with Bank and Governance tabs, home name `terra2`, and an empty metadata directory at revision 0. At block 24,214,184, [one transaction](deployments/phoenix-1-assets.json) published the Terra chain record, 63 Cosmos Directory tokens, STRD, axlUSDC and 15 release records. These three batches advanced the mainnet directory to revision 3. Starting with 0.9.6 the extension uses the Terra contract for Terra tabs, token metadata and registry browsing.
 
 Wallet menu revision 2 keeps Bank and Governance on both networks. [Terra mainnet](deployments/phoenix-1-menu.json) added Creda positions with unsigned PF Vault withdrawal reviews and TLA rewards at block 24,263,132. [Pledge-2](deployments/pledge-2-menu.json) added xLUNA with unsigned deposit reviews at block 24,258,148. Both updates changed only the wallet menu.
 
