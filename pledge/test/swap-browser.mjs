@@ -44,6 +44,7 @@ const hashes = {
   3239: "ad769c800f304595d8d5009c88315210d056c6b03beb3e86ab64c216c3ae01e1",
   4035: "085456994918f9ca688e00955974869578c97b9e4f7b0f4d0287e30062d74e75",
   3108: "363b4859ac08d9acbf2387b864cf74d3f7954ac34b52acae9d9d71c6fdde1dd1",
+  4137: "70c117e7a27b62410ced74723d1bd484d651063afe37ac3c84c34eae48b614dd",
 }
 const height = "25000000"
 const terra = process.argv.includes("--terra")
@@ -188,7 +189,9 @@ try {
                 ? 3239n
                 : input.address === router
                   ? 4035n
-                  : 3108n,
+                  : slug === "terra2"
+                    ? 4137n
+                    : 3108n,
           },
         }
       } else {

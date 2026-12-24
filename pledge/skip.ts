@@ -6,7 +6,7 @@ import { balanceEndpoint } from "./balance-route.ts"
 import { rpc, RpcReadError } from "./registry-rpc.ts"
 import { bridgeTx, contractTx } from "./contractTx.ts"
 import { bech32 } from "bech32"
-import { units, unavailable } from "./astroport.ts"
+import { factoryCode, units, unavailable } from "./astroport.ts"
 import { terraEntry, type Hop } from "./siteSwap.ts"
 import { reviewRemaining, reviewLifetime } from "./reviewTime.ts"
 import {
@@ -569,12 +569,7 @@ export async function verifyTerraRoute(
         "3239",
         "ad769c800f304595d8d5009c88315210d056c6b03beb3e86ab64c216c3ae01e1",
       ),
-    via === "bridge" &&
-      client.verifyCode(
-        factory,
-        "3108",
-        "363b4859ac08d9acbf2387b864cf74d3f7954ac34b52acae9d9d71c6fdde1dd1",
-      ),
+    via === "bridge" && client.verifyCode(factory, ...factoryCode.terra2),
     ...hops.map(async (hop) => {
       const infos = [asset(hop.denom_in), asset(hop.denom_out)]
       // Skip still routes through this earlier XYK pool. Pin both its code

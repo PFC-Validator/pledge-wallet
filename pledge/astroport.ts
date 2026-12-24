@@ -16,7 +16,15 @@ import { reviewRemaining, reviewLifetime } from "./reviewTime.ts"
 // No remote metadata, dApp or imported token can supply a route or a recipient.
 const factory = "terra14x9fr055x5hvr48hzy2t4q7kvjvfttsvxusa4xsdcy702mnzsvuqprer8r"
 const routerHash = "085456994918f9ca688e00955974869578c97b9e4f7b0f4d0287e30062d74e75"
-const factoryHash = "363b4859ac08d9acbf2387b864cf74d3f7954ac34b52acae9d9d71c6fdde1dd1"
+// Astroport moved the Terra factory from 1.8.0 to 1.11.0 at block 24345228. The checksum
+// matches its v5.21.1 release. Pledge-2 still runs the earlier code.
+export const factoryCode = {
+  terra2: ["4137", "70c117e7a27b62410ced74723d1bd484d651063afe37ac3c84c34eae48b614dd"],
+  "pledge-2": [
+    "3108",
+    "363b4859ac08d9acbf2387b864cf74d3f7954ac34b52acae9d9d71c6fdde1dd1",
+  ],
+} as const
 export type Asset = { denom: string; symbol: string; decimals: number }
 type Market = {
   chain: Chain
@@ -369,9 +377,10 @@ export async function exchange(chain: Chain, signal: AbortSignal) {
   const height = await client.head()
   if (height >= (1n << 64n) - 15n) throw Error("Bad height.")
   await client.verifyCode(router, "4035", routerHash)
+  const [code, checksum] = factoryCode[chain]
   const [config] = await Promise.all([
     client.smartText(router, { config: {} }),
-    client.verifyCode(factory, "3108", factoryHash),
+    client.verifyCode(factory, code, checksum),
   ])
   if (JSON.parse(config).astroport_factory !== factory)
     throw new SwapError("Unexpected Astroport factory. Cannot quote this route.")
