@@ -1,0 +1,72 @@
+{
+  "contract": "pledge-portfolio-registry",
+  "version": "0.3.0",
+  "wasm_sha256": "a98d117f1214139d0149647d3f8aff37c3ae3a2d74c2f1d0dd0dcfb474e4fcb3",
+  "lane": "pledge-1",
+  "chain_id": "pledgeway-rehearsal-1",
+  "rpc": [
+    "https://rpc.pledge.pfc.zone",
+    "https://rpc-2.pledge.pfc.zone"
+  ],
+  "address": "terra1vxyya59h9les99rvqujvu0yhkl9qx7uf4lr32z5ylppe75ym5mrqyfevu2",
+  "code_id": "4122",
+  "owner": "terra1hr7svdp2rga9vf3ry95sx7g5wyspgwmg94qac8",
+  "admin": "terra1hr7svdp2rga9vf3ry95sx7g5wyspgwmg94qac8",
+  "instantiate2": {
+    "creator": "terra1hr7svdp2rga9vf3ry95sx7g5wyspgwmg94qac8",
+    "salt": "pledge.registry.v1",
+    "fix_msg": false
+  },
+  "source": {
+    "registry": "terra1zymz4ys6wnmhwa2939hfjd73qfsr8ccv9z50wrmpj8n2q02z397sjylq8f",
+    "chain_id": "phoenix-1",
+    "height": "24347064",
+    "revision": 16
+  },
+  "records": {
+    "pledge-1": {
+      "network_type": "testnet",
+      "assets": 68,
+      "collections": 12
+    },
+    "terra2": {
+      "chain_id": "phoenix-1",
+      "assets": 68,
+      "versions": 15
+    }
+  },
+  "tabs": [
+    {
+      "query": "bank.v1"
+    },
+    {
+      "query": "creda.v1",
+      "action": "withdraw-dao.v1"
+    },
+    {
+      "query": "tla.v1"
+    },
+    {
+      "query": "gov.v1"
+    }
+  ],
+  "directory_revision": 19,
+  "wallet_revision": 1,
+  "transactions": [
+    {
+      "action": "instantiate2, home chain and assets",
+      "hash": "F8801FB463671DE8ABF3BF6A517B445CC43C05F9C5B9BB90EBE35FA11581F6C5",
+      "height": "24345197",
+      "gas_used": "9946103",
+      "fee_uluna": 193446
+    },
+    {
+      "action": "terra2 records and home collections",
+      "hash": "00A2159617C836CCB6EDBDC9F88DE575BD15DEECC22CAB0A7BA450F03108F41D",
+      "height": "24345199",
+      "gas_used": "13236849",
+      "fee_uluna": 257614
+    }
+  ],
+  "fees_uluna": 451060
+}

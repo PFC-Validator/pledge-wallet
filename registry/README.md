@@ -1,6 +1,12 @@
 # Wallet, Explorer and chain metadata registry
 
-This CosmWasm contract has one owner and three independently versioned sets of data. Use a smart query over CometBFT RPC to read them. The contract holds no wallet keys. The owner can enable a submission fee for basic listings. The [Pledge-2 deployment record](deployments/pledge-2.json) contains the contract address, Wasm checksum, six confirmed transaction hashes, fees and verification block for v0.3.0. Code ID 4111 holds Pledge-2 and Terra records on the Pledge-2 rehearsal lane.
+This CosmWasm contract has one owner and three independently versioned sets of data. Use a smart query over CometBFT RPC to read them. The contract holds no wallet keys. The owner can enable a submission fee for basic listings. The [original Pledge-2 deployment record](deployments/pledge-2.json) contains the contract address, Wasm checksum, six confirmed transaction hashes, fees and verification block for v0.3.0. Code ID 4111 holds Pledge-2 and Terra records on the Pledge-2 rehearsal lane.
+
+## Pledge-1 and Pledge-2 after r7
+
+The r7 rebuild removed the earlier Pledge-2 contract. On 2026-12-24 both networks received a new registry at the same address, `terra1vxyya59h9les99rvqujvu0yhkl9qx7uf4lr32z5ylppe75ym5mrqyfevu2`. See the [Pledge-1](deployments/pledge-1.json) and [Pledge-2](deployments/pledge-2-r7.json) records. PFC created both with `instantiate2`, salt `pledge.registry.v1` and `fix_msg=false`. They use code 4122, which both networks inherited from Terra. PFC is the owner and admin.
+
+The same creator, Wasm checksum and salt give the same address after another rebuild or on Terra. The governance deployment described below uses a different creator and therefore a different address. Pledge-1 has no liquid staking module, so its menu and assets omit xLUNA. The records were copied from the Terra registry at revision 16. The Pledge-2 notes that follow describe the earlier contract.
 
 At block 24,202,577, the [Pledge-2 asset publication](deployments/pledge-2-assets.json) advanced the directory from revision 4 to 7 in one transaction. Pledge-2 kept its native LUNA record and gained copies of 62 verified Terra assets. Both networks then had 63 verified asset entries. Metadata alone does not establish a working IBC route, a deployed CW20 contract or available liquidity. Later changes to the two lists are independent.
 

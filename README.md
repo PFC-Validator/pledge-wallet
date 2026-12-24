@@ -156,7 +156,7 @@ These are display preferences in My tokens. They do not create a token, fetch ba
 
 ## Public registries
 
-Open **My tokens → Public registry**, select **Pledge-2** or **Terra**, then **Load listings**. The extension reads the [Pledge-2 deployment](registry/deployments/pledge-2.json) through `https://rpc.pledge-v2.pfc.zone` and the [Terra deployment](registry/deployments/phoenix-1.json) through `https://terra-rpc.publicnode.com`. The RPC can see your IP address. Browsing does not transmit your wallet address. Each page uses the same block until you change filters or refresh. Open a row to inspect the publisher, revision, reviewer and any submitted image reference. The public token registry view does not fetch remote images.
+Open **My tokens → Public registry**, select **Pledge-2** or **Terra**, then **Load listings**. The extension reads the [Pledge-2 deployment](registry/deployments/pledge-2-r7.json) through `https://rpc.pledge-v2.pfc.zone` and the [Terra deployment](registry/deployments/phoenix-1.json) through `https://terra-rpc.publicnode.com`. The RPC can see your IP address. Browsing does not transmit your wallet address. Each page uses the same block until you change filters or refresh. Open a row to inspect the publisher, revision, reviewer and any submitted image reference. The public token registry view does not fetch remote images.
 
 Only verified entries appear by default. **Trust All** includes basic contributions for this visit. The same symbol or denomination can appear under different publishers. Metadata review makes no guarantees about an asset's value or issuer. Registry names and decimals never replace signing details.
 

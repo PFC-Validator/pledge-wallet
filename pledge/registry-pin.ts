@@ -4,8 +4,8 @@ export const registry = {
   lane: "pledge-2",
   rpc: "https://rpc.pledge-v2.pfc.zone",
   id: "pledgeway-rehearsal-1",
-  address: "terra17884sxgxfcyz22f2k9hnvwqs4w0ckrdjpmkpdpxhcv7ukzpcpgmq0twqq2",
-  code: "4111",
+  address: "terra1vxyya59h9les99rvqujvu0yhkl9qx7uf4lr32z5ylppe75ym5mrqyfevu2",
+  code: "4122",
   checksum: "a98d117f1214139d0149647d3f8aff37c3ae3a2d74c2f1d0dd0dcfb474e4fcb3",
 } as const
 
