@@ -25,7 +25,7 @@ export function rpc(c: Chain, signal: AbortSignal, read?: Read) {
   )
   async function head() {
     if (c.demo) return 24184659n
-    const height = await pin(c.address, c.code, c.checksum, c.anchor, c.hash)
+    const height = await pin(c.address, c.code, c.checksum)
     if (height + 20n >= 2n ** 63n) throw Error("Invalid block height.")
     return height
   }

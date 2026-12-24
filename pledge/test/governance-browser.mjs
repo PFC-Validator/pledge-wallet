@@ -31,7 +31,7 @@ const ctx = await chromium.launchPersistentContext("", {
 })
 ctx.setDefaultTimeout(9500)
 
-const height = String(BigInt(registry.anchor) + 100n)
+const height = "25000000"
 const terra = process.argv.includes("--terra")
 const pq = !terra && !process.argv.includes("--legacy")
 const network = terra ? "phoenix-1" : registry.id
@@ -113,10 +113,6 @@ try {
             catching_up: false,
           },
         },
-      }
-    if (path === "/block?height=" + registry.anchor)
-      return {
-        result: { block_id: { hash: registry.hash } },
       }
     if (path === "/") {
       submissions++

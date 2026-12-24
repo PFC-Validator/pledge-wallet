@@ -7,7 +7,7 @@ import { balanceEndpoint } from "./balance-route.ts"
 import { bankMetadata } from "./bankMetadata.ts"
 import { submitTx, transferTx } from "./contractTx.ts"
 import { rpc } from "./registry-rpc.ts"
-import { registry, terraRegistry } from "./registry-pin.ts"
+import { terraRegistry } from "./registry-pin.ts"
 import { reviewRemaining } from "./reviewTime.ts"
 import { destination } from "./transaction.ts"
 import { memo as checkMemo, size } from "../src/txs/memo.ts"
@@ -67,11 +67,6 @@ export async function bankSnapshot(
   )
   const height = await client.head()
   if (height >= (1n << 64n) - 25n) throw Error("Invalid block.")
-  if (slug === "pledge-2") {
-    const anchor = await request("/block?height=" + registry.anchor)
-    if (height < BigInt(registry.anchor) || anchor?.block_id?.hash !== registry.hash)
-      throw new SendError("Could not verify the Pledge-2 network.")
-  }
   return { signer, network, client, height, request }
 }
 

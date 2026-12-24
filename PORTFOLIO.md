@@ -41,7 +41,7 @@ Reviews expire after one minute. Refresh to read a new block. The page does not 
 
 ## Data sources
 
-Both profiles use [the wallet’s network pins](pledge/registry-pin.ts) and [RPC reader](pledge/registry-rpc.ts). Each view checks chain ID, block freshness, the anchor hash, registry contract and code checksum before reading at a single block. The RPC remains a trusted data source. The browser needs CORS access to the endpoint.
+Both profiles use [the wallet’s network pins](pledge/registry-pin.ts) and [RPC reader](pledge/registry-rpc.ts). Each view checks chain ID, block freshness, registry contract and code checksum before reading at a single block. The RPC remains a trusted data source. The browser needs CORS access to the endpoint.
 
 ## Control pages through the registry
 

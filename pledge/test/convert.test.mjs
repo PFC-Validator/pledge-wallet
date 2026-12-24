@@ -90,7 +90,7 @@ test("Pledge-2 conversion signs only the reviewed terms", async (t) => {
   await assert.rejects(prepare(), /checksum/)
   await assert.rejects(convertPosition(account, signal), /checksum/)
   f.checksum = converter.checksum
-  f.anchor = "wrong"
+  f.network = "wrong"
   await assert.rejects(prepare(), /network/)
   assert.equal(f.sent.length, 2)
 })

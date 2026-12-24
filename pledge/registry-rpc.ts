@@ -153,21 +153,9 @@ export function rpc(
     if (String(code.codeId) !== id || hex(code.checksum) !== checksum)
       throw new RpcReadError("Unexpected contract code checksum.")
   }
-  async function pin(
-    a: string,
-    id: string,
-    checksum: string,
-    anchor: string,
-    hash: string,
-  ) {
+  async function pin(a: string, id: string, checksum: string) {
     const at = await head()
-    if (at < BigInt(anchor)) throw Error("RPC is behind the registry deployment.")
-    const [block] = await Promise.all([
-      get<{ block_id: { hash: string } }>("/block?height=" + anchor),
-      verifyCode(a, id, checksum),
-    ])
-    if (block.block_id.hash !== hash)
-      throw new RpcReadError("Unexpected registry chain or code checksum.")
+    await verifyCode(a, id, checksum)
     return at
   }
   return { head, check, verifyCode, smartText, pin, transport }

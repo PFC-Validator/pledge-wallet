@@ -76,7 +76,7 @@ test("Pledge-2 self-only deposit, queued redemption and allocated claim", async 
   await assert.rejects(prepare(claim), /Invalid redemption/)
   f.luna = "10"
   await assert.rejects(prepare(redeem), /fee/)
-  f.anchor = "wrong"
+  f.network = "wrong"
   await assert.rejects(prepare(redeem), /network/)
   assert.equal(f.sent.length, 3)
 })

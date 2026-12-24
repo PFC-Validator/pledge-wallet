@@ -5,7 +5,6 @@ import {
 import { chainAccount } from "./chainAccount.ts"
 import { bankProfiles, suggestion, type Network } from "./networks.ts"
 import type { Account } from "./account.ts"
-import { registry } from "./registry-pin.ts"
 import { rpc, RpcReadError } from "./registry-rpc.ts"
 import { balanceEndpoint } from "./balance-route.ts"
 
@@ -144,15 +143,6 @@ async function readBalances(
   const { slug, network } = p
   const client = rpc({ id: network.id, rpc: balanceEndpoint(slug) }, signal, relay)
   const height = await client.head()
-  if (slug === "pledge-2") {
-    const anchor = (await relay("/block?height=" + registry.anchor)) as {
-      block_id: { hash: string }
-    }
-    if (height < BigInt(registry.anchor) || anchor.block_id.hash !== registry.hash)
-      throw new RpcReadError(
-        "Unexpected Pledge rehearsal network. Check the Pledge-2 deployment.",
-      )
-  }
   const active = await readCoins(client, height, address)
   const holdings = [active]
   for (const other of watched) {

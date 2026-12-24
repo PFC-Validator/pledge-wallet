@@ -72,17 +72,13 @@ test("Send signs the selected chain, recipient, fee and memo exactly once", asyn
           if (path === "/status")
             return {
               result: {
-                node_info: { network: chainId },
+                node_info: { network: fail === "network" ? "wrong" : chainId },
                 sync_info: {
                   latest_block_height: height,
                   latest_block_time: new Date().toISOString(),
                   catching_up: false,
                 },
               },
-            }
-          if (path === "/block?height=" + registry.anchor)
-            return {
-              result: { block_id: { hash: fail === "anchor" ? "bad" : registry.hash } },
             }
           if (path === "/") {
             const raw = Buffer.from(tx, "base64")
@@ -141,10 +137,9 @@ test("Send signs the selected chain, recipient, fee and memo exactly once", asyn
     await assert.rejects(prepare(recipient, "", { ...asset, decimals: 1 }))
     if (pq) {
       assert.equal(sendSource(account, "terra2"), undefined)
-      fail = "anchor"
-      await assert.rejects(prepare())
     }
-    for (fail of ["height", "address", "short"]) await assert.rejects(prepare())
+    for (fail of ["network", "height", "address", "short"])
+      await assert.rejects(prepare())
     fail = ""
     assert.equal(sent.length, 0)
     const r = await prepare()

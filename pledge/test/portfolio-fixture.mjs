@@ -42,9 +42,9 @@ export function moduleResponses() {
   return [p, writer().uint32(10).bytes(terms).finish()]
 }
 export function portfolioFixture(c, watched = vault) {
-  const height = String(BigInt(c.anchor) + 15n)
+  const height = "25000000"
   const state = {
-    hash: c.hash,
+    network: c.id,
     checksum: c.checksum,
     hasPool: false,
     emptyGauge: false,
@@ -203,7 +203,7 @@ export function portfolioFixture(c, watched = vault) {
     if (u.pathname === "/status")
       return Response.json({
         result: {
-          node_info: { network: c.id },
+          node_info: { network: state.network },
           sync_info: {
             catching_up: false,
             latest_block_height: height,
@@ -211,10 +211,6 @@ export function portfolioFixture(c, watched = vault) {
           },
         },
       })
-    if (u.pathname === "/block") {
-      assert.equal(u.searchParams.get("height"), c.anchor)
-      return Response.json({ result: { block_id: { hash: state.hash } } })
-    }
     assert.equal(u.pathname, "/abci_query")
     assert.equal(u.searchParams.get("height"), height)
     const value = response(

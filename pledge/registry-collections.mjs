@@ -19,9 +19,7 @@ if (ids.length > 30 || new Set(ids).size !== ids.length)
   throw Error("Supply up to 30 distinct contracts.")
 const signal = AbortSignal.timeout(120000)
 const reader = rpc(chain, signal)
-const height = String(
-  await reader.pin(chain.address, chain.code, chain.checksum, chain.anchor, chain.hash),
-)
+const height = String(await reader.pin(chain.address, chain.code, chain.checksum))
 const smart = async (id, q) => JSON.parse(await reader.smartText(id, q))
 const { owner } = await smart(chain.address, { config: {} })
 const sender = address(owner)

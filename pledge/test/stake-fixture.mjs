@@ -50,7 +50,7 @@ export function fixture() {
     status: 3n,
     wrong: false,
     luna: "10000000",
-    anchor: registry.hash,
+    network: registry.id,
     checksum: converter.checksum,
     tokens: "200000000",
     quote: undefined,
@@ -63,7 +63,7 @@ export function fixture() {
     if (path === "/status")
       return {
         result: {
-          node_info: { network: registry.id },
+          node_info: { network: state.network },
           sync_info: {
             latest_block_height: height,
             latest_block_time: new Date().toISOString(),
@@ -71,8 +71,6 @@ export function fixture() {
           },
         },
       }
-    if (path === "/block?height=" + registry.anchor)
-      return { result: { block_id: { hash: state.anchor } } }
     if (path === "/") {
       const bytes = Buffer.from(tx, "base64")
       state.sent.push(bytes)
