@@ -121,6 +121,56 @@ export function stakingTx(account: Account, options: TxOptions, action: StakeAct
   return singleTx(account, options, registry.id, { typeUrl, value: writer.finish() })
 }
 
+// Sends a CW20 to the converter. It delivers xLUNA to the sender of the tokens.
+export function convertTx(
+  account: Account,
+  options: TxOptions,
+  c: {
+    token: string
+    converter: string
+    amount: bigint
+    minimum: bigint
+    quoted: bigint
+    terms: number
+    height: bigint
+  },
+) {
+  if (
+    account.keystone ||
+    account.hub ||
+    account.custom ||
+    !account.address.startsWith("terra1")
+  )
+    throw Error("Unsupported conversion account.")
+  const deadline = c.height + 20n
+  if (
+    [c.amount, c.minimum, c.quoted].some((n) => n <= 0n || n >= 1n << 128n) ||
+    deadline > BigInt(Number.MAX_SAFE_INTEGER)
+  )
+    throw Error("Invalid conversion.")
+  const terms = {
+    route: "swap_only",
+    min_xluna: String(c.minimum),
+    min_luna: null,
+    quoted_luna: String(c.quoted),
+    deadline_height: Number(deadline),
+    expected_terms_version: c.terms,
+  }
+  return contractTx(account, {
+    ...options,
+    chainId: registry.id,
+    contract: c.token,
+    message: {
+      send: {
+        contract: c.converter,
+        amount: String(c.amount),
+        msg: btoa(JSON.stringify({ convert: terms })),
+      },
+    },
+    funds: [],
+  })
+}
+
 export function transferTx(
   account: Account,
   options: TxOptions,

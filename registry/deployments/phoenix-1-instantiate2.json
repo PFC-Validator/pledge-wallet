@@ -1,0 +1,65 @@
+{
+  "contract": "pledge-portfolio-registry",
+  "version": "0.3.0",
+  "wasm_sha256": "a98d117f1214139d0149647d3f8aff37c3ae3a2d74c2f1d0dd0dcfb474e4fcb3",
+  "lane": "phoenix-1",
+  "chain_id": "phoenix-1",
+  "home": "terra2",
+  "rpc": [
+    "https://terra-rpc.publicnode.com",
+    "https://terra-rpc.polkachu.com"
+  ],
+  "address": "terra1vxyya59h9les99rvqujvu0yhkl9qx7uf4lr32z5ylppe75ym5mrqyfevu2",
+  "code_id": "4122",
+  "owner": "terra1hr7svdp2rga9vf3ry95sx7g5wyspgwmg94qac8",
+  "admin": "terra1hr7svdp2rga9vf3ry95sx7g5wyspgwmg94qac8",
+  "instantiate2": {
+    "creator": "terra1hr7svdp2rga9vf3ry95sx7g5wyspgwmg94qac8",
+    "salt": "pledge.registry.v1",
+    "fix_msg": false
+  },
+  "source": {
+    "registry": "terra1zymz4ys6wnmhwa2939hfjd73qfsr8ccv9z50wrmpj8n2q02z397sjylq8f",
+    "chain_id": "phoenix-1",
+    "height": "24347258",
+    "revision": 16
+  },
+  "records": {
+    "terra2": {
+      "assets": 68,
+      "versions": 15,
+      "collections": 12
+    }
+  },
+  "tabs": [
+    {
+      "query": "bank.v1"
+    },
+    {
+      "query": "creda.v1",
+      "action": "withdraw-dao.v1"
+    },
+    {
+      "query": "tla.v1"
+    },
+    {
+      "query": "gov.v1"
+    }
+  ],
+  "directory_revision": 16,
+  "wallet_revision": 1,
+  "transactions": [
+    {
+      "action": "instantiate2 and all records",
+      "hash": "D787806382F10994DFBB1ECA3F7CDF669F386B72A0DEF1C7A18022E95B758EBA",
+      "height": "24347263",
+      "gas_used": "13298078",
+      "fee_uluna": 258800
+    }
+  ],
+  "fees_uluna": 258800,
+  "replaces": {
+    "address": "terra1zymz4ys6wnmhwa2939hfjd73qfsr8ccv9z50wrmpj8n2q02z397sjylq8f",
+    "reason": "Same address as Pledge-1 and Pledge-2. Released wallets up to 0.9.25 still read the old contract."
+  }
+}

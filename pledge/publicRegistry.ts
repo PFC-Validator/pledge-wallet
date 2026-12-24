@@ -210,7 +210,7 @@ export function directoryReader(
 export async function openRegistry(signal: AbortSignal, host: Chain = "pledge-2") {
   const p = registryFor(host)
   const reader = rpc(p, signal, (path) => request(path, undefined, host))
-  const height = await reader.pin(p.address, p.code, p.checksum, p.anchor, p.hash)
+  const height = await reader.pin(p.address, p.code, p.checksum)
   const query = (q: object) => reader.smartText(p.address, q)
   const wallet = JSON.parse(await query({ wallet: {} }))
   if (wallet.lane !== p.lane || wallet.chain_id !== p.id) throw Error(invalid)

@@ -45,7 +45,7 @@ const hashes = {
   4035: "085456994918f9ca688e00955974869578c97b9e4f7b0f4d0287e30062d74e75",
   3108: "363b4859ac08d9acbf2387b864cf74d3f7954ac34b52acae9d9d71c6fdde1dd1",
 }
-const height = String(BigInt(registry.anchor) + 200n)
+const height = "25000000"
 const terra = process.argv.includes("--terra")
 const pq = !rehearsal && !terra
 const network = terra ? "phoenix-1" : registry.id
@@ -75,7 +75,7 @@ try {
       if (kind === "swap") swapHeads++
       return {
         result: {
-          node_info: { network: id },
+          node_info: { network: wrongLane ? "different-lane" : id },
           sync_info: {
             latest_block_height: height,
             latest_block_time: new Date().toISOString(),
@@ -84,10 +84,6 @@ try {
         },
       }
     }
-    if (path === "/block?height=" + registry.anchor)
-      return {
-        result: { block_id: { hash: wrongLane ? "different-lane" : registry.hash } },
-      }
     if (path === "/") {
       submissions++
       assert.equal(id, network)
@@ -371,10 +367,7 @@ try {
   assert.equal(pages, 4)
   await pay.fill("1.25")
   await click("Get quote")
-  await page
-    .getByRole("alert")
-    .filter({ hasText: "Unexpected registry chain or code checksum" })
-    .waitFor()
+  await page.getByRole("alert").filter({ hasText: "Unexpected chain ID" }).waitFor()
   wrongLane = false
   broken = true
   await click("Get quote")

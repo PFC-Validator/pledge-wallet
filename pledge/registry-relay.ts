@@ -26,7 +26,7 @@ const swapReads = new Set([
   "/cosmos.bank.v1beta1.Query/SpendableBalanceByDenom",
 ])
 function allowed(path: string, balance = false, methods = reads) {
-  if (path === "/status" || path === "/block?height=" + registry.anchor) return true
+  if (path === "/status") return true
   if (!balance && /^\/tx\?hash=0x[A-F0-9]{64}$/.test(path)) return true
   if (!path.startsWith("/abci_query?") || path.length > 8000) return false
   const q = new URLSearchParams(path.slice(path.indexOf("?") + 1))
@@ -71,7 +71,6 @@ export async function relay(path: string, tx?: string, slug = "pledge-2") {
       typeof path !== "string" ||
       !(
         path === "/status" ||
-        path === "/block?height=" + terraRegistry.anchor ||
         (path.startsWith("/abci_query?") && allowed(path, false, wasmReads))
       )
     )
@@ -139,6 +138,7 @@ const emptyLiquidReads = ["Pool", "Params", "Allocation"].map(
 )
 const pledgeSendReads = new Set([
   ...bankReads,
+  ...wasmReads,
   ...emptyLiquidReads,
   liquidQuery + "Redemptions",
   liquidQuery + "Batch",
@@ -158,7 +158,6 @@ export async function portfolioRelay(slug: string, path: string) {
   const pin = registryFor(slug)
   if (
     path !== "/status" &&
-    path !== "/block?height=" + pin.anchor &&
     !(path.startsWith("/abci_query?") && allowed(path, false, portfolioReads))
   )
     throw Error("Invalid portfolio read.")
@@ -186,7 +185,6 @@ export async function sendRelay(slug: string, path: string, tx?: string) {
     return request(balanceEndpoint(slug), path)
   if (
     path === "/status" ||
-    (slug === "pledge-2" && path === "/block?height=" + registry.anchor) ||
     (path.startsWith("/abci_query?") &&
       allowed(
         path,

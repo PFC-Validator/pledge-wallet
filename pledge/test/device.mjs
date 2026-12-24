@@ -247,7 +247,7 @@ try {
         const send = chrome.runtime.sendMessage.bind(chrome.runtime)
         chrome.runtime.sendMessage = async (m) => {
           if (m.kind !== "balances" && m.kind !== "send") return send(m)
-          const height = registry.anchor
+          const height = "25000000"
           if (m.path === "/status")
             return {
               result: {
@@ -261,8 +261,6 @@ try {
                 },
               },
             }
-          if (m.path.startsWith("/block?"))
-            return { result: { block_id: { hash: registry.hash } } }
           return { result: { response: { code: 0, height, value } } }
         }
       },

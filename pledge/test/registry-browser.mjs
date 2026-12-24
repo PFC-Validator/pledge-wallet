@@ -30,13 +30,13 @@ const context = await chromium.launchPersistentContext("", {
 context.setDefaultTimeout(6000)
 const terra = !rehearsal || process.argv.includes("--terra")
 const p = terra ? terraRegistry : registry
-const height = String(Number(p.anchor) + 100)
+const height = "25000000"
 const bytes = (val) => Buffer.from(JSON.stringify(val))
 const chain_name = p.home
 let broadcasts = 0,
   hash,
   submitMessage,
-  badPin = true,
+  badChain = true,
   reads = 0
 try {
   const page =
@@ -66,15 +66,13 @@ try {
     reads++
     if (path === "/status")
       return {
-        node_info: { network: p.id },
+        node_info: { network: badChain ? "wrong" : p.id },
         sync_info: {
           latest_block_height: height,
           catching_up: false,
           latest_block_time: new Date(Date.now() + rpcTimeOffset).toISOString(),
         },
       }
-    if (path === "/block?height=" + p.anchor)
-      return { block_id: { hash: badPin ? "wrong" : p.hash } }
     if (path === "/") {
       broadcasts++
       assert.ok(rehearsal)
@@ -189,8 +187,8 @@ try {
   if (terra) await click("Terra")
   assert.equal(reads, 0)
   await click("Load listings")
-  await page.getByText("Unexpected registry chain or code checksum.").waitFor()
-  badPin = false
+  await page.getByText("Unexpected chain ID. Check the network profile.").waitFor()
+  badChain = false
   await click("Load listings")
   await page.locator(".verified").waitFor()
   assert.equal(await page.locator(".basic").count(), 0)

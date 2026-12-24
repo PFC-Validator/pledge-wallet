@@ -8,7 +8,7 @@ import type { Account } from "./account.ts"
 import { contractTx, submitTx } from "./contractTx.ts"
 import { bankDirectory, type Directory } from "./bankMetadata.ts"
 import { chains, openRegistry, type Chain } from "./publicRegistry.ts"
-import { registry, registryFor } from "./registry-pin.ts"
+import { registryFor } from "./registry-pin.ts"
 import { rpc, RpcReadError } from "./registry-rpc.ts"
 import { reviewRemaining, reviewLifetime } from "./reviewTime.ts"
 
@@ -366,12 +366,9 @@ export async function exchange(chain: Chain, signal: AbortSignal) {
     return reply.result
   }
   const client = rpc(registryFor(chain), signal, request)
-  const height =
-    chain === "pledge-2"
-      ? await client.pin(router, "4035", routerHash, registry.anchor, registry.hash)
-      : await client.head()
+  const height = await client.head()
   if (height >= (1n << 64n) - 15n) throw Error("Bad height.")
-  if (chain === "terra2") await client.verifyCode(router, "4035", routerHash)
+  await client.verifyCode(router, "4035", routerHash)
   const [config] = await Promise.all([
     client.smartText(router, { config: {} }),
     client.verifyCode(factory, "3108", factoryHash),

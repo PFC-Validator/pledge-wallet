@@ -91,12 +91,12 @@ function mockRpc(t, c) {
   t.mock.method(globalThis, "fetch", state.fetch)
   return state
 }
-test("Pledge-2 checks the anchor and registry code before querying a compatible pool", async (t) => {
+test("Pledge-2 checks the chain ID and registry code before querying a compatible pool", async (t) => {
   const state = mockRpc(t, lane)
   const open = () => snapshot(lane, new AbortController().signal)
-  state.hash = "wrong"
-  await assert.rejects(open(), /chain or code checksum/)
-  state.hash = lane.hash
+  state.network = "wrong"
+  await assert.rejects(open(), /Unexpected chain ID/)
+  state.network = lane.id
   state.checksum = "ffff"
   await assert.rejects(open(), /contract code checksum/)
   assert.ok(!state.calls.some((path) => path.endsWith("/Pool")))

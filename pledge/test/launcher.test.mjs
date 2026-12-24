@@ -305,7 +305,7 @@ test("Terra registry reads use the Terra RPC and reject writes and other hosts",
     )
   assert.deepEqual(await dispatch("terra2", "/status"), { result: { ok: true } })
   assert.deepEqual(await dispatch("terra2", "/", "AQID"), { error: true })
-  assert.deepEqual(await dispatch("terra2", "/block?height=24197925"), { error: true })
+  assert.deepEqual(await dispatch("terra2", "/block?height=24333044"), { error: true })
   assert.deepEqual(await dispatch("other", "/status"), { error: true })
   assert.deepEqual(seen, ["https://terra-rpc.publicnode.com/status"])
 })

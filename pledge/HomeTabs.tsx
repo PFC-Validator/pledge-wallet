@@ -150,7 +150,10 @@ export function HomeTabs({
   openPortfolio: (tab: Tab) => void
   companion?: Account
   account: Account
-  open: (panel: LocalPanel | "send" | "stake", selection?: BankSelection) => void
+  open: (
+    panel: LocalPanel | "send" | "stake" | "convert",
+    selection?: BankSelection,
+  ) => void
   panels: LocalPanel[]
   update: (next: LocalPanel[]) => void
   manage: () => void
@@ -358,9 +361,14 @@ export function HomeTabs({
                   <ArrowUpRight /> Send tokens
                 </button>
                 {focus === "pledge-2" && (
-                  <button className="secondary" onClick={() => open("stake")}>
-                    <img src="xluna.png" width={22} height={22} alt="" /> Stake xLUNA
-                  </button>
+                  <>
+                    <button className="secondary" onClick={() => open("stake")}>
+                      <img src="xluna.png" width={22} height={22} alt="" /> Stake xLUNA
+                    </button>
+                    <button className="secondary" onClick={() => open("convert")}>
+                      <ArrowLeftRight /> Convert to xLUNA
+                    </button>
+                  </>
                 )}
               </div>
               <small>
